@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import gsap from "gsap";
 import {
@@ -11,10 +11,18 @@ import {
   AlertTriangle,
   Package,
   LogIn,
+  LogOut,
   Settings,
+  UserPlus,
 } from "lucide-react";
 import { NavTabId } from "@/types/inventory";
-import { LOW_STOCK_ALERTS } from "@/constants/inventoryData";
+import {
+  INITIAL_INVENTORY_HISTORY,
+  LOW_STOCK_ALERTS,
+} from "@/constants/inventoryData";
+import { authService, AuthUser } from "@/services/backend";
+import { useToast } from "@/components/ui/ToastProvider";
+import { QuickSearchModal } from "@/components/dashboard/QuickSearchModal";
 
 interface TopNavProps {
   activeTab?: NavTabId;
@@ -51,21 +59,57 @@ function resolveActiveTab(pathname: string, fallback?: NavTabId): NavTabId {
   return fallback ?? "dashboard";
 }
 
+function getUserInitials(user: AuthUser | null): string {
+  if (!user) return "IN";
+  const source = user.name || user.email || "U";
+  const parts = source.trim().split(/\s+/);
+  if (parts.length >= 2) {
+    return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  }
+  return source.slice(0, 2).toUpperCase();
+}
+
 export function TopNav({
   activeTab,
   onSelectTab,
   onOpenSearch,
 }: TopNavProps) {
   const pathname = usePathname();
+  const router = useRouter();
+  const toast = useToast();
   const currentTab = resolveActiveTab(pathname, activeTab);
 
   const [alertsOpen, setAlertsOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
+  const [internalSearchOpen, setInternalSearchOpen] = useState(false);
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
+
+  const alertsCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const accountCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   const alertsPopoverRef = useRef<HTMLDivElement>(null);
+  const accountPopoverRef = useRef<HTMLDivElement>(null);
   const navContainerRef = useRef<HTMLElement>(null);
   const pillIndicatorRef = useRef<HTMLSpanElement>(null);
   const tabRefs = useRef<Record<string, HTMLAnchorElement | null>>({});
   const logoIconRef = useRef<HTMLSpanElement>(null);
   const bellDotRef = useRef<HTMLSpanElement>(null);
+
+  // Check current backend session for avatar & sign-out menu
+  useEffect(() => {
+    let active = true;
+    authService
+      .getMe()
+      .then((res) => {
+        if (active && res.data) setAuthUser(res.data);
+      })
+      .catch(() => {
+        if (active) setAuthUser(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [pathname]);
 
   // Smooth GSAP sliding pill for top navigation tabs
   useLayoutEffect(() => {
@@ -129,7 +173,7 @@ export function TopNav({
       gsap.fromTo(
         alertsPopoverRef.current,
         { opacity: 0, y: -10, scale: 0.96 },
-        { opacity: 1, y: 0, scale: 1, duration: 0.28, ease: "power3.out" }
+        { opacity: 1, y: 0, scale: 1, duration: 0.26, ease: "power3.out" }
       );
       gsap.fromTo(
         ".gsap-alert-row",
@@ -137,15 +181,67 @@ export function TopNav({
         {
           opacity: 1,
           x: 0,
-          duration: 0.25,
+          duration: 0.24,
           stagger: 0.05,
-          delay: 0.08,
+          delay: 0.06,
           ease: "power2.out",
         }
       );
     }, alertsPopoverRef);
     return () => ctx.revert();
   }, [alertsOpen]);
+
+  // Account popover animation
+  useEffect(() => {
+    if (!accountOpen || !accountPopoverRef.current) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+
+    const ctx = gsap.context(() => {
+      gsap.fromTo(
+        accountPopoverRef.current,
+        { opacity: 0, y: -10, scale: 0.96 },
+        { opacity: 1, y: 0, scale: 1, duration: 0.24, ease: "power3.out" }
+      );
+    });
+    return () => ctx.revert();
+  }, [accountOpen]);
+
+  const openAlertsHover = () => {
+    if (alertsCloseTimer.current) clearTimeout(alertsCloseTimer.current);
+    setAccountOpen(false);
+    setAlertsOpen(true);
+  };
+
+  const closeAlertsHover = () => {
+    alertsCloseTimer.current = setTimeout(() => {
+      setAlertsOpen(false);
+    }, 140);
+  };
+
+  const openAccountHover = () => {
+    if (accountCloseTimer.current) clearTimeout(accountCloseTimer.current);
+    setAlertsOpen(false);
+    setAccountOpen(true);
+  };
+
+  const closeAccountHover = () => {
+    accountCloseTimer.current = setTimeout(() => {
+      setAccountOpen(false);
+    }, 140);
+  };
+
+  const handleLogout = async () => {
+    setAccountOpen(false);
+    try {
+      await authService.logout();
+      setAuthUser(null);
+      toast.success("Signed out successfully.");
+      router.replace("/login");
+    } catch {
+      toast.error("Failed to sign out cleanly.");
+      router.replace("/login");
+    }
+  };
 
   const handleLogoEnter = () => {
     if (!logoIconRef.current) return;
@@ -169,178 +265,253 @@ export function TopNav({
   };
 
   return (
-    <header className="gsap-nav relative z-30 flex items-center justify-between gap-3 rounded-full bg-white px-4 py-2 sm:px-5 shadow-[0_2px_16px_rgba(15,23,42,0.04)] border border-zinc-200/70">
-      {/* Brand mark */}
-      <Link
-        href="/"
-        onClick={() => onSelectTab?.("dashboard")}
-        onMouseEnter={handleLogoEnter}
-        onMouseLeave={handleLogoLeave}
-        className="flex shrink-0 items-center gap-2.5 focus:outline-none"
-      >
-        <span
-          ref={logoIconRef}
-          className="relative flex h-9 w-9 items-center justify-center rounded-full bg-[#0D7A47] text-white shadow-sm"
+    <>
+      <header className="gsap-nav relative z-30 flex items-center justify-between gap-3 rounded-full bg-white px-4 py-2 sm:px-5 shadow-[0_2px_16px_rgba(15,23,42,0.04)] border border-zinc-200/70">
+        {/* Brand mark */}
+        <Link
+          href="/"
+          onClick={() => onSelectTab?.("dashboard")}
+          onMouseEnter={handleLogoEnter}
+          onMouseLeave={handleLogoLeave}
+          className="flex shrink-0 items-center gap-2.5 focus:outline-none"
         >
-          <svg
-            viewBox="0 0 24 24"
-            className="h-5 w-5"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.3"
-            strokeLinecap="round"
-            strokeLinejoin="round"
+          <span
+            ref={logoIconRef}
+            className="relative flex h-9 w-9 items-center justify-center rounded-full bg-[#0D7A47] text-white shadow-sm"
           >
-            <path d="M12 3a9 9 0 1 0 6.36 15.36" />
-            <path d="M15 15l4.5 4.5" />
-            <rect x="9" y="9" width="6" height="6" rx="1.2" />
-          </svg>
-        </span>
-        <span className="text-[18px] font-bold tracking-tight text-zinc-900">
-          Stockora
-        </span>
-      </Link>
-
-      {/* Center Segmented Nav with GSAP Sliding Pill */}
-      <nav
-        ref={navContainerRef}
-        aria-label="Primary Navigation"
-        className="relative hidden md:flex items-center overflow-x-auto thin-scrollbar rounded-full bg-[#F5F6F8] p-1 border border-zinc-200/50 max-w-full"
-      >
-        <span
-          ref={pillIndicatorRef}
-          aria-hidden="true"
-          className="pointer-events-none absolute left-1 top-1 bottom-1 rounded-full bg-white shadow-[0_1px_6px_rgba(15,23,42,0.07)]"
-          style={{ width: 90 }}
-        />
-        {NAV_ITEMS.map((item) => {
-          const isActive = currentTab === item.id;
-          return (
-            <Link
-              key={item.id}
-              href={item.href}
-              ref={(el) => {
-                tabRefs.current[item.id] = el;
-              }}
-              onClick={() => onSelectTab?.(item.id)}
-              className={`relative z-10 whitespace-nowrap rounded-full px-3.5 py-1.5 text-[12.5px] transition-colors duration-200 ${
-                isActive
-                  ? "font-semibold text-zinc-900"
-                  : "font-medium text-zinc-500 hover:text-zinc-800"
-              }`}
+            <svg
+              viewBox="0 0 24 24"
+              className="h-5 w-5"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.3"
+              strokeLinecap="round"
+              strokeLinejoin="round"
             >
-              {item.label}
-            </Link>
-          );
-        })}
-      </nav>
+              <path d="M12 3a9 9 0 1 0 6.36 15.36" />
+              <path d="M15 15l4.5 4.5" />
+              <rect x="9" y="9" width="6" height="6" rx="1.2" />
+            </svg>
+          </span>
+          <span className="text-[18px] font-bold tracking-tight text-zinc-900">
+            Stockora
+          </span>
+        </Link>
 
-      {/* Right Utility Controls */}
-      <div className="flex shrink-0 items-center gap-2">
-        {onOpenSearch ? (
+        {/* Center Segmented Nav with GSAP Sliding Pill */}
+        <nav
+          ref={navContainerRef}
+          aria-label="Primary Navigation"
+          className="relative hidden md:flex items-center overflow-x-auto thin-scrollbar rounded-full bg-[#F5F6F8] p-1 border border-zinc-200/50 max-w-full"
+        >
+          <span
+            ref={pillIndicatorRef}
+            aria-hidden="true"
+            className="pointer-events-none absolute left-1 top-1 bottom-1 rounded-full bg-white shadow-[0_1px_6px_rgba(15,23,42,0.07)]"
+            style={{ width: 90 }}
+          />
+          {NAV_ITEMS.map((item) => {
+            const isActive = currentTab === item.id;
+            return (
+              <Link
+                key={item.id}
+                href={item.href}
+                ref={(el) => {
+                  tabRefs.current[item.id] = el;
+                }}
+                onClick={() => onSelectTab?.(item.id)}
+                className={`relative z-10 whitespace-nowrap rounded-full px-3.5 py-1.5 text-[12.5px] transition-colors duration-200 ${
+                  isActive
+                    ? "font-semibold text-zinc-900"
+                    : "font-medium text-zinc-500 hover:text-zinc-800"
+                }`}
+              >
+                {item.label}
+              </Link>
+            );
+          })}
+        </nav>
+
+        {/* Right Utility Controls */}
+        <div className="flex shrink-0 items-center gap-2">
           <button
             type="button"
-            onClick={onOpenSearch}
+            onClick={() => {
+              if (onOpenSearch) {
+                onOpenSearch();
+              } else {
+                setInternalSearchOpen(true);
+              }
+            }}
             aria-label="Search SKUs and items"
             className="flex h-9 w-9 items-center justify-center rounded-full bg-[#F6F7F9] text-zinc-600 transition-all duration-200 hover:bg-zinc-200/70 hover:text-zinc-900 hover:scale-105 active:scale-95 cursor-pointer"
           >
             <Search className="h-[16px] w-[16px]" strokeWidth={1.9} />
           </button>
-        ) : (
-          <Link
-            href="/inventory"
-            aria-label="Search inventory"
-            className="flex h-9 w-9 items-center justify-center rounded-full bg-[#F6F7F9] text-zinc-600 transition-all duration-200 hover:bg-zinc-200/70 hover:text-zinc-900 hover:scale-105"
-          >
-            <Search className="h-[16px] w-[16px]" strokeWidth={1.9} />
-          </Link>
-        )}
 
-        <div className="relative">
-          <button
-            type="button"
-            onClick={() => setAlertsOpen((prev) => !prev)}
-            aria-label="Stock alerts"
-            className="relative flex h-9 w-9 items-center justify-center rounded-full bg-[#F6F7F9] text-zinc-600 transition-all duration-200 hover:bg-zinc-200/70 hover:text-zinc-900 hover:scale-105 active:scale-95 cursor-pointer"
+          {/* Notification Bell (Opens on Hover & Click) */}
+          <div
+            className="relative"
+            onMouseEnter={openAlertsHover}
+            onMouseLeave={closeAlertsHover}
           >
-            <Bell className="h-[16px] w-[16px]" strokeWidth={1.9} />
-            <span
-              ref={bellDotRef}
-              className="absolute right-2 top-2 h-2 w-2 rounded-full bg-[#0D7A47] ring-2 ring-[#F6F7F9]"
-            />
-          </button>
-
-          {alertsOpen && (
-            <div
-              ref={alertsPopoverRef}
-              className="absolute right-0 mt-3 w-80 rounded-2xl bg-white p-4 shadow-[0_14px_40px_rgba(15,23,42,0.12)] border border-zinc-200/80 z-50"
+            <button
+              type="button"
+              onClick={() => {
+                setAlertsOpen((prev) => !prev);
+                setAccountOpen(false);
+              }}
+              aria-label="Stock alerts"
+              className="relative flex h-9 w-9 items-center justify-center rounded-full bg-[#F6F7F9] text-zinc-600 transition-all duration-200 hover:bg-zinc-200/70 hover:text-zinc-900 hover:scale-105 active:scale-95 cursor-pointer"
             >
-              <div className="flex items-center justify-between pb-2.5 border-b border-zinc-100">
-                <div className="flex items-center gap-2">
-                  <AlertTriangle className="h-4 w-4 text-amber-500" />
-                  <span className="text-sm font-semibold text-zinc-900">
-                    Low Stock Alerts
-                  </span>
-                </div>
-                <span className="rounded-full bg-[#E7F4ED] px-2 py-0.5 text-[11px] font-semibold text-[#0D7A47]">
-                  {LOW_STOCK_ALERTS.length} active
-                </span>
-              </div>
-              <div className="mt-2.5 space-y-2">
-                {LOW_STOCK_ALERTS.map((alert) => (
-                  <div
-                    key={alert.id}
-                    className="gsap-alert-row flex items-center justify-between rounded-xl bg-[#F8F9FA] px-3 py-2 text-xs transition-colors hover:bg-[#F1F5F3]"
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-white text-[#0D7A47] border border-zinc-200/60">
-                        <Package className="h-3.5 w-3.5" />
-                      </span>
-                      <div>
-                        <p className="font-semibold text-zinc-800">
-                          {alert.item}
-                        </p>
-                        <p className="text-[11px] text-zinc-400">
-                          {alert.sku} · {alert.warehouse}
-                        </p>
-                      </div>
-                    </div>
-                    <span className="font-semibold text-amber-600 tabular-nums">
-                      {alert.remaining} left
+              <Bell className="h-[16px] w-[16px]" strokeWidth={1.9} />
+              <span
+                ref={bellDotRef}
+                className="absolute right-2 top-2 h-2 w-2 rounded-full bg-[#0D7A47] ring-2 ring-[#F6F7F9]"
+              />
+            </button>
+
+            {alertsOpen && (
+              <div
+                ref={alertsPopoverRef}
+                className="absolute right-0 mt-2.5 w-80 rounded-2xl bg-white p-4 shadow-[0_14px_40px_rgba(15,23,42,0.12)] border border-zinc-200/80 z-50"
+              >
+                <div className="flex items-center justify-between pb-2.5 border-b border-zinc-100">
+                  <div className="flex items-center gap-2">
+                    <AlertTriangle className="h-4 w-4 text-amber-500" />
+                    <span className="text-sm font-semibold text-zinc-900">
+                      Low Stock Alerts
                     </span>
                   </div>
-                ))}
+                  <span className="rounded-full bg-[#E7F4ED] px-2 py-0.5 text-[11px] font-semibold text-[#0D7A47]">
+                    {LOW_STOCK_ALERTS.length} active
+                  </span>
+                </div>
+                <div className="mt-2.5 space-y-2">
+                  {LOW_STOCK_ALERTS.map((alert) => (
+                    <div
+                      key={alert.id}
+                      className="gsap-alert-row flex items-center justify-between rounded-xl bg-[#F8F9FA] px-3 py-2 text-xs transition-colors hover:bg-[#F1F5F3]"
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-white text-[#0D7A47] border border-zinc-200/60">
+                          <Package className="h-3.5 w-3.5" />
+                        </span>
+                        <div>
+                          <p className="font-semibold text-zinc-800">
+                            {alert.item}
+                          </p>
+                          <p className="text-[11px] text-zinc-400">
+                            {alert.sku} · {alert.warehouse}
+                          </p>
+                        </div>
+                      </div>
+                      <span className="font-semibold text-amber-600 tabular-nums">
+                        {alert.remaining} left
+                      </span>
+                    </div>
+                  ))}
+                </div>
               </div>
-            </div>
-          )}
-        </div>
-
-        <Link
-          href="/settings"
-          aria-label="Settings and sessions"
-          title="Settings & Sessions"
-          className={`flex h-9 w-9 items-center justify-center rounded-full transition-all duration-200 hover:scale-105 ${
-            currentTab === "settings"
-              ? "bg-[#0D7A47] text-white"
-              : "bg-[#F6F7F9] text-zinc-600 hover:bg-zinc-200/70 hover:text-zinc-900"
-          }`}
-        >
-          <Settings className="h-[16px] w-[16px]" strokeWidth={1.9} />
-        </Link>
-
-        {/* Auth / Profile Link */}
-        <Link
-          href="/login"
-          className="flex items-center gap-1.5 rounded-full pl-1 pr-2 py-1 hover:bg-[#F6F7F9] transition-all duration-200 active:scale-95"
-          title="Account & Backend Sign In"
-        >
-          <div className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-zinc-700 to-zinc-900 text-[11px] font-semibold text-white ring-2 ring-white shadow-xs">
-            SJ
+            )}
           </div>
-          <LogIn className="h-3.5 w-3.5 text-zinc-500 hidden xl:block" />
-          <ChevronDown className="h-3.5 w-3.5 text-zinc-400" />
-        </Link>
-      </div>
-    </header>
+
+          {/* Account / Sign Out Menu (Opens on Hover & Click) */}
+          <div
+            className="relative"
+            onMouseEnter={openAccountHover}
+            onMouseLeave={closeAccountHover}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setAccountOpen((prev) => !prev);
+                setAlertsOpen(false);
+              }}
+              className="flex items-center gap-1.5 rounded-full pl-1 pr-2 py-1 hover:bg-[#F6F7F9] transition-all duration-200 active:scale-95 cursor-pointer"
+              title={
+                authUser
+                  ? `${authUser.name || authUser.email} (${authUser.role})`
+                  : "Account"
+              }
+            >
+              <div className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-[#0D7A47] to-[#085A34] text-[11px] font-semibold text-white ring-2 ring-white shadow-xs">
+                {getUserInitials(authUser)}
+              </div>
+              <ChevronDown
+                className={`h-3.5 w-3.5 text-zinc-400 transition-transform duration-200 ${
+                  accountOpen ? "rotate-180" : ""
+                }`}
+              />
+            </button>
+
+            {accountOpen && (
+              <div
+                ref={accountPopoverRef}
+                className="absolute right-0 mt-2.5 w-64 rounded-2xl bg-white p-3 shadow-[0_14px_40px_rgba(15,23,42,0.12)] border border-zinc-200/80 z-50"
+              >
+                {authUser ? (
+                  <>
+                    <div className="px-2.5 py-2 border-b border-zinc-100">
+                      <p className="text-xs font-semibold text-zinc-900 truncate">
+                        {authUser.name || authUser.email.split("@")[0]}
+                      </p>
+                      <p className="text-[11px] text-zinc-400 truncate">
+                        {authUser.email} · {authUser.role}
+                      </p>
+                    </div>
+                    <div className="mt-1.5 space-y-1">
+                      <Link
+                        href="/settings"
+                        onClick={() => setAccountOpen(false)}
+                        className="flex items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
+                      >
+                        <Settings className="h-3.5 w-3.5 text-zinc-500" />
+                        <span>Settings &amp; Sessions</span>
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() => void handleLogout()}
+                        className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-medium text-red-600 hover:bg-red-50 cursor-pointer"
+                      >
+                        <LogOut className="h-3.5 w-3.5" />
+                        <span>Sign Out</span>
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <div className="space-y-1">
+                    <Link
+                      href="/login"
+                      onClick={() => setAccountOpen(false)}
+                      className="flex items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-semibold text-[#0D7A47] hover:bg-[#E7F4ED]"
+                    >
+                      <LogIn className="h-3.5 w-3.5" />
+                      <span>Sign In</span>
+                    </Link>
+                    <Link
+                      href="/signup"
+                      onClick={() => setAccountOpen(false)}
+                      className="flex items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
+                    >
+                      <UserPlus className="h-3.5 w-3.5 text-zinc-500" />
+                      <span>Create Account</span>
+                    </Link>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      </header>
+
+      {!onOpenSearch && (
+        <QuickSearchModal
+          open={internalSearchOpen}
+          items={INITIAL_INVENTORY_HISTORY}
+          onClose={() => setInternalSearchOpen(false)}
+        />
+      )}
+    </>
   );
 }

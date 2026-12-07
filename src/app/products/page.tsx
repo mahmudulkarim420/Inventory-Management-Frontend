@@ -1,18 +1,19 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { PackagePlus, Search, Tag, Trash2, CheckCircle2 } from "lucide-react";
+import { PackagePlus, Search, Tag, Trash2 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { BackendNotice } from "@/components/ui/BackendNotice";
+import { useToast } from "@/components/ui/ToastProvider";
 import { ApiError } from "@/lib/api";
 import { Product, productService } from "@/services/backend";
 
 export default function ProductsPage() {
+  const toast = useToast();
   const [products, setProducts] = useState<Product[]>([]);
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<{ msg: string; auth: boolean } | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
 
   const [showForm, setShowForm] = useState(false);
   const [name, setName] = useState("");
@@ -81,9 +82,9 @@ export default function ProductsPage() {
       setModel("");
       setDescription("");
       setShowForm(false);
-      setToast(`Added product ${res.data.name}`);
+      toast.success(`Added product "${res.data.name}".`);
     } catch (err) {
-      setToast(err instanceof Error ? err.message : "Failed to create product");
+      toast.error(err instanceof Error ? err.message : "Failed to create product.");
     }
   };
 
@@ -91,9 +92,9 @@ export default function ProductsPage() {
     try {
       await productService.remove(id);
       setProducts((prev) => prev.filter((p) => p.id !== id));
-      setToast("Product deleted");
+      toast.success("Product deleted successfully.");
     } catch (err) {
-      setToast(err instanceof Error ? err.message : "Delete requires OWNER role");
+      toast.error(err instanceof Error ? err.message : "Delete requires OWNER role.");
     }
   };
 
@@ -138,22 +139,6 @@ export default function ProductsPage() {
           isAuthError={error.auth}
           onRetry={fetchProducts}
         />
-      )}
-
-      {toast && (
-        <div className="flex items-center justify-between rounded-2xl bg-[#E7F4ED] px-4 py-2.5 text-[13px] font-medium text-[#0D7A47]">
-          <div className="flex items-center gap-2">
-            <CheckCircle2 className="h-4 w-4" />
-            <span>{toast}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setToast(null)}
-            className="text-xs underline cursor-pointer"
-          >
-            Dismiss
-          </button>
-        </div>
       )}
 
       {showForm && (

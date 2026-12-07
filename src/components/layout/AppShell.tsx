@@ -5,6 +5,7 @@ import { useEffect, useRef } from "react";
 import gsap from "gsap";
 import { TopNav } from "@/components/layout/TopNav";
 import { SideRail } from "@/components/layout/SideRail";
+import { AuthGuard } from "@/components/auth/AuthGuard";
 
 interface AppShellProps {
   title: string;
@@ -54,7 +55,8 @@ export function AppShell({
   }, []);
 
   return (
-    <div className="min-h-screen w-full bg-[#F5F6F8]">
+    <AuthGuard>
+      <div className="min-h-screen w-full bg-[#F5F6F8]">
       <div
         ref={rootRef}
         className="min-h-screen w-full flex flex-col px-4 py-4 sm:px-6 sm:py-5 lg:px-8 lg:py-6"
@@ -113,5 +115,6 @@ export function AppShell({
         </div>
       </div>
     </div>
+    </AuthGuard>
   );
 }

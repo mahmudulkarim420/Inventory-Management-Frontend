@@ -1,17 +1,18 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Users, Plus, Trash2, Phone, Mail, MapPin, CheckCircle2 } from "lucide-react";
+import { Users, Plus, Trash2, Phone, Mail, MapPin } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { BackendNotice } from "@/components/ui/BackendNotice";
+import { useToast } from "@/components/ui/ToastProvider";
 import { ApiError } from "@/lib/api";
 import { Customer, customerService } from "@/services/backend";
 
 export default function CustomersPage() {
+  const toast = useToast();
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<{ msg: string; auth: boolean } | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
 
   const [name, setName] = useState("");
@@ -77,9 +78,9 @@ export default function CustomersPage() {
       setEmail("");
       setAddress("");
       setShowForm(false);
-      setToast(`Added customer ${res.data.name}`);
+      toast.success(`Added customer "${res.data.name}".`);
     } catch (err) {
-      setToast(err instanceof Error ? err.message : "Failed to add customer");
+      toast.error(err instanceof Error ? err.message : "Failed to add customer.");
     }
   };
 
@@ -87,9 +88,9 @@ export default function CustomersPage() {
     try {
       await customerService.remove(id);
       setCustomers((prev) => prev.filter((c) => c.id !== id));
-      setToast("Customer deleted");
+      toast.success("Customer deleted successfully.");
     } catch (err) {
-      setToast(err instanceof Error ? err.message : "Delete requires OWNER role");
+      toast.error(err instanceof Error ? err.message : "Delete requires OWNER role.");
     }
   };
 
@@ -115,22 +116,6 @@ export default function CustomersPage() {
           isAuthError={error.auth}
           onRetry={fetchCustomers}
         />
-      )}
-
-      {toast && (
-        <div className="flex items-center justify-between rounded-2xl bg-[#E7F4ED] px-4 py-2.5 text-[13px] font-medium text-[#0D7A47]">
-          <div className="flex items-center gap-2">
-            <CheckCircle2 className="h-4 w-4" />
-            <span>{toast}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setToast(null)}
-            className="text-xs underline cursor-pointer"
-          >
-            Dismiss
-          </button>
-        </div>
       )}
 
       {showForm && (

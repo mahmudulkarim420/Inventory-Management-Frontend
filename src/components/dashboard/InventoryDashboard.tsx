@@ -25,6 +25,7 @@ import {
 } from "@/types/inventory";
 import { TopNav } from "@/components/layout/TopNav";
 import { SideRail } from "@/components/layout/SideRail";
+import { AuthGuard } from "@/components/auth/AuthGuard";
 import { DashboardHeader } from "@/components/layout/DashboardHeader";
 import { StockValuationCard } from "@/components/dashboard/StockValuationCard";
 import { WeeklyRestockCard } from "@/components/dashboard/WeeklyRestockCard";
@@ -34,6 +35,7 @@ import { PendingRestockCard } from "@/components/dashboard/PendingRestockCard";
 import { InventoryHistoryCard } from "@/components/dashboard/InventoryHistoryCard";
 import { AddItemModal } from "@/components/dashboard/AddItemModal";
 import { QuickSearchModal } from "@/components/dashboard/QuickSearchModal";
+import { useToast } from "@/components/ui/ToastProvider";
 
 const AVATAR_STYLES = [
   { bgGradient: "from-amber-200 to-orange-300", accentColor: "#B45309" },
@@ -44,6 +46,7 @@ const AVATAR_STYLES = [
 
 export function InventoryDashboard() {
   const router = useRouter();
+  const toast = useToast();
   const [activeTab, setActiveTab] = useState<NavTabId>("dashboard");
   const [activeSideSection, setActiveSideSection] =
     useState<SideSectionId>("overview");
@@ -66,10 +69,8 @@ export function InventoryDashboard() {
 
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const rootRef = useRef<HTMLDivElement>(null);
-  const toastRef = useRef<HTMLDivElement>(null);
 
   const snapshot = DATE_RANGE_SNAPSHOTS[selectedRange];
 
@@ -244,31 +245,14 @@ export function InventoryDashboard() {
     return () => ctx.revert();
   }, [selectedRange]);
 
-  // Toast GSAP animation
-  useEffect(() => {
-    if (!toastMessage) return;
-    if (
-      toastRef.current &&
-      !window.matchMedia("(prefers-reduced-motion: reduce)").matches
-    ) {
-      gsap.fromTo(
-        toastRef.current,
-        { y: 18, opacity: 0, scale: 0.96 },
-        { y: 0, opacity: 1, scale: 1, duration: 0.28, ease: "power3.out" }
-      );
-    }
-    const timer = setTimeout(() => setToastMessage(null), 2800);
-    return () => clearTimeout(timer);
-  }, [toastMessage]);
-
   const showToast = (msg: string) => {
-    setToastMessage(msg);
+    toast.info(msg);
   };
 
   const handleAddItem = (newItem: InventoryHistoryItem) => {
     setHistoryItems((prev) => [newItem, ...prev]);
     setAddedValuation((prev) => prev + newItem.valueUsd);
-    showToast(`Added ${newItem.name} (+${newItem.quantity} units)`);
+    toast.success(`Added ${newItem.name} (+${newItem.quantity} units)`);
   };
 
   const totalValuation =
@@ -299,7 +283,8 @@ export function InventoryDashboard() {
   const activeSuppliers = liveSuppliers ?? KEY_SUPPLIERS;
 
   return (
-    <div className="min-h-screen w-full bg-[#F5F6F8]">
+    <AuthGuard>
+      <div className="min-h-screen w-full bg-[#F5F6F8]">
       <div
         ref={rootRef}
         className="min-h-screen w-full flex flex-col px-4 py-4 sm:px-6 sm:py-5 lg:px-8 lg:py-6"
@@ -404,17 +389,7 @@ export function InventoryDashboard() {
         items={historyItems}
         onClose={() => setSearchOpen(false)}
       />
-
-      {/* Subtle Bottom-Right Feedback Toast */}
-      {toastMessage && (
-        <div
-          ref={toastRef}
-          className="fixed bottom-5 right-5 z-50 flex items-center gap-2.5 rounded-full bg-zinc-900 px-4 py-2.5 text-[12.5px] font-medium text-white shadow-[0_12px_30px_rgba(15,23,42,0.22)]"
-        >
-          <span className="h-2 w-2 rounded-full bg-[#109255]" />
-          <span>{toastMessage}</span>
-        </div>
-      )}
     </div>
+    </AuthGuard>
   );
 }

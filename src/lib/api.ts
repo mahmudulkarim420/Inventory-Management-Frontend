@@ -1,4 +1,4 @@
-const DEFAULT_API_BASE = "http://localhost:5000/api/v1";
+const DEFAULT_API_BASE = "/api/v1";
 
 export const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL || DEFAULT_API_BASE;
@@ -14,15 +14,18 @@ export interface ApiResponse<T> {
   };
 }
 
+const ACCESS_TOKEN_KEY = "stockora_access_token";
+const USER_PROFILE_KEY = "stockora_user_profile";
+
 let inMemoryAccessToken: string | null = null;
 
 export function setAccessToken(token: string | null) {
   inMemoryAccessToken = token;
   if (typeof window !== "undefined") {
     if (token) {
-      window.localStorage.setItem("stockora_access_token", token);
+      window.localStorage.setItem(ACCESS_TOKEN_KEY, token);
     } else {
-      window.localStorage.removeItem("stockora_access_token");
+      window.localStorage.removeItem(ACCESS_TOKEN_KEY);
     }
   }
 }
@@ -30,9 +33,35 @@ export function setAccessToken(token: string | null) {
 export function getAccessToken(): string | null {
   if (inMemoryAccessToken) return inMemoryAccessToken;
   if (typeof window !== "undefined") {
-    inMemoryAccessToken = window.localStorage.getItem("stockora_access_token");
+    inMemoryAccessToken = window.localStorage.getItem(ACCESS_TOKEN_KEY);
   }
   return inMemoryAccessToken;
+}
+
+export function setStoredUserProfile(
+  profile: { id: string; name?: string; email: string; role: string } | null
+) {
+  if (typeof window === "undefined") return;
+  if (profile) {
+    window.localStorage.setItem(USER_PROFILE_KEY, JSON.stringify(profile));
+  } else {
+    window.localStorage.removeItem(USER_PROFILE_KEY);
+  }
+}
+
+export function getStoredUserProfile(): {
+  id: string;
+  name?: string;
+  email: string;
+  role: string;
+} | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(USER_PROFILE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
 }
 
 export class ApiError extends Error {
@@ -78,9 +107,11 @@ async function performRequest<T>(
           setAccessToken(refreshJson.data.accessToken);
         }
         return performRequest<T>(path, options, false);
+      } else {
+        setAccessToken(null);
       }
     } catch {
-      // Fall through to throw original 401
+      setAccessToken(null);
     }
   }
 

@@ -1,4 +1,10 @@
-import { apiFetch, setAccessToken } from "@/lib/api";
+import {
+  apiFetch,
+  ApiResponse,
+  getStoredUserProfile,
+  setAccessToken,
+  setStoredUserProfile,
+} from "@/lib/api";
 
 export type UserRole = "OWNER" | "STAFF";
 export type ProductCondition = "NEW" | "USED";
@@ -7,6 +13,7 @@ export type PaymentMethod = "CASH" | "BKASH" | "NAGAD" | "BANK" | "CARD";
 
 export interface AuthUser {
   id: string;
+  sessionId?: string;
   name?: string;
   email: string;
   role: UserRole;
@@ -136,14 +143,22 @@ export interface ProfitLossReport {
   };
 }
 
+let inFlightMePromise: Promise<ApiResponse<AuthUser>> | null = null;
+let lastMeResult: { data: ApiResponse<AuthUser>; ts: number } | null = null;
+
 export const authService = {
   async login(payload: { email: string; password: string }) {
+    inFlightMePromise = null;
+    lastMeResult = null;
     const res = await apiFetch<{ accessToken: string; user: AuthUser }>(
       "/auth/login",
       { method: "POST", body: JSON.stringify(payload) }
     );
     if (res.data?.accessToken) {
       setAccessToken(res.data.accessToken);
+    }
+    if (res.data?.user) {
+      setStoredUserProfile(res.data.user);
     }
     return res;
   },
@@ -158,23 +173,62 @@ export const authService = {
       body: JSON.stringify(payload),
     });
   },
-  getMe() {
-    return apiFetch<AuthUser>("/auth/me");
+  async getMe() {
+    if (lastMeResult && Date.now() - lastMeResult.ts < 5000) {
+      return lastMeResult.data;
+    }
+    if (inFlightMePromise) {
+      return inFlightMePromise;
+    }
+    inFlightMePromise = apiFetch<AuthUser>("/auth/me")
+      .then((res) => {
+        const cached = getStoredUserProfile();
+        if (
+          res.data &&
+          !res.data.name &&
+          cached?.id === res.data.id &&
+          cached.name
+        ) {
+          res.data.name = cached.name;
+        }
+        lastMeResult = { data: res, ts: Date.now() };
+        return res;
+      })
+      .finally(() => {
+        inFlightMePromise = null;
+      });
+    return inFlightMePromise;
   },
   async logout() {
-    const res = await apiFetch<null>("/auth/logout", { method: "POST" });
-    setAccessToken(null);
-    return res;
+    inFlightMePromise = null;
+    lastMeResult = null;
+    try {
+      return await apiFetch<null>("/auth/logout", { method: "POST" });
+    } finally {
+      setAccessToken(null);
+      setStoredUserProfile(null);
+    }
   },
   async logoutAll() {
-    const res = await apiFetch<null>("/auth/logout-all", { method: "POST" });
-    setAccessToken(null);
-    return res;
+    inFlightMePromise = null;
+    lastMeResult = null;
+    try {
+      return await apiFetch<null>("/auth/logout-all", { method: "POST" });
+    } finally {
+      setAccessToken(null);
+      setStoredUserProfile(null);
+    }
   },
   getSessions() {
-    return apiFetch<Array<{ id: string; userAgent?: string; ipAddress?: string; createdAt: string }>>(
-      "/auth/sessions"
-    );
+    return apiFetch<
+      Array<{
+        id: string;
+        userAgent?: string;
+        ipAddress?: string;
+        createdAt: string;
+        expiresAt?: string;
+      }>
+    >("/auth/sessions");
   },
   revokeSession(sessionId: string) {
     return apiFetch<null>(`/auth/sessions/${sessionId}`, { method: "DELETE" });

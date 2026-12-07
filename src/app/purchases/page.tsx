@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ArrowDownLeft, Plus, CheckCircle2 } from "lucide-react";
+import { ArrowDownLeft, Plus } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { BackendNotice } from "@/components/ui/BackendNotice";
+import { useToast } from "@/components/ui/ToastProvider";
 import { ApiError } from "@/lib/api";
 import {
   Product,
@@ -16,12 +17,12 @@ import {
 } from "@/services/backend";
 
 export default function PurchasesPage() {
+  const toast = useToast();
   const [purchases, setPurchases] = useState<PurchaseOrder[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<{ msg: string; auth: boolean } | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
 
   const [showForm, setShowForm] = useState(false);
   const [supplierId, setSupplierId] = useState("");
@@ -103,9 +104,9 @@ export default function PurchasesPage() {
       setSerialNumber("");
       setInvoiceNumber("");
       setShowForm(false);
-      setToast("Purchase recorded & serialized unit added to stock!");
+      toast.success("Purchase recorded & serialized unit added to stock.");
     } catch (err) {
-      setToast(err instanceof Error ? err.message : "Failed to save purchase");
+      toast.error(err instanceof Error ? err.message : "Failed to save purchase.");
     }
   };
 
@@ -131,22 +132,6 @@ export default function PurchasesPage() {
           isAuthError={error.auth}
           onRetry={fetchAll}
         />
-      )}
-
-      {toast && (
-        <div className="flex items-center justify-between rounded-2xl bg-[#E7F4ED] px-4 py-2.5 text-[13px] font-medium text-[#0D7A47]">
-          <div className="flex items-center gap-2">
-            <CheckCircle2 className="h-4 w-4" />
-            <span>{toast}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setToast(null)}
-            className="text-xs underline cursor-pointer"
-          >
-            Dismiss
-          </button>
-        </div>
       )}
 
       {showForm && (

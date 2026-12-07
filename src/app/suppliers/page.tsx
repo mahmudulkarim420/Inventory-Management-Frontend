@@ -1,9 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Building2, Users, Plus, Trash2, Phone, Mail, MapPin, CheckCircle2 } from "lucide-react";
+import { Building2, Users, Plus, Trash2, Phone, Mail, MapPin } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { BackendNotice } from "@/components/ui/BackendNotice";
+import { useToast } from "@/components/ui/ToastProvider";
 import { ApiError } from "@/lib/api";
 import {
   Customer,
@@ -13,12 +14,12 @@ import {
 } from "@/services/backend";
 
 export default function SuppliersPage() {
+  const toast = useToast();
   const [tab, setTab] = useState<"suppliers" | "customers">("suppliers");
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<{ msg: string; auth: boolean } | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
 
   const [name, setName] = useState("");
@@ -90,11 +91,11 @@ export default function SuppliersPage() {
       if (tab === "suppliers") {
         const res = await supplierService.create(payload);
         setSuppliers((prev) => [res.data, ...prev]);
-        setToast(`Added supplier ${res.data.name}`);
+        toast.success(`Added supplier "${res.data.name}".`);
       } else {
         const res = await customerService.create(payload);
         setCustomers((prev) => [res.data, ...prev]);
-        setToast(`Added customer ${res.data.name}`);
+        toast.success(`Added customer "${res.data.name}".`);
       }
       setName("");
       setPhone("");
@@ -102,7 +103,7 @@ export default function SuppliersPage() {
       setAddress("");
       setShowForm(false);
     } catch (err) {
-      setToast(err instanceof Error ? err.message : "Failed to save contact");
+      toast.error(err instanceof Error ? err.message : "Failed to save contact.");
     }
   };
 
@@ -111,14 +112,14 @@ export default function SuppliersPage() {
       if (tab === "suppliers") {
         await supplierService.remove(id);
         setSuppliers((prev) => prev.filter((s) => s.id !== id));
-        setToast("Supplier deleted");
+        toast.success("Supplier deleted successfully.");
       } else {
         await customerService.remove(id);
         setCustomers((prev) => prev.filter((c) => c.id !== id));
-        setToast("Customer deleted");
+        toast.success("Customer deleted successfully.");
       }
     } catch (err) {
-      setToast(err instanceof Error ? err.message : "Delete requires OWNER role");
+      toast.error(err instanceof Error ? err.message : "Delete requires OWNER role.");
     }
   };
 
@@ -172,22 +173,6 @@ export default function SuppliersPage() {
           isAuthError={error.auth}
           onRetry={() => void loadData()}
         />
-      )}
-
-      {toast && (
-        <div className="flex items-center justify-between rounded-2xl bg-[#E7F4ED] px-4 py-2.5 text-[13px] font-medium text-[#0D7A47]">
-          <div className="flex items-center gap-2">
-            <CheckCircle2 className="h-4 w-4" />
-            <span>{toast}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setToast(null)}
-            className="text-xs underline cursor-pointer"
-          >
-            Dismiss
-          </button>
-        </div>
       )}
 
       {showForm && (

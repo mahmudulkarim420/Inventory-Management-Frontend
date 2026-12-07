@@ -7,10 +7,10 @@ import {
   Search,
   Trash2,
   Tag,
-  CheckCircle2,
 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { BackendNotice } from "@/components/ui/BackendNotice";
+import { useToast } from "@/components/ui/ToastProvider";
 import { ApiError } from "@/lib/api";
 import {
   inventoryService,
@@ -21,6 +21,7 @@ import {
 } from "@/services/backend";
 
 export default function InventoryPage() {
+  const toast = useToast();
   const [tab, setTab] = useState<"units" | "products">("units");
   const [units, setUnits] = useState<InventoryUnit[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
@@ -30,7 +31,6 @@ export default function InventoryPage() {
   const [error, setError] = useState<{ msg: string; auth: boolean } | null>(
     null
   );
-  const [toast, setToast] = useState<string | null>(null);
 
   // Create Product Form
   const [showProductForm, setShowProductForm] = useState(false);
@@ -101,9 +101,10 @@ export default function InventoryPage() {
       const res = await inventoryService.getBySerial(serialQuery.trim());
       setUnits(res.data ? [res.data] : []);
       setError(null);
+      toast.info(`Found serial ${serialQuery.trim()}.`);
     } catch (err) {
-      setToast(
-        err instanceof Error ? err.message : "Serial number not found"
+      toast.error(
+        err instanceof Error ? err.message : "Serial number not found."
       );
     }
   };
@@ -114,9 +115,9 @@ export default function InventoryPage() {
       setUnits((prev) =>
         prev.map((u) => (u.id === id ? { ...u, status } : u))
       );
-      setToast(`Updated unit status to ${status}`);
+      toast.success(`Updated unit status to ${status}.`);
     } catch (err) {
-      setToast(err instanceof Error ? err.message : "Failed to update status");
+      toast.error(err instanceof Error ? err.message : "Failed to update status.");
     }
   };
 
@@ -135,9 +136,9 @@ export default function InventoryPage() {
       setProdBrand("");
       setProdModel("");
       setShowProductForm(false);
-      setToast(`Created product: ${res.data.name}`);
+      toast.success(`Created product "${res.data.name}".`);
     } catch (err) {
-      setToast(err instanceof Error ? err.message : "Failed to create product");
+      toast.error(err instanceof Error ? err.message : "Failed to create product.");
     }
   };
 
@@ -145,9 +146,9 @@ export default function InventoryPage() {
     try {
       await productService.remove(id);
       setProducts((prev) => prev.filter((p) => p.id !== id));
-      setToast("Product removed");
+      toast.success("Product deleted successfully.");
     } catch (err) {
-      setToast(err instanceof Error ? err.message : "Delete requires OWNER role");
+      toast.error(err instanceof Error ? err.message : "Delete requires OWNER role.");
     }
   };
 
@@ -206,22 +207,6 @@ export default function InventoryPage() {
           isAuthError={error.auth}
           onRetry={() => void loadData()}
         />
-      )}
-
-      {toast && (
-        <div className="flex items-center justify-between rounded-2xl bg-[#E7F4ED] px-4 py-2.5 text-[13px] font-medium text-[#0D7A47]">
-          <div className="flex items-center gap-2">
-            <CheckCircle2 className="h-4 w-4" />
-            <span>{toast}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setToast(null)}
-            className="text-xs underline cursor-pointer"
-          >
-            Dismiss
-          </button>
-        </div>
       )}
 
       {showProductForm && tab === "products" && (

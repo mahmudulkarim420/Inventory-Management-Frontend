@@ -1,27 +1,60 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
   LogOut,
   MonitorSmartphone,
   ShieldCheck,
   Trash2,
-  CheckCircle2,
   Server,
 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { BackendNotice } from "@/components/ui/BackendNotice";
+import { useToast } from "@/components/ui/ToastProvider";
 import { API_BASE_URL, ApiError } from "@/lib/api";
 import { authService, AuthUser } from "@/services/backend";
 
+interface DeviceSession {
+  id: string;
+  userAgent?: string;
+  ipAddress?: string;
+  createdAt: string;
+  expiresAt?: string;
+}
+
+function formatDeviceName(ua?: string): string {
+  if (!ua) return "Browser Session";
+  const browser = ua.includes("Edg/")
+    ? "Edge"
+    : ua.includes("Firefox/")
+      ? "Firefox"
+      : ua.includes("Chrome/")
+        ? "Chrome / Brave"
+        : ua.includes("Safari/")
+          ? "Safari"
+          : "Web Client";
+  const os = ua.includes("Windows")
+    ? "Windows"
+    : ua.includes("Mac OS")
+      ? "macOS"
+      : ua.includes("Linux")
+        ? "Linux"
+        : ua.includes("Android")
+          ? "Android"
+          : ua.includes("iPhone")
+            ? "iOS"
+            : "";
+  return os ? `${browser} on ${os}` : browser;
+}
+
 export default function SettingsPage() {
+  const router = useRouter();
+  const toast = useToast();
   const [user, setUser] = useState<AuthUser | null>(null);
-  const [sessions, setSessions] = useState<
-    Array<{ id: string; userAgent?: string; ipAddress?: string; createdAt: string }>
-  >([]);
+  const [sessions, setSessions] = useState<DeviceSession[]>([]);
   const [error, setError] = useState<{ msg: string; auth: boolean } | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
 
   const loadSettings = () => {
     Promise.all([authService.getMe(), authService.getSessions()])
@@ -62,12 +95,21 @@ export default function SettingsPage() {
   }, []);
 
   const handleRevoke = async (sessionId: string) => {
+    const isCurrent = user?.sessionId === sessionId;
     try {
       await authService.revokeSession(sessionId);
       setSessions((prev) => prev.filter((s) => s.id !== sessionId));
-      setToast("Device session revoked.");
+
+      if (isCurrent) {
+        await authService.logout();
+        toast.info("Current device session revoked. Please sign in again.");
+        router.replace("/login");
+        return;
+      }
+
+      toast.success("Device session revoked.");
     } catch (err) {
-      setToast(err instanceof Error ? err.message : "Failed to revoke session");
+      toast.error(err instanceof Error ? err.message : "Failed to revoke session.");
     }
   };
 
@@ -76,9 +118,10 @@ export default function SettingsPage() {
       await authService.logoutAll();
       setUser(null);
       setSessions([]);
-      setToast("Signed out from all devices.");
+      toast.success("Signed out from all devices.");
+      router.replace("/login");
     } catch (err) {
-      setToast(err instanceof Error ? err.message : "Failed to sign out all");
+      toast.error(err instanceof Error ? err.message : "Failed to sign out all devices.");
     }
   };
 
@@ -86,7 +129,7 @@ export default function SettingsPage() {
     <AppShell
       title="Settings"
       titleMuted="& Sessions"
-      subtitle="Backend connection, profile & active device sessions"
+      subtitle="Backend connection, profile & active device sessions (max 3 devices)"
       actions={
         user ? (
           <button
@@ -115,22 +158,6 @@ export default function SettingsPage() {
         />
       )}
 
-      {toast && (
-        <div className="flex items-center justify-between rounded-2xl bg-[#E7F4ED] px-4 py-2.5 text-[13px] font-medium text-[#0D7A47]">
-          <div className="flex items-center gap-2">
-            <CheckCircle2 className="h-4 w-4" />
-            <span>{toast}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setToast(null)}
-            className="text-xs underline cursor-pointer"
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
-
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         <div className="gsap-bento-card bento-card p-6 lg:col-span-5 space-y-4">
           <div className="flex items-center gap-2.5 pb-3 border-b border-zinc-100">
@@ -141,15 +168,8 @@ export default function SettingsPage() {
               <h2 className="text-[15.5px] font-semibold text-zinc-900">
                 Backend Environment
               </h2>
-              <p className="text-xs text-zinc-400">API endpoint & profile</p>
+              <p className="text-xs text-zinc-400">API endpoint &amp; profile</p>
             </div>
-          </div>
-
-          <div className="rounded-xl bg-[#F7F8FA] p-3.5 text-xs">
-            <p className="text-zinc-400">API Base URL</p>
-            <p className="mt-1 font-mono font-semibold text-zinc-900">
-              {API_BASE_URL}
-            </p>
           </div>
 
           {user && (
@@ -158,6 +178,9 @@ export default function SettingsPage() {
                 <span className="inline-flex items-center gap-1.5 text-xs text-emerald-100">
                   <ShieldCheck className="h-4 w-4" />
                   <span>{user.role}</span>
+                </span>
+                <span className="rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-medium">
+                  {sessions.length}/3 Devices
                 </span>
               </div>
               <p className="mt-2 text-lg font-bold">
@@ -169,9 +192,14 @@ export default function SettingsPage() {
         </div>
 
         <div className="gsap-bento-card bento-card p-6 lg:col-span-7">
-          <h2 className="text-[15.5px] font-semibold text-zinc-900 pb-3 border-b border-zinc-100">
-            Active Device Sessions ({sessions.length})
-          </h2>
+          <div className="flex items-center justify-between pb-3 border-b border-zinc-100">
+            <h2 className="text-[15.5px] font-semibold text-zinc-900">
+              Active Device Sessions ({sessions.length})
+            </h2>
+            <span className="text-[11px] font-medium text-zinc-400">
+              30-day session lifetime
+            </span>
+          </div>
 
           <div className="mt-4 space-y-2.5">
             {sessions.length === 0 ? (
@@ -179,33 +207,58 @@ export default function SettingsPage() {
                 No active sessions to display.
               </p>
             ) : (
-              sessions.map((s) => (
-                <div
-                  key={s.id}
-                  className="flex items-center justify-between rounded-xl bg-[#F8F9FA] px-4 py-3 text-xs"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <MonitorSmartphone className="h-4 w-4 shrink-0 text-[#0D7A47]" />
-                    <div className="min-w-0">
-                      <p className="truncate font-semibold text-zinc-800">
-                        {s.userAgent || "Browser Session"}
-                      </p>
-                      <p className="text-zinc-400">
-                        {s.ipAddress || "local"} ·{" "}
-                        {new Date(s.createdAt).toLocaleString()}
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => void handleRevoke(s.id)}
-                    aria-label="Revoke session"
-                    className="rounded-full p-2 text-zinc-400 hover:bg-red-50 hover:text-red-600 cursor-pointer"
+              sessions.map((s) => {
+                const isCurrent = user?.sessionId === s.id;
+                return (
+                  <div
+                    key={s.id}
+                    className={`flex items-center justify-between rounded-xl px-4 py-3 text-xs border transition-colors ${
+                      isCurrent
+                        ? "bg-[#EFF8F3] border-[#0D7A47]/20"
+                        : "bg-[#F8F9FA] border-transparent"
+                    }`}
                   >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                </div>
-              ))
+                    <div className="flex items-center gap-3 min-w-0">
+                      <MonitorSmartphone className="h-4 w-4 shrink-0 text-[#0D7A47]" />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <p
+                            className="truncate font-semibold text-zinc-800"
+                            title={s.userAgent || "Browser Session"}
+                          >
+                            {formatDeviceName(s.userAgent)}
+                          </p>
+                          {isCurrent && (
+                            <span className="rounded-full bg-[#0D7A47] px-2 py-0.5 text-[10px] font-semibold text-white">
+                              Current
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-zinc-400 mt-0.5">
+                          {s.ipAddress || "local"} · Signed in{" "}
+                          {new Date(s.createdAt).toLocaleString()}
+                          {s.expiresAt
+                            ? ` · Expires ${new Date(s.expiresAt).toLocaleDateString()}`
+                            : ""}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void handleRevoke(s.id)}
+                      aria-label="Revoke session"
+                      title={
+                        isCurrent
+                          ? "Revoke current device & sign out"
+                          : "Revoke device session"
+                      }
+                      className="rounded-full p-2 text-zinc-400 hover:bg-red-50 hover:text-red-600 cursor-pointer"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                );
+              })
             )}
           </div>
         </div>

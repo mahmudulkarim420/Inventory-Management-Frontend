@@ -1,18 +1,19 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Plus, Trash2, Wallet, CheckCircle2 } from "lucide-react";
+import { Plus, Trash2, Wallet } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { BackendNotice } from "@/components/ui/BackendNotice";
+import { useToast } from "@/components/ui/ToastProvider";
 import { ApiError } from "@/lib/api";
 import { ExpenseRecord, expenseService } from "@/services/backend";
 
 export default function ExpensesPage() {
+  const toast = useToast();
   const [expenses, setExpenses] = useState<ExpenseRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<{ msg: string; auth: boolean } | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
 
   const [showForm, setShowForm] = useState(false);
   const [title, setTitle] = useState("");
@@ -78,9 +79,9 @@ export default function ExpensesPage() {
       setTitle("");
       setNotes("");
       setShowForm(false);
-      setToast(`Recorded expense: ${res.data.title}`);
+      toast.success(`Recorded expense "${res.data.title}".`);
     } catch (err) {
-      setToast(err instanceof Error ? err.message : "Failed to record expense");
+      toast.error(err instanceof Error ? err.message : "Failed to record expense.");
     }
   };
 
@@ -88,9 +89,9 @@ export default function ExpensesPage() {
     try {
       await expenseService.remove(id);
       setExpenses((prev) => prev.filter((x) => x.id !== id));
-      setToast("Expense deleted");
+      toast.success("Expense deleted successfully.");
     } catch (err) {
-      setToast(err instanceof Error ? err.message : "Delete requires OWNER role");
+      toast.error(err instanceof Error ? err.message : "Delete requires OWNER role.");
     }
   };
 
@@ -118,22 +119,6 @@ export default function ExpensesPage() {
           isAuthError={error.auth}
           onRetry={fetchExpenses}
         />
-      )}
-
-      {toast && (
-        <div className="flex items-center justify-between rounded-2xl bg-[#E7F4ED] px-4 py-2.5 text-[13px] font-medium text-[#0D7A47]">
-          <div className="flex items-center gap-2">
-            <CheckCircle2 className="h-4 w-4" />
-            <span>{toast}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setToast(null)}
-            className="text-xs underline cursor-pointer"
-          >
-            Dismiss
-          </button>
-        </div>
       )}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">

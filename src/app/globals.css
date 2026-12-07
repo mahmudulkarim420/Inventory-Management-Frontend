@@ -1,0 +1,62 @@
+@import "tailwindcss";
+
+:root {
+  --background: #f5f6f8;
+  --surface-canvas: #f5f6f8;
+  --surface-card: #ffffff;
+  --surface-subtle: #f6f7f9;
+  --foreground: #18181b;
+  --muted: #8c929c;
+  --accent-emerald: #0d7a47;
+  --accent-emerald-dark: #096138;
+  --accent-emerald-light: #e7f4ed;
+  --accent-sage: #8bc0a5;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-plus-jakarta), -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: var(--font-geist-mono), monospace;
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  overflow-x: hidden;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Soft elevation matching the clean bento reference */
+.bento-card {
+  background-color: #ffffff;
+  border-radius: 24px;
+  border: 1px solid rgba(228, 231, 236, 0.75);
+  box-shadow: 0 2px 14px rgba(15, 23, 42, 0.03);
+}
+
+.pill-dock {
+  background-color: #ffffff;
+  border-radius: 9999px;
+  border: 1px solid rgba(228, 231, 236, 0.8);
+  box-shadow: 0 2px 12px rgba(15, 23, 42, 0.035);
+}
+
+/* Custom thin scrollbar for tables on smaller screens */
+.thin-scrollbar::-webkit-scrollbar {
+  height: 5px;
+  width: 5px;
+}
+
+.thin-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.thin-scrollbar::-webkit-scrollbar-thumb {
+  background: #d4d4d8;
+  border-radius: 9999px;
+}

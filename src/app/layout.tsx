@@ -1,0 +1,33 @@
+import type { Metadata } from "next";
+import { Plus_Jakarta_Sans, Geist_Mono } from "next/font/google";
+import "./globals.css";
+
+const plusJakartaSans = Plus_Jakarta_Sans({
+  variable: "--font-plus-jakarta",
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
+});
+
+const geistMono = Geist_Mono({
+  variable: "--font-geist-mono",
+  subsets: ["latin"],
+});
+
+export const metadata: Metadata = {
+  title: "Stockora — Inventory Management Overview",
+  description:
+    "Modern inventory management dashboard overview with real-time stock analytics and GSAP motion.",
+};
+
+export default function RootLayout({ children }: LayoutProps<"/">) {
+  return (
+    <html
+      lang="en"
+      className={`${plusJakartaSans.variable} ${geistMono.variable} h-full antialiased`}
+    >
+      <body className="min-h-full flex flex-col bg-[#F5F6F8] text-[#18181B] selection:bg-[#0D7A47]/15 selection:text-[#0D7A47]">
+        {children}
+      </body>
+    </html>
+  );
+}

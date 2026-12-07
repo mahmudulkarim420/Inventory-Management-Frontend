@@ -1,0 +1,346 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import gsap from "gsap";
+import {
+  Bell,
+  ChevronDown,
+  Search,
+  AlertTriangle,
+  Package,
+  LogIn,
+  Settings,
+} from "lucide-react";
+import { NavTabId } from "@/types/inventory";
+import { LOW_STOCK_ALERTS } from "@/constants/inventoryData";
+
+interface TopNavProps {
+  activeTab?: NavTabId;
+  onSelectTab?: (tab: NavTabId) => void;
+  onOpenSearch?: () => void;
+}
+
+const NAV_ITEMS: { id: NavTabId; label: string; href: string }[] = [
+  { id: "dashboard", label: "Dashboard", href: "/" },
+  { id: "inventory", label: "Inventory", href: "/inventory" },
+  { id: "products", label: "Products", href: "/products" },
+  { id: "purchases", label: "Purchases", href: "/purchases" },
+  { id: "sales", label: "Sales", href: "/sales" },
+  { id: "payments", label: "Payments", href: "/payments" },
+  { id: "suppliers", label: "Suppliers", href: "/suppliers" },
+  { id: "customers", label: "Customers", href: "/customers" },
+  { id: "expenses", label: "Expenses", href: "/expenses" },
+  { id: "analytics", label: "Analytics", href: "/analytics" },
+];
+
+function resolveActiveTab(pathname: string, fallback?: NavTabId): NavTabId {
+  if (pathname.startsWith("/inventory")) return "inventory";
+  if (pathname.startsWith("/products")) return "products";
+  if (pathname.startsWith("/purchases")) return "purchases";
+  if (pathname.startsWith("/sales")) return "sales";
+  if (pathname.startsWith("/payments")) return "payments";
+  if (pathname.startsWith("/orders")) return "purchases";
+  if (pathname.startsWith("/suppliers")) return "suppliers";
+  if (pathname.startsWith("/customers")) return "customers";
+  if (pathname.startsWith("/expenses")) return "expenses";
+  if (pathname.startsWith("/analytics")) return "analytics";
+  if (pathname.startsWith("/settings")) return "settings";
+  if (pathname === "/") return "dashboard";
+  return fallback ?? "dashboard";
+}
+
+export function TopNav({
+  activeTab,
+  onSelectTab,
+  onOpenSearch,
+}: TopNavProps) {
+  const pathname = usePathname();
+  const currentTab = resolveActiveTab(pathname, activeTab);
+
+  const [alertsOpen, setAlertsOpen] = useState(false);
+  const alertsPopoverRef = useRef<HTMLDivElement>(null);
+  const navContainerRef = useRef<HTMLElement>(null);
+  const pillIndicatorRef = useRef<HTMLSpanElement>(null);
+  const tabRefs = useRef<Record<string, HTMLAnchorElement | null>>({});
+  const logoIconRef = useRef<HTMLSpanElement>(null);
+  const bellDotRef = useRef<HTMLSpanElement>(null);
+
+  // Smooth GSAP sliding pill for top navigation tabs
+  useLayoutEffect(() => {
+    const updatePill = (instant = false) => {
+      const activeLink = tabRefs.current[currentTab];
+      const indicator = pillIndicatorRef.current;
+      if (!activeLink || !indicator) {
+        if (indicator) gsap.set(indicator, { opacity: 0 });
+        return;
+      }
+
+      const prefersReduced = window.matchMedia(
+        "(prefers-reduced-motion: reduce)"
+      ).matches;
+
+      gsap.to(indicator, {
+        x: activeLink.offsetLeft - 4,
+        width: activeLink.offsetWidth,
+        opacity: 1,
+        duration: instant || prefersReduced ? 0 : 0.36,
+        ease: "power3.out",
+      });
+
+      activeLink.scrollIntoView({
+        behavior: prefersReduced ? "auto" : "smooth",
+        block: "nearest",
+        inline: "nearest",
+      });
+    };
+
+    updatePill(false);
+    const onResize = () => updatePill(true);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, [currentTab]);
+
+  // Subtle breathing pulse on notification dot
+  useEffect(() => {
+    if (!bellDotRef.current) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+
+    const ctx = gsap.context(() => {
+      gsap.to(bellDotRef.current, {
+        scale: 1.35,
+        opacity: 0.7,
+        duration: 1.2,
+        repeat: -1,
+        yoyo: true,
+        ease: "sine.inOut",
+      });
+    });
+    return () => ctx.revert();
+  }, []);
+
+  // Staggered alert popover animation
+  useEffect(() => {
+    if (!alertsOpen || !alertsPopoverRef.current) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+
+    const ctx = gsap.context(() => {
+      gsap.fromTo(
+        alertsPopoverRef.current,
+        { opacity: 0, y: -10, scale: 0.96 },
+        { opacity: 1, y: 0, scale: 1, duration: 0.28, ease: "power3.out" }
+      );
+      gsap.fromTo(
+        ".gsap-alert-row",
+        { opacity: 0, x: -8 },
+        {
+          opacity: 1,
+          x: 0,
+          duration: 0.25,
+          stagger: 0.05,
+          delay: 0.08,
+          ease: "power2.out",
+        }
+      );
+    }, alertsPopoverRef);
+    return () => ctx.revert();
+  }, [alertsOpen]);
+
+  const handleLogoEnter = () => {
+    if (!logoIconRef.current) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    gsap.to(logoIconRef.current, {
+      rotate: 12,
+      scale: 1.08,
+      duration: 0.3,
+      ease: "back.out(2)",
+    });
+  };
+
+  const handleLogoLeave = () => {
+    if (!logoIconRef.current) return;
+    gsap.to(logoIconRef.current, {
+      rotate: 0,
+      scale: 1,
+      duration: 0.35,
+      ease: "power2.out",
+    });
+  };
+
+  return (
+    <header className="gsap-nav relative z-30 flex items-center justify-between gap-3 rounded-full bg-white px-4 py-2 sm:px-5 shadow-[0_2px_16px_rgba(15,23,42,0.04)] border border-zinc-200/70">
+      {/* Brand mark */}
+      <Link
+        href="/"
+        onClick={() => onSelectTab?.("dashboard")}
+        onMouseEnter={handleLogoEnter}
+        onMouseLeave={handleLogoLeave}
+        className="flex shrink-0 items-center gap-2.5 focus:outline-none"
+      >
+        <span
+          ref={logoIconRef}
+          className="relative flex h-9 w-9 items-center justify-center rounded-full bg-[#0D7A47] text-white shadow-sm"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            className="h-5 w-5"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.3"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="M12 3a9 9 0 1 0 6.36 15.36" />
+            <path d="M15 15l4.5 4.5" />
+            <rect x="9" y="9" width="6" height="6" rx="1.2" />
+          </svg>
+        </span>
+        <span className="text-[18px] font-bold tracking-tight text-zinc-900">
+          Stockora
+        </span>
+      </Link>
+
+      {/* Center Segmented Nav with GSAP Sliding Pill */}
+      <nav
+        ref={navContainerRef}
+        aria-label="Primary Navigation"
+        className="relative hidden md:flex items-center overflow-x-auto thin-scrollbar rounded-full bg-[#F5F6F8] p-1 border border-zinc-200/50 max-w-full"
+      >
+        <span
+          ref={pillIndicatorRef}
+          aria-hidden="true"
+          className="pointer-events-none absolute left-1 top-1 bottom-1 rounded-full bg-white shadow-[0_1px_6px_rgba(15,23,42,0.07)]"
+          style={{ width: 90 }}
+        />
+        {NAV_ITEMS.map((item) => {
+          const isActive = currentTab === item.id;
+          return (
+            <Link
+              key={item.id}
+              href={item.href}
+              ref={(el) => {
+                tabRefs.current[item.id] = el;
+              }}
+              onClick={() => onSelectTab?.(item.id)}
+              className={`relative z-10 whitespace-nowrap rounded-full px-3.5 py-1.5 text-[12.5px] transition-colors duration-200 ${
+                isActive
+                  ? "font-semibold text-zinc-900"
+                  : "font-medium text-zinc-500 hover:text-zinc-800"
+              }`}
+            >
+              {item.label}
+            </Link>
+          );
+        })}
+      </nav>
+
+      {/* Right Utility Controls */}
+      <div className="flex shrink-0 items-center gap-2">
+        {onOpenSearch ? (
+          <button
+            type="button"
+            onClick={onOpenSearch}
+            aria-label="Search SKUs and items"
+            className="flex h-9 w-9 items-center justify-center rounded-full bg-[#F6F7F9] text-zinc-600 transition-all duration-200 hover:bg-zinc-200/70 hover:text-zinc-900 hover:scale-105 active:scale-95 cursor-pointer"
+          >
+            <Search className="h-[16px] w-[16px]" strokeWidth={1.9} />
+          </button>
+        ) : (
+          <Link
+            href="/inventory"
+            aria-label="Search inventory"
+            className="flex h-9 w-9 items-center justify-center rounded-full bg-[#F6F7F9] text-zinc-600 transition-all duration-200 hover:bg-zinc-200/70 hover:text-zinc-900 hover:scale-105"
+          >
+            <Search className="h-[16px] w-[16px]" strokeWidth={1.9} />
+          </Link>
+        )}
+
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => setAlertsOpen((prev) => !prev)}
+            aria-label="Stock alerts"
+            className="relative flex h-9 w-9 items-center justify-center rounded-full bg-[#F6F7F9] text-zinc-600 transition-all duration-200 hover:bg-zinc-200/70 hover:text-zinc-900 hover:scale-105 active:scale-95 cursor-pointer"
+          >
+            <Bell className="h-[16px] w-[16px]" strokeWidth={1.9} />
+            <span
+              ref={bellDotRef}
+              className="absolute right-2 top-2 h-2 w-2 rounded-full bg-[#0D7A47] ring-2 ring-[#F6F7F9]"
+            />
+          </button>
+
+          {alertsOpen && (
+            <div
+              ref={alertsPopoverRef}
+              className="absolute right-0 mt-3 w-80 rounded-2xl bg-white p-4 shadow-[0_14px_40px_rgba(15,23,42,0.12)] border border-zinc-200/80 z-50"
+            >
+              <div className="flex items-center justify-between pb-2.5 border-b border-zinc-100">
+                <div className="flex items-center gap-2">
+                  <AlertTriangle className="h-4 w-4 text-amber-500" />
+                  <span className="text-sm font-semibold text-zinc-900">
+                    Low Stock Alerts
+                  </span>
+                </div>
+                <span className="rounded-full bg-[#E7F4ED] px-2 py-0.5 text-[11px] font-semibold text-[#0D7A47]">
+                  {LOW_STOCK_ALERTS.length} active
+                </span>
+              </div>
+              <div className="mt-2.5 space-y-2">
+                {LOW_STOCK_ALERTS.map((alert) => (
+                  <div
+                    key={alert.id}
+                    className="gsap-alert-row flex items-center justify-between rounded-xl bg-[#F8F9FA] px-3 py-2 text-xs transition-colors hover:bg-[#F1F5F3]"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-white text-[#0D7A47] border border-zinc-200/60">
+                        <Package className="h-3.5 w-3.5" />
+                      </span>
+                      <div>
+                        <p className="font-semibold text-zinc-800">
+                          {alert.item}
+                        </p>
+                        <p className="text-[11px] text-zinc-400">
+                          {alert.sku} · {alert.warehouse}
+                        </p>
+                      </div>
+                    </div>
+                    <span className="font-semibold text-amber-600 tabular-nums">
+                      {alert.remaining} left
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+
+        <Link
+          href="/settings"
+          aria-label="Settings and sessions"
+          title="Settings & Sessions"
+          className={`flex h-9 w-9 items-center justify-center rounded-full transition-all duration-200 hover:scale-105 ${
+            currentTab === "settings"
+              ? "bg-[#0D7A47] text-white"
+              : "bg-[#F6F7F9] text-zinc-600 hover:bg-zinc-200/70 hover:text-zinc-900"
+          }`}
+        >
+          <Settings className="h-[16px] w-[16px]" strokeWidth={1.9} />
+        </Link>
+
+        {/* Auth / Profile Link */}
+        <Link
+          href="/login"
+          className="flex items-center gap-1.5 rounded-full pl-1 pr-2 py-1 hover:bg-[#F6F7F9] transition-all duration-200 active:scale-95"
+          title="Account & Backend Sign In"
+        >
+          <div className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-zinc-700 to-zinc-900 text-[11px] font-semibold text-white ring-2 ring-white shadow-xs">
+            SJ
+          </div>
+          <LogIn className="h-3.5 w-3.5 text-zinc-500 hidden xl:block" />
+          <ChevronDown className="h-3.5 w-3.5 text-zinc-400" />
+        </Link>
+      </div>
+    </header>
+  );
+}

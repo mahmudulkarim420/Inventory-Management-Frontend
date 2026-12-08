@@ -25,7 +25,7 @@ import {
   Building2,
   Users,
   Wallet,
-  BarChart3,
+  FileBarChart2,
 } from "lucide-react";
 import { NavTabId } from "@/types/inventory";
 import {
@@ -57,7 +57,7 @@ const NAV_ITEMS: {
   { id: "suppliers", label: "Suppliers", href: "/suppliers", icon: Building2 },
   { id: "customers", label: "Customers", href: "/customers", icon: Users },
   { id: "expenses", label: "Expenses", href: "/expenses", icon: Wallet },
-  { id: "analytics", label: "Analytics", href: "/analytics", icon: BarChart3 },
+  { id: "reports", label: "Reports", href: "/reports", icon: FileBarChart2 },
 ];
 
 function resolveActiveTab(pathname: string, fallback?: NavTabId): NavTabId {
@@ -70,7 +70,7 @@ function resolveActiveTab(pathname: string, fallback?: NavTabId): NavTabId {
   if (pathname.startsWith("/suppliers")) return "suppliers";
   if (pathname.startsWith("/customers")) return "customers";
   if (pathname.startsWith("/expenses")) return "expenses";
-  if (pathname.startsWith("/analytics")) return "analytics";
+  if (pathname.startsWith("/reports")) return "reports";
   if (pathname.startsWith("/settings")) return "settings";
   if (pathname === "/") return "dashboard";
   return fallback ?? "dashboard";

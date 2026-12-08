@@ -156,7 +156,7 @@ export function StockTargetCard({
           <AnimatedNumber
             value={activeBalance}
             decimals={2}
-            prefix="$"
+            prefix="৳"
             mutedDecimals
             mutedDecimalClassName="text-zinc-400 font-semibold"
             duration={0.95}

@@ -16,7 +16,7 @@ interface WeeklyRestockCardProps {
 export function WeeklyRestockCard({
   label = "Sales Collected",
   value,
-  prefix = "$",
+  prefix = "৳",
   suffix = "",
   decimals = 2,
   badgeText,

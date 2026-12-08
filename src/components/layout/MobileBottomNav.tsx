@@ -13,7 +13,7 @@ import {
   Building2,
   Users,
   Wallet,
-  BarChart3,
+  FileBarChart2,
   Settings,
 } from "lucide-react";
 
@@ -27,7 +27,7 @@ const MOBILE_NAV_ROUTES = [
   { label: "Suppliers", href: "/suppliers", icon: Building2 },
   { label: "Customers", href: "/customers", icon: Users },
   { label: "Expenses", href: "/expenses", icon: Wallet },
-  { label: "Analytics", href: "/analytics", icon: BarChart3 },
+  { label: "Reports", href: "/reports", icon: FileBarChart2 },
   { label: "Settings", href: "/settings", icon: Settings },
 ];
 

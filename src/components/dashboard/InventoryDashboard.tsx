@@ -335,7 +335,7 @@ export function InventoryDashboard() {
               <WeeklyRestockCard
                 label="Sales Collected"
                 value={salesCollected}
-                prefix="$"
+                prefix="৳"
                 decimals={2}
                 badgeText={invoicesBadge}
               />
@@ -346,7 +346,7 @@ export function InventoryDashboard() {
               <StockMovementCard
                 monthlyData={snapshot.monthlyMovement}
                 annualData={snapshot.annualMovement}
-                onInspect={() => router.push("/analytics")}
+                onInspect={() => router.push("/reports")}
               />
             </div>
 
@@ -357,7 +357,7 @@ export function InventoryDashboard() {
                 outboundBalance={purchaseCost}
                 inboundSeries={snapshot.inboundSeries}
                 outboundSeries={snapshot.outboundSeries}
-                onInspect={() => router.push("/analytics")}
+                onInspect={() => router.push("/reports")}
               />
               <PendingRestockCard
                 customerDueValue={customerDue}

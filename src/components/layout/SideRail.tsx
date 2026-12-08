@@ -8,7 +8,7 @@ import {
   LayoutGrid,
   Warehouse,
   Tag,
-  BarChart3,
+  FileBarChart2,
   Truck,
   Receipt,
   CreditCard,
@@ -36,7 +36,7 @@ const GROUP_ONE: RailItem[] = [
   { id: "overview", label: "Dashboard", href: "/", icon: LayoutGrid },
   { id: "inventory", label: "Inventory Units", href: "/inventory", icon: Warehouse },
   { id: "products", label: "Products Catalog", href: "/products", icon: Tag },
-  { id: "analytics", label: "Analytics & P&L", href: "/analytics", icon: BarChart3 },
+  { id: "reports", label: "Financial Reports", href: "/reports", icon: FileBarChart2 },
 ];
 
 const GROUP_TWO: RailItem[] = [
@@ -56,7 +56,7 @@ const GROUP_THREE: RailItem[] = [
 function resolveActiveFromPath(pathname: string, fallback?: SideSectionId): SideSectionId {
   if (pathname.startsWith("/inventory")) return "inventory";
   if (pathname.startsWith("/products")) return "products";
-  if (pathname.startsWith("/analytics")) return "analytics";
+  if (pathname.startsWith("/reports")) return "reports";
   if (pathname.startsWith("/purchases") || pathname.startsWith("/orders")) return "purchases";
   if (pathname.startsWith("/sales")) return "sales";
   if (pathname.startsWith("/payments")) return "payments";

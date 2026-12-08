@@ -152,7 +152,7 @@ export function StockValuationCard({
             <AnimatedNumber
               value={totalValuation}
               decimals={2}
-              prefix="$ "
+              prefix="৳ "
               duration={1.15}
             />
           </div>

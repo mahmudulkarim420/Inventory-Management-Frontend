@@ -161,7 +161,7 @@ export function InventoryHistoryCard({
               </div>
               <div className="text-right shrink-0 space-y-1">
                 <p className="text-[13px] font-semibold text-zinc-900 tabular-nums">
-                  ${item.valueUsd.toLocaleString("en-US", {
+                  ৳{item.valueUsd.toLocaleString("en-US", {
                     minimumFractionDigits: 2,
                     maximumFractionDigits: 2,
                   })}
@@ -235,7 +235,7 @@ export function InventoryHistoryCard({
                       minimumFractionDigits: 2,
                       maximumFractionDigits: 2,
                     })}{" "}
-                    <span className="text-zinc-500 font-medium">USD</span>
+                    <span className="text-zinc-500 font-medium">BDT</span>
                   </td>
                 </tr>
               );

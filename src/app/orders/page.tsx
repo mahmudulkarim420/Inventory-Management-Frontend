@@ -182,7 +182,9 @@ export default function OrdersPage() {
         amount: Number(paymentAmount),
         paymentMethod,
       });
-      setPayments((prev) => [res.data, ...prev]);
+      if (res.data?.payment) {
+        setPayments((prev) => [res.data.payment, ...prev]);
+      }
       setShowForm(false);
       toast.success("Customer payment recorded successfully.");
       void loadData();
@@ -476,7 +478,7 @@ export default function OrdersPage() {
               <option value="">Select invoice</option>
               {sales.map((s) => (
                 <option key={s.id} value={s.id}>
-                  {s.invoiceNumber} (Due: ${Number(s.dueAmount)})
+                  {s.invoiceNumber} (Due: ৳{Number(s.dueAmount)})
                 </option>
               ))}
             </select>
@@ -571,7 +573,7 @@ export default function OrdersPage() {
                         {new Date(p.purchaseDate).toLocaleDateString()}
                       </td>
                       <td className="py-3 text-right text-[13px] font-semibold text-zinc-900 tabular-nums">
-                        ${Number(p.totalAmount).toLocaleString("en-US", { minimumFractionDigits: 2 })}
+                        ৳{Number(p.totalAmount).toLocaleString("en-US", { minimumFractionDigits: 2 })}
                       </td>
                     </tr>
                   ))
@@ -619,15 +621,15 @@ export default function OrdersPage() {
                       </td>
                       <td className="py-3 pr-4 text-xs tabular-nums">
                         <span className="text-[#0D7A47] font-semibold">
-                          ${Number(s.paidAmount).toFixed(2)}
+                          ৳{Number(s.paidAmount).toFixed(2)}
                         </span>{" "}
                         /{" "}
                         <span className="text-amber-600">
-                          ${Number(s.dueAmount).toFixed(2)} due
+                          ৳{Number(s.dueAmount).toFixed(2)} due
                         </span>
                       </td>
                       <td className="py-3 text-right text-[13px] font-semibold text-zinc-900 tabular-nums">
-                        ${Number(s.totalAmount).toLocaleString("en-US", { minimumFractionDigits: 2 })}
+                        ৳{Number(s.totalAmount).toLocaleString("en-US", { minimumFractionDigits: 2 })}
                       </td>
                     </tr>
                   ))
@@ -673,7 +675,7 @@ export default function OrdersPage() {
                         {new Date(pay.paymentDate).toLocaleDateString()}
                       </td>
                       <td className="py-3 text-right text-[13px] font-semibold text-[#0D7A47] tabular-nums">
-                        +${Number(pay.amount).toLocaleString("en-US", { minimumFractionDigits: 2 })}
+                        +৳{Number(pay.amount).toLocaleString("en-US", { minimumFractionDigits: 2 })}
                       </td>
                     </tr>
                   ))

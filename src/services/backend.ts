@@ -28,6 +28,11 @@ export interface Product {
   model?: string | null;
   description?: string | null;
   createdAt: string;
+  stock?: {
+    totalAvailable: number;
+    new: number;
+    used: number;
+  };
 }
 
 export interface InventoryUnit {
@@ -39,6 +44,19 @@ export interface InventoryUnit {
   warrantyDays?: number | null;
   productId: string;
   product?: Product;
+  purchase?: {
+    id: string;
+    purchaseDate: string;
+    supplier?: { id: string; name: string };
+  } | null;
+  saleItem?: {
+    sale?: {
+      id: string;
+      invoiceNumber: string;
+      saleDate: string;
+      customer?: { id: string; name: string; phone: string };
+    };
+  } | null;
   createdAt: string;
 }
 
@@ -65,10 +83,20 @@ export interface PurchaseOrder {
   invoiceNumber?: string | null;
   supplierId: string;
   supplier?: Supplier;
+  createdBy?: { id: string; name?: string; role?: UserRole } | null;
+  _count?: { items: number };
   totalAmount: number | string;
   purchaseDate: string;
   notes?: string | null;
   items?: InventoryUnit[];
+}
+
+export interface SaleInvoiceItem {
+  id: string;
+  inventoryItemId: string;
+  unitCost: number | string;
+  salePrice: number | string;
+  inventoryItem?: InventoryUnit;
 }
 
 export interface SaleInvoice {
@@ -76,6 +104,10 @@ export interface SaleInvoice {
   invoiceNumber: string;
   customerId: string;
   customer?: Customer;
+  createdBy?: { id: string; name?: string; role?: UserRole } | null;
+  _count?: { items: number };
+  items?: SaleInvoiceItem[];
+  payments?: PaymentRecord[];
   subTotal: number | string;
   discount: number | string;
   totalAmount: number | string;
@@ -87,6 +119,8 @@ export interface SaleInvoice {
 
 export interface PaymentRecord {
   id: string;
+  customerId?: string;
+  customer?: Customer;
   saleId: string;
   sale?: SaleInvoice;
   amount: number | string;
@@ -102,6 +136,11 @@ export interface ExpenseRecord {
   amount: number | string;
   expenseDate: string;
   notes?: string | null;
+  createdBy?: {
+    id: string;
+    name: string;
+    role?: string;
+  };
 }
 
 export interface DashboardReportSummary {
@@ -236,8 +275,20 @@ export const authService = {
 };
 
 export const productService = {
-  getAll(query = "") {
-    return apiFetch<Product[]>(`/products${query}`);
+  getAll(filters?: { search?: string; category?: string } | string) {
+    if (typeof filters === "string") {
+      return apiFetch<Product[]>(`/products${filters}`);
+    }
+    const params = new URLSearchParams();
+    if (filters?.search) params.set("search", filters.search);
+    if (filters?.category) params.set("category", filters.category);
+    const qs = params.toString() ? `?${params.toString()}` : "";
+    return apiFetch<Product[]>(`/products${qs}`);
+  },
+  getById(id: string) {
+    return apiFetch<Product & { inventoryItems?: InventoryUnit[] }>(
+      `/products/${id}`
+    );
   },
   create(payload: {
     name: string;
@@ -272,15 +323,33 @@ export const productService = {
 };
 
 export const inventoryService = {
-  getAll(query = "") {
-    return apiFetch<InventoryUnit[]>(`/inventory${query}`);
+  getAll(
+    filters?:
+      | {
+          productId?: string;
+          condition?: ProductCondition;
+          status?: ItemStatus;
+          search?: string;
+        }
+      | string
+  ) {
+    if (typeof filters === "string") {
+      return apiFetch<InventoryUnit[]>(`/inventory${filters}`);
+    }
+    const params = new URLSearchParams();
+    if (filters?.productId) params.set("productId", filters.productId);
+    if (filters?.condition) params.set("condition", filters.condition);
+    if (filters?.status) params.set("status", filters.status);
+    if (filters?.search) params.set("search", filters.search);
+    const qs = params.toString() ? `?${params.toString()}` : "";
+    return apiFetch<InventoryUnit[]>(`/inventory${qs}`);
   },
   getBySerial(serialNumber: string) {
     return apiFetch<InventoryUnit>(
       `/inventory/serial/${encodeURIComponent(serialNumber)}`
     );
   },
-  updateStatus(id: string, status: ItemStatus) {
+  updateStatus(id: string, status: "AVAILABLE" | "DAMAGED") {
     return apiFetch<InventoryUnit>(`/inventory/${id}/status`, {
       method: "PATCH",
       body: JSON.stringify({ status }),
@@ -289,8 +358,14 @@ export const inventoryService = {
 };
 
 export const supplierService = {
-  getAll() {
-    return apiFetch<Supplier[]>("/suppliers");
+  getAll(search?: string) {
+    const qs = search ? `?search=${encodeURIComponent(search)}` : "";
+    return apiFetch<Supplier[]>(`/suppliers${qs}`);
+  },
+  getById(id: string) {
+    return apiFetch<Supplier & { purchases?: PurchaseOrder[] }>(
+      `/suppliers/${id}`
+    );
   },
   create(payload: {
     name: string;
@@ -303,14 +378,32 @@ export const supplierService = {
       body: JSON.stringify(payload),
     });
   },
+  update(
+    id: string,
+    payload: {
+      name?: string;
+      phone?: string;
+      email?: string;
+      address?: string;
+    }
+  ) {
+    return apiFetch<Supplier>(`/suppliers/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+  },
   remove(id: string) {
     return apiFetch<null>(`/suppliers/${id}`, { method: "DELETE" });
   },
 };
 
 export const customerService = {
-  getAll() {
-    return apiFetch<Customer[]>("/customers");
+  getAll(search?: string) {
+    const qs = search ? `?search=${encodeURIComponent(search)}` : "";
+    return apiFetch<Customer[]>(`/customers${qs}`);
+  },
+  getById(id: string) {
+    return apiFetch<Customer & { sales?: SaleInvoice[] }>(`/customers/${id}`);
   },
   create(payload: {
     name: string;
@@ -323,18 +416,45 @@ export const customerService = {
       body: JSON.stringify(payload),
     });
   },
+  update(
+    id: string,
+    payload: {
+      name?: string;
+      phone?: string;
+      email?: string;
+      address?: string;
+    }
+  ) {
+    return apiFetch<Customer>(`/customers/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+  },
   remove(id: string) {
     return apiFetch<null>(`/customers/${id}`, { method: "DELETE" });
   },
 };
 
 export const purchaseService = {
-  getAll() {
-    return apiFetch<PurchaseOrder[]>("/purchases");
+  getAll(filters?: {
+    supplierId?: string;
+    startDate?: string;
+    endDate?: string;
+  }) {
+    const params = new URLSearchParams();
+    if (filters?.supplierId) params.set("supplierId", filters.supplierId);
+    if (filters?.startDate) params.set("startDate", filters.startDate);
+    if (filters?.endDate) params.set("endDate", filters.endDate);
+    const qs = params.toString() ? `?${params.toString()}` : "";
+    return apiFetch<PurchaseOrder[]>(`/purchases${qs}`);
+  },
+  getById(id: string) {
+    return apiFetch<PurchaseOrder>(`/purchases/${id}`);
   },
   create(payload: {
     supplierId: string;
     invoiceNumber?: string;
+    purchaseDate?: string;
     notes?: string;
     items: Array<{
       productId: string;
@@ -352,14 +472,29 @@ export const purchaseService = {
 };
 
 export const saleService = {
-  getAll() {
-    return apiFetch<SaleInvoice[]>("/sales");
+  getAll(filters?: {
+    customerId?: string;
+    dueOnly?: boolean;
+    startDate?: string;
+    endDate?: string;
+  }) {
+    const params = new URLSearchParams();
+    if (filters?.customerId) params.set("customerId", filters.customerId);
+    if (filters?.dueOnly) params.set("dueOnly", "true");
+    if (filters?.startDate) params.set("startDate", filters.startDate);
+    if (filters?.endDate) params.set("endDate", filters.endDate);
+    const qs = params.toString() ? `?${params.toString()}` : "";
+    return apiFetch<SaleInvoice[]>(`/sales${qs}`);
+  },
+  getById(id: string) {
+    return apiFetch<SaleInvoice>(`/sales/${id}`);
   },
   create(payload: {
     customerId: string;
     discount: number;
     paidAmount: number;
     paymentMethod: PaymentMethod;
+    saleDate?: string;
     notes?: string;
     items: Array<{ serialNumber: string; salePrice: number }>;
   }) {
@@ -371,30 +506,48 @@ export const saleService = {
 };
 
 export const paymentService = {
-  getAll() {
-    return apiFetch<PaymentRecord[]>("/payments");
+  getAll(filters?: { customerId?: string; saleId?: string }) {
+    const params = new URLSearchParams();
+    if (filters?.customerId) params.set("customerId", filters.customerId);
+    if (filters?.saleId) params.set("saleId", filters.saleId);
+    const qs = params.toString() ? `?${params.toString()}` : "";
+    return apiFetch<PaymentRecord[]>(`/payments${qs}`);
   },
   create(payload: {
     saleId: string;
     amount: number;
     paymentMethod: PaymentMethod;
+    paymentDate?: string;
     notes?: string;
   }) {
-    return apiFetch<PaymentRecord>("/payments", {
-      method: "POST",
-      body: JSON.stringify(payload),
-    });
+    return apiFetch<{ payment: PaymentRecord; updatedInvoice: SaleInvoice }>(
+      "/payments",
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }
+    );
   },
 };
 
 export const expenseService = {
-  getAll() {
-    return apiFetch<ExpenseRecord[]>("/expenses");
+  getAll(filters?: {
+    category?: string;
+    startDate?: string;
+    endDate?: string;
+  }) {
+    const params = new URLSearchParams();
+    if (filters?.category) params.set("category", filters.category);
+    if (filters?.startDate) params.set("startDate", filters.startDate);
+    if (filters?.endDate) params.set("endDate", filters.endDate);
+    const qs = params.toString() ? `?${params.toString()}` : "";
+    return apiFetch<ExpenseRecord[]>(`/expenses${qs}`);
   },
   create(payload: {
     title: string;
     category: string;
     amount: number;
+    expenseDate?: string;
     notes?: string;
   }) {
     return apiFetch<ExpenseRecord>("/expenses", {

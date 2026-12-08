@@ -124,7 +124,7 @@ export function PendingRestockCard({
             <AnimatedNumber
               value={customerDueValue}
               decimals={2}
-              prefix="$"
+              prefix="৳"
               mutedDecimals
               mutedDecimalClassName="text-zinc-400 font-semibold"
               duration={1.05}

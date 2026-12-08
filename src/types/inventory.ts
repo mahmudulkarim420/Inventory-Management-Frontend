@@ -9,14 +9,14 @@ export type NavTabId =
   | "suppliers"
   | "customers"
   | "expenses"
-  | "analytics"
+  | "reports"
   | "settings";
 
 export type SideSectionId =
   | "overview"
   | "inventory"
   | "products"
-  | "analytics"
+  | "reports"
   | "purchases"
   | "sales"
   | "payments"

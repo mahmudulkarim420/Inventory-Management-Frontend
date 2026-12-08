@@ -162,7 +162,7 @@ export function QuickSearchModal({
                 </div>
                 <div className="text-right">
                   <p className="text-[13px] font-semibold text-zinc-900 tabular-nums">
-                    ${item.valueUsd.toLocaleString("en-US")}
+                    ৳{item.valueUsd.toLocaleString("en-US")}
                   </p>
                   <p className="text-[11px] text-zinc-400 tabular-nums">
                     {item.quantity} units

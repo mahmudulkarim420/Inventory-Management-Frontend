@@ -169,7 +169,7 @@ export function AddItemModal({ open, onClose, onAddItem }: AddItemModalProps) {
             </div>
             <div>
               <label className="block text-[12px] font-medium text-zinc-600 mb-1">
-                Value (USD)
+                Value (BDT)
               </label>
               <input
                 type="number"

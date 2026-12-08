@@ -6,7 +6,6 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import gsap from "gsap";
 import {
   Bell,
-  ChevronDown,
   Search,
   AlertTriangle,
   Package,
@@ -26,10 +25,18 @@ import {
   Users,
   Wallet,
   FileBarChart2,
+  CheckCircle2,
 } from "lucide-react";
 import { InventoryHistoryItem, NavTabId, StockMovementStatus } from "@/types/inventory";
-import { LOW_STOCK_ALERTS } from "@/constants/inventoryData";
-import { authService, AuthUser, inventoryService } from "@/services/backend";
+import {
+  authService,
+  AuthUser,
+  inventoryService,
+  Product,
+  productService,
+  SaleInvoice,
+  saleService,
+} from "@/services/backend";
 import { useAuth } from "@/components/auth/AuthContext";
 import { useToast } from "@/components/ui/ToastProvider";
 import { QuickSearchModal } from "@/components/dashboard/QuickSearchModal";
@@ -84,6 +91,67 @@ function getUserInitials(user: AuthUser | null): string {
   return source.slice(0, 2).toUpperCase();
 }
 
+interface AlertsSnapshot {
+  lowStockProducts: Product[];
+  dueInvoices: SaleInvoice[];
+  ts: number;
+}
+
+let inFlightAlertsPromise: Promise<AlertsSnapshot> | null = null;
+let cachedAlertsSnapshot: AlertsSnapshot | null = null;
+const ALERTS_CACHE_TTL_MS = 15000;
+
+async function loadShopAlerts(force = false): Promise<AlertsSnapshot> {
+  if (
+    !force &&
+    cachedAlertsSnapshot &&
+    Date.now() - cachedAlertsSnapshot.ts < ALERTS_CACHE_TTL_MS
+  ) {
+    return cachedAlertsSnapshot;
+  }
+  if (!force && inFlightAlertsPromise) {
+    return inFlightAlertsPromise;
+  }
+
+  inFlightAlertsPromise = Promise.allSettled([
+    productService.getAll(),
+    saleService.getAll({ dueOnly: true }),
+  ])
+    .then(([prodRes, saleRes]) => {
+      const allProducts =
+        prodRes.status === "fulfilled" && Array.isArray(prodRes.value.data)
+          ? prodRes.value.data
+          : [];
+      const lowStockProducts = allProducts
+        .filter((p) => (p.stock?.totalAvailable ?? 0) <= 2)
+        .sort(
+          (a, b) =>
+            (a.stock?.totalAvailable ?? 0) - (b.stock?.totalAvailable ?? 0)
+        );
+
+      const allDueSales =
+        saleRes.status === "fulfilled" && Array.isArray(saleRes.value.data)
+          ? saleRes.value.data
+          : [];
+      const dueInvoices = allDueSales.filter(
+        (s) => (Number(s.dueAmount) || 0) > 0
+      );
+
+      const snapshot: AlertsSnapshot = {
+        lowStockProducts,
+        dueInvoices,
+        ts: Date.now(),
+      };
+      cachedAlertsSnapshot = snapshot;
+      return snapshot;
+    })
+    .finally(() => {
+      inFlightAlertsPromise = null;
+    });
+
+  return inFlightAlertsPromise;
+}
+
 export function TopNav({
   activeTab,
   onSelectTab,
@@ -99,7 +167,11 @@ export function TopNav({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [internalSearchOpen, setInternalSearchOpen] = useState(false);
   const [searchItems, setSearchItems] = useState<InventoryHistoryItem[]>([]);
+  const [lowStockProducts, setLowStockProducts] = useState<Product[]>([]);
+  const [dueInvoices, setDueInvoices] = useState<SaleInvoice[]>([]);
+  const [alertsLoaded, setAlertsLoaded] = useState(false);
   const { user: authUser, isOwner, setAuthUser } = useAuth();
+  const totalAlertCount = lowStockProducts.length + dueInvoices.length;
   const visibleNavItems = isOwner
     ? NAV_ITEMS
     : NAV_ITEMS.filter(
@@ -153,15 +225,32 @@ export function TopNav({
     return () => window.removeEventListener("resize", onResize);
   }, [currentTab, isOwner]);
 
-  // Subtle breathing pulse on notification dot
+  // Fetch live low stock products and pending customer due invoices
   useEffect(() => {
-    if (!bellDotRef.current) return;
+    if (!authUser) {
+      cachedAlertsSnapshot = null;
+      return;
+    }
+    let active = true;
+    loadShopAlerts(false).then((snapshot) => {
+      if (!active) return;
+      setLowStockProducts(snapshot.lowStockProducts);
+      setDueInvoices(snapshot.dueInvoices);
+      setAlertsLoaded(true);
+    });
+    return () => {
+      active = false;
+    };
+  }, [authUser]);
+
+  // Subtle breathing pulse on notification badge when alerts exist
+  useEffect(() => {
+    if (!bellDotRef.current || totalAlertCount === 0) return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
 
     const ctx = gsap.context(() => {
       gsap.to(bellDotRef.current, {
-        scale: 1.35,
-        opacity: 0.7,
+        scale: 1.12,
         duration: 1.2,
         repeat: -1,
         yoyo: true,
@@ -169,7 +258,7 @@ export function TopNav({
       });
     });
     return () => ctx.revert();
-  }, []);
+  }, [totalAlertCount]);
 
   // Staggered alert popover animation
   useEffect(() => {
@@ -244,6 +333,13 @@ export function TopNav({
     if (alertsCloseTimer.current) clearTimeout(alertsCloseTimer.current);
     setAccountOpen(false);
     setAlertsOpen(true);
+    if (authUser) {
+      loadShopAlerts(false).then((snapshot) => {
+        setLowStockProducts(snapshot.lowStockProducts);
+        setDueInvoices(snapshot.dueInvoices);
+        setAlertsLoaded(true);
+      });
+    }
   };
 
   const closeAlertsHover = () => {
@@ -267,6 +363,8 @@ export function TopNav({
   const handleLogout = async () => {
     setAccountOpen(false);
     setMobileMenuOpen(false);
+    cachedAlertsSnapshot = null;
+    inFlightAlertsPromise = null;
     try {
       await authService.logout();
       setAuthUser(null);
@@ -302,25 +400,8 @@ export function TopNav({
   return (
     <>
       <header className="gsap-nav sticky top-3 z-30 flex items-center justify-between gap-2 sm:gap-3 rounded-full bg-white/95 backdrop-blur-md px-3 py-2 sm:px-5 shadow-[0_2px_16px_rgba(15,23,42,0.04)] border border-zinc-200/70 print:hidden">
-        {/* Left: Mobile Menu Button + Brand mark */}
+        {/* Left: Brand mark */}
         <div className="flex shrink-0 items-center gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              setMobileMenuOpen((prev) => !prev);
-              setAlertsOpen(false);
-              setAccountOpen(false);
-            }}
-            aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
-            className="flex md:hidden h-9 w-9 items-center justify-center rounded-full bg-[#F6F7F9] text-zinc-700 hover:bg-zinc-200/70 transition-colors cursor-pointer"
-          >
-            {mobileMenuOpen ? (
-              <X className="h-[17px] w-[17px]" />
-            ) : (
-              <Menu className="h-[17px] w-[17px]" />
-            )}
-          </button>
-
           <Link
             href="/"
             onClick={() => onSelectTab?.("dashboard")}
@@ -444,61 +525,192 @@ export function TopNav({
             <button
               type="button"
               onClick={() => {
-                setAlertsOpen((prev) => !prev);
+                setAlertsOpen((prev) => {
+                  const next = !prev;
+                  if (next && authUser) {
+                    loadShopAlerts(true).then((snapshot) => {
+                      setLowStockProducts(snapshot.lowStockProducts);
+                      setDueInvoices(snapshot.dueInvoices);
+                      setAlertsLoaded(true);
+                    });
+                  }
+                  return next;
+                });
                 setAccountOpen(false);
                 setMobileMenuOpen(false);
               }}
-              aria-label="Stock alerts"
+              aria-label="Shop alerts"
               className="relative flex h-9 w-9 items-center justify-center rounded-full bg-[#F6F7F9] text-zinc-600 transition-all duration-200 hover:bg-zinc-200/70 hover:text-zinc-900 hover:scale-105 active:scale-95 cursor-pointer"
             >
               <Bell className="h-[16px] w-[16px]" strokeWidth={1.9} />
-              <span
-                ref={bellDotRef}
-                className="absolute right-2 top-2 h-2 w-2 rounded-full bg-[#0D7A47] ring-2 ring-[#F6F7F9]"
-              />
+              {totalAlertCount > 0 && (
+                <span
+                  ref={bellDotRef}
+                  className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold leading-none text-white ring-2 ring-white tabular-nums"
+                >
+                  {totalAlertCount > 99 ? "99+" : totalAlertCount}
+                </span>
+              )}
             </button>
 
             {alertsOpen && (
               <div
                 ref={alertsPopoverRef}
-                className="fixed sm:absolute right-3 sm:right-0 top-16 sm:top-auto sm:mt-2.5 w-[calc(100vw-1.5rem)] max-w-[320px] sm:w-80 rounded-2xl bg-white p-4 shadow-[0_14px_40px_rgba(15,23,42,0.14)] border border-zinc-200/80 z-50"
+                className="fixed sm:absolute right-3 sm:right-0 top-16 sm:top-auto sm:mt-2.5 w-[calc(100vw-1.5rem)] max-w-[360px] sm:w-96 max-h-[75vh] overflow-y-auto thin-scrollbar rounded-2xl bg-white p-4 shadow-[0_14px_40px_rgba(15,23,42,0.14)] border border-zinc-200/80 z-50"
               >
                 <div className="flex items-center justify-between pb-2.5 border-b border-zinc-100">
                   <div className="flex items-center gap-2">
                     <AlertTriangle className="h-4 w-4 text-amber-500" />
                     <span className="text-sm font-semibold text-zinc-900">
-                      Low Stock Alerts
+                      Shop Alerts
                     </span>
                   </div>
-                  <span className="rounded-full bg-[#E7F4ED] px-2 py-0.5 text-[11px] font-semibold text-[#0D7A47]">
-                    {LOW_STOCK_ALERTS.length} active
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums ${
+                      totalAlertCount > 0
+                        ? "bg-amber-50 text-amber-700"
+                        : "bg-[#E7F4ED] text-[#0D7A47]"
+                    }`}
+                  >
+                    {totalAlertCount} active
                   </span>
                 </div>
-                <div className="mt-2.5 space-y-2">
-                  {LOW_STOCK_ALERTS.map((alert) => (
-                    <div
-                      key={alert.id}
-                      className="gsap-alert-row flex items-center justify-between rounded-xl bg-[#F8F9FA] px-3 py-2 text-xs transition-colors hover:bg-[#F1F5F3]"
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white text-[#0D7A47] border border-zinc-200/60">
-                          <Package className="h-3.5 w-3.5" />
-                        </span>
-                        <div className="min-w-0">
-                          <p className="font-semibold text-zinc-800 truncate">
-                            {alert.item}
-                          </p>
-                          <p className="text-[11px] text-zinc-400 truncate">
-                            {alert.sku} · {alert.warehouse}
-                          </p>
+
+                {totalAlertCount === 0 ? (
+                  <div className="py-6 text-center">
+                    <div className="mx-auto flex h-9 w-9 items-center justify-center rounded-full bg-[#E7F4ED] text-[#0D7A47]">
+                      <CheckCircle2 className="h-4.5 w-4.5" />
+                    </div>
+                    <p className="mt-2 text-xs font-medium text-zinc-600">
+                      {alertsLoaded
+                        ? "All caught up! No low stock or pending dues."
+                        : "Checking shop alerts..."}
+                    </p>
+                  </div>
+                ) : (
+                  <div className="mt-3 space-y-4">
+                    {/* Section 1: Low / Out of Stock */}
+                    {lowStockProducts.length > 0 && (
+                      <div>
+                        <div className="mb-1.5 flex items-center justify-between px-0.5">
+                          <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                            Low / Out of Stock
+                          </span>
+                          <span className="text-[11px] font-medium text-zinc-400 tabular-nums">
+                            {lowStockProducts.length}
+                          </span>
+                        </div>
+                        <div className="space-y-1.5">
+                          {lowStockProducts.map((product) => {
+                            const available = product.stock?.totalAvailable ?? 0;
+                            const isOut = available === 0;
+                            const subtitle = [product.category, product.brand]
+                              .filter(Boolean)
+                              .join(" · ");
+                            return (
+                              <button
+                                key={product.id}
+                                type="button"
+                                onClick={() => {
+                                  setAlertsOpen(false);
+                                  router.push("/purchases");
+                                }}
+                                className="gsap-alert-row w-full text-left flex items-center justify-between rounded-xl bg-[#F8F9FA] px-3 py-2 text-xs transition-colors hover:bg-[#F1F5F3] cursor-pointer"
+                              >
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  <span
+                                    className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border ${
+                                      isOut
+                                        ? "bg-red-50 text-red-600 border-red-200/70"
+                                        : "bg-amber-50 text-amber-600 border-amber-200/70"
+                                    }`}
+                                  >
+                                    <Package className="h-3.5 w-3.5" />
+                                  </span>
+                                  <div className="min-w-0">
+                                    <p className="font-semibold text-zinc-800 truncate">
+                                      {product.name}
+                                    </p>
+                                    <p className="text-[11px] text-zinc-400 truncate">
+                                      {subtitle || "Hardware SKU"}
+                                    </p>
+                                  </div>
+                                </div>
+                                <span
+                                  className={`shrink-0 ml-2 rounded-full px-2 py-0.5 text-[10.5px] font-semibold tabular-nums ${
+                                    isOut
+                                      ? "bg-red-50 text-red-700 border border-red-200/80"
+                                      : "bg-amber-50 text-amber-700 border border-amber-200/80"
+                                  }`}
+                                >
+                                  {isOut
+                                    ? "Out of Stock · 0 left"
+                                    : `${available} left`}
+                                </span>
+                              </button>
+                            );
+                          })}
                         </div>
                       </div>
-                      <span className="font-semibold text-amber-600 tabular-nums shrink-0 ml-2">
-                        {alert.remaining} left
-                      </span>
-                    </div>
-                  ))}
-                </div>
+                    )}
+
+                    {/* Section 2: Pending Customer Dues */}
+                    {dueInvoices.length > 0 && (
+                      <div>
+                        <div className="mb-1.5 flex items-center justify-between px-0.5">
+                          <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                            Pending Customer Dues
+                          </span>
+                          <span className="text-[11px] font-medium text-zinc-400 tabular-nums">
+                            {dueInvoices.length}
+                          </span>
+                        </div>
+                        <div className="space-y-1.5">
+                          {dueInvoices.map((sale) => {
+                            const dueVal = Number(sale.dueAmount) || 0;
+                            return (
+                              <button
+                                key={sale.id}
+                                type="button"
+                                onClick={() => {
+                                  setAlertsOpen(false);
+                                  router.push(
+                                    `/payments?customerId=${encodeURIComponent(
+                                      sale.customerId
+                                    )}`
+                                  );
+                                }}
+                                className="gsap-alert-row w-full text-left flex items-center justify-between rounded-xl bg-[#F8F9FA] px-3 py-2 text-xs transition-colors hover:bg-[#F1F5F3] cursor-pointer"
+                              >
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white text-[#0D7A47] border border-zinc-200/60">
+                                    <CreditCard className="h-3.5 w-3.5" />
+                                  </span>
+                                  <div className="min-w-0">
+                                    <p className="font-semibold text-zinc-800 truncate">
+                                      {sale.customer?.name || "Customer"}
+                                    </p>
+                                    <p className="text-[11px] text-zinc-400 truncate font-mono">
+                                      {sale.invoiceNumber}
+                                    </p>
+                                  </div>
+                                </div>
+                                <span className="shrink-0 ml-2 rounded-full bg-red-50 border border-red-200/80 px-2 py-0.5 text-[10.5px] font-semibold text-red-700 tabular-nums">
+                                  ৳
+                                  {dueVal.toLocaleString("en-US", {
+                                    minimumFractionDigits: 2,
+                                    maximumFractionDigits: 2,
+                                  })}{" "}
+                                  due
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -516,21 +728,17 @@ export function TopNav({
                 setAlertsOpen(false);
                 setMobileMenuOpen(false);
               }}
-              className="flex items-center gap-1 rounded-full pl-1 pr-1.5 py-1 hover:bg-[#F6F7F9] transition-all duration-200 active:scale-95 cursor-pointer"
+              aria-label="Account menu"
+              className="flex h-9 w-9 items-center justify-center rounded-full bg-[#F6F7F9] hover:bg-zinc-200/70 transition-all duration-200 active:scale-95 cursor-pointer"
               title={
                 authUser
                   ? `${authUser.name || authUser.email} (${authUser.role})`
                   : "Account"
               }
             >
-              <div className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-[#0D7A47] to-[#085A34] text-[11px] font-semibold text-white ring-2 ring-white shadow-xs">
+              <div className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-[#0D7A47] to-[#085A34] text-[11px] font-semibold text-white shadow-xs">
                 {getUserInitials(authUser)}
               </div>
-              <ChevronDown
-                className={`h-3.5 w-3.5 text-zinc-400 transition-transform duration-200 ${
-                  accountOpen ? "rotate-180" : ""
-                }`}
-              />
             </button>
 
             {accountOpen && (
@@ -590,6 +798,24 @@ export function TopNav({
               </div>
             )}
           </div>
+
+          {/* Mobile Menu Button (< md) */}
+          <button
+            type="button"
+            onClick={() => {
+              setMobileMenuOpen((prev) => !prev);
+              setAlertsOpen(false);
+              setAccountOpen(false);
+            }}
+            aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
+            className="flex md:hidden h-9 w-9 items-center justify-center rounded-full bg-[#F6F7F9] text-zinc-700 hover:bg-zinc-200/70 transition-colors cursor-pointer"
+          >
+            {mobileMenuOpen ? (
+              <X className="h-[17px] w-[17px]" />
+            ) : (
+              <Menu className="h-[17px] w-[17px]" />
+            )}
+          </button>
         </div>
       </header>
 

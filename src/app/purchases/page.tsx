@@ -66,8 +66,7 @@ function PurchasesPageContent() {
 
   // Live backend filter state
   const [supplierFilter, setSupplierFilter] = useState(initialSupplierId);
-  const [startDate, setStartDate] = useState("");
-  const [endDate, setEndDate] = useState("");
+  const [filterDate, setFilterDate] = useState("");
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -96,15 +95,12 @@ function PurchasesPageContent() {
   const [inspectLoading, setInspectLoading] = useState(false);
 
   const dateBounds = useMemo(() => {
+    if (!filterDate) return { startIso: undefined, endIso: undefined };
     return {
-      startIso: startDate
-        ? new Date(`${startDate}T00:00:00.000Z`).toISOString()
-        : undefined,
-      endIso: endDate
-        ? new Date(`${endDate}T23:59:59.999Z`).toISOString()
-        : undefined,
+      startIso: new Date(`${filterDate}T00:00:00.000Z`).toISOString(),
+      endIso: new Date(`${filterDate}T23:59:59.999Z`).toISOString(),
     };
-  }, [startDate, endDate]);
+  }, [filterDate]);
 
   const fetchAll = useCallback(
     async (silent = false) => {
@@ -301,25 +297,26 @@ function PurchasesPageContent() {
       title="Purchases"
       titleMuted="Inbound"
       subtitle="Record supplier purchases, unit costs, and serialized stock intake"
+      inlineActionsOnMobile
       actions={
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2">
           <button
             type="button"
             onClick={() => void fetchAll(false)}
             aria-label="Refresh purchases"
             title="Refresh purchases"
-            className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-white text-zinc-600 border border-zinc-200/80 hover:bg-zinc-50 cursor-pointer"
+            className="inline-flex shrink-0 h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-full bg-white text-zinc-600 border border-zinc-200/80 hover:bg-zinc-50 cursor-pointer"
           >
             <RefreshCw
-              className={`h-4 w-4 ${refreshing ? "animate-spin text-[#0D7A47]" : ""}`}
+              className={`h-3.5 w-3.5 sm:h-4 sm:w-4 ${refreshing ? "animate-spin text-[#0D7A47]" : ""}`}
             />
           </button>
           <button
             type="button"
             onClick={openCreateModal}
-            className="inline-flex items-center gap-1.5 rounded-full bg-[#0D7A47] px-4 py-2 text-[13px] font-semibold text-white hover:bg-[#096138] cursor-pointer"
+            className="inline-flex shrink-0 items-center gap-1 sm:gap-1.5 rounded-full bg-[#0D7A47] px-3 py-1.5 sm:px-4 sm:py-2 text-[11.5px] sm:text-[13px] font-semibold text-white hover:bg-[#096138] cursor-pointer whitespace-nowrap"
           >
-            <Plus className="h-4 w-4" />
+            <Plus className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
             <span>New Purchase</span>
           </button>
         </div>
@@ -336,11 +333,11 @@ function PurchasesPageContent() {
       {/* Dynamic KPI Strip (Total Purchase Spend restricted to OWNER) */}
       <div
         className={`grid gap-3 sm:gap-4 ${
-          isOwner ? "grid-cols-1 sm:grid-cols-3" : "grid-cols-2"
+          isOwner ? "grid-cols-2 sm:grid-cols-3" : "grid-cols-2"
         }`}
       >
         {isOwner && (
-          <div className="gsap-bento-card rounded-[20px] sm:rounded-[22px] bg-gradient-to-br from-[#0A7843] to-[#086336] p-4 sm:p-5 text-white shadow-[0_8px_20px_rgba(13,122,71,0.2)]">
+          <div className="col-span-2 sm:col-span-1 gsap-bento-card rounded-[20px] sm:rounded-[22px] bg-gradient-to-br from-[#0A7843] to-[#086336] p-4 sm:p-5 text-white shadow-[0_8px_20px_rgba(13,122,71,0.2)]">
             <p className="text-[11.5px] font-medium text-emerald-100/85">
               Total Purchase Spend
             </p>
@@ -353,19 +350,19 @@ function PurchasesPageContent() {
             </div>
           </div>
         )}
-        <div className="gsap-bento-card bento-card p-4 sm:p-5">
-          <p className="text-[11.5px] font-medium text-zinc-400">
+        <div className="gsap-bento-card bento-card p-3.5 sm:p-5">
+          <p className="text-[11px] sm:text-[11.5px] font-medium text-zinc-400">
             Purchase Orders
           </p>
-          <div className="mt-1.5 text-[22px] sm:text-[26px] font-bold text-zinc-900">
+          <div className="mt-1 sm:mt-1.5 text-[20px] sm:text-[26px] font-bold text-zinc-900">
             <AnimatedNumber value={stats.orderCount} />
           </div>
         </div>
-        <div className="gsap-bento-card bento-card p-4 sm:p-5">
-          <p className="text-[11.5px] font-medium text-zinc-400">
+        <div className="gsap-bento-card bento-card p-3.5 sm:p-5">
+          <p className="text-[11px] sm:text-[11.5px] font-medium text-zinc-400">
             Units Purchased
           </p>
-          <div className="mt-1.5 text-[22px] sm:text-[26px] font-bold text-[#0D7A47]">
+          <div className="mt-1 sm:mt-1.5 text-[20px] sm:text-[26px] font-bold text-[#0D7A47]">
             <AnimatedNumber value={stats.totalUnits} />
           </div>
         </div>
@@ -737,12 +734,12 @@ function PurchasesPageContent() {
 
       {/* Purchases List + Server-Side Filters */}
       <div className="gsap-bento-card bento-card p-4 sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-2.5 pb-4 border-b border-zinc-100">
+        <div className="flex items-center justify-between gap-2 pb-4 border-b border-zinc-100">
           <select
             value={supplierFilter}
             onChange={(e) => setSupplierFilter(e.target.value)}
             aria-label="Filter by supplier"
-            className="rounded-full border border-zinc-200/80 bg-[#F5F6F8] px-3.5 py-2 text-xs font-medium text-zinc-700 outline-none focus:border-[#0D7A47]"
+            className="w-[112px] sm:w-36 shrink-0 rounded-full border border-zinc-200/80 bg-[#F5F6F8] px-2.5 py-1 sm:py-1.5 text-[11px] sm:text-xs font-medium text-zinc-700 outline-none focus:border-[#0D7A47] truncate"
           >
             <option value="">All Suppliers</option>
             {suppliers.map((s) => (
@@ -752,21 +749,24 @@ function PurchasesPageContent() {
             ))}
           </select>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5">
             <input
               type="date"
-              value={startDate}
-              onChange={(e) => setStartDate(e.target.value)}
-              aria-label="Start date"
-              className="rounded-full border border-zinc-200/80 bg-[#F5F6F8] px-3 py-1.5 text-xs text-zinc-700 outline-none"
+              value={filterDate}
+              onChange={(e) => setFilterDate(e.target.value)}
+              aria-label="Filter by date"
+              className="w-[122px] sm:w-auto rounded-full border border-zinc-200/80 bg-[#F5F6F8] px-2.5 sm:px-3 py-1 sm:py-1.5 text-[11px] sm:text-xs text-zinc-700 outline-none focus:border-[#0D7A47]"
             />
-            <input
-              type="date"
-              value={endDate}
-              onChange={(e) => setEndDate(e.target.value)}
-              aria-label="End date"
-              className="rounded-full border border-zinc-200/80 bg-[#F5F6F8] px-3 py-1.5 text-xs text-zinc-700 outline-none"
-            />
+            {filterDate && (
+              <button
+                type="button"
+                onClick={() => setFilterDate("")}
+                aria-label="Clear date filter"
+                className="rounded-full px-2 py-1 text-[11px] font-medium text-zinc-500 hover:bg-zinc-100 hover:text-zinc-800 cursor-pointer"
+              >
+                Clear
+              </button>
+            )}
           </div>
         </div>
 

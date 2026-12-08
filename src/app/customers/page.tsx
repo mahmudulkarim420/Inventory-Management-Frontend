@@ -6,6 +6,7 @@ import {
   AlertTriangle,
   ArrowUpRight,
   Calendar,
+  Clock,
   CreditCard,
   Eye,
   Mail,
@@ -268,46 +269,26 @@ export default function CustomersPage() {
       title="Customers"
       titleMuted="Directory"
       subtitle="Manage buyer accounts, purchase history, and outstanding due balances"
+      inlineActionsOnMobile
       actions={
-        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-          <div className="flex items-center gap-2 rounded-full bg-white px-3.5 py-2 border border-zinc-200/80 flex-1 sm:flex-initial">
-            <Search className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
-            <input
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search name or phone..."
-              className="w-full sm:w-44 bg-transparent text-xs text-zinc-800 outline-none"
-            />
-          </div>
-          <button
-            type="button"
-            onClick={() => setHasDueOnly((prev) => !prev)}
-            className={`shrink-0 rounded-full px-3.5 py-2 text-xs font-medium transition-colors cursor-pointer ${
-              hasDueOnly
-                ? "bg-amber-500 text-white"
-                : "bg-white text-zinc-600 border border-zinc-200/80 hover:text-zinc-900"
-            }`}
-          >
-            Has Due Only
-          </button>
+        <div className="flex items-center gap-1.5 sm:gap-2">
           <button
             type="button"
             onClick={() => void fetchCustomers(false)}
             aria-label="Refresh customers"
             title="Refresh customers"
-            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-zinc-600 border border-zinc-200/80 hover:bg-zinc-50 cursor-pointer"
+            className="inline-flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-full bg-white text-zinc-600 border border-zinc-200/80 hover:bg-zinc-50 cursor-pointer"
           >
             <RefreshCw
-              className={`h-4 w-4 ${refreshing ? "animate-spin text-[#0D7A47]" : ""}`}
+              className={`h-3.5 w-3.5 sm:h-4 sm:w-4 ${refreshing ? "animate-spin text-[#0D7A47]" : ""}`}
             />
           </button>
           <button
             type="button"
             onClick={openCreateModal}
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#0D7A47] px-4 py-2 text-[13px] font-semibold text-white hover:bg-[#096138] cursor-pointer"
+            className="inline-flex shrink-0 items-center gap-1 sm:gap-1.5 rounded-full bg-[#0D7A47] px-3 py-1.5 sm:px-4 sm:py-2 text-[11.5px] sm:text-[13px] font-semibold text-white hover:bg-[#096138] cursor-pointer whitespace-nowrap"
           >
-            <Plus className="h-4 w-4" />
+            <Plus className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
             <span>Add Customer</span>
           </button>
         </div>
@@ -756,6 +737,33 @@ export default function CustomersPage() {
           </div>
         ) : null}
       </AnimatedModal>
+
+      {/* Search & Due Filter Toolbar */}
+      <div className="gsap-bento-card bento-card p-3 sm:p-4 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2 rounded-full bg-[#F5F6F8] px-3 py-1.5 sm:px-3.5 sm:py-2 border border-zinc-200/60 min-w-0 flex-1 sm:max-w-xs">
+          <Search className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
+          <input
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search name or phone..."
+            className="flex-1 bg-transparent text-xs text-zinc-800 outline-none min-w-0"
+          />
+        </div>
+        <button
+          type="button"
+          onClick={() => setHasDueOnly((prev) => !prev)}
+          aria-label="Has Due Only"
+          title="Filter customers with due balance"
+          className={`inline-flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-full transition-colors cursor-pointer ${
+            hasDueOnly
+              ? "bg-amber-500 text-white"
+              : "bg-[#F5F6F8] text-zinc-600 border border-zinc-200/70 hover:text-zinc-900"
+          }`}
+        >
+          <Clock className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+        </button>
+      </div>
 
       {/* Customer Cards Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">

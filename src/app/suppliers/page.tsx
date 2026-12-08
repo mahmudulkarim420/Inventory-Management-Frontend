@@ -231,35 +231,26 @@ export default function SuppliersPage() {
       title="Suppliers"
       titleMuted="Directory"
       subtitle="Manage hardware distributors, vendors, contact details, and purchase history"
+      inlineActionsOnMobile
       actions={
-        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-          <div className="flex items-center gap-2 rounded-full bg-white px-3.5 py-2 border border-zinc-200/80 flex-1 sm:flex-initial">
-            <Search className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
-            <input
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search supplier or phone..."
-              className="w-full sm:w-44 bg-transparent text-xs text-zinc-800 outline-none"
-            />
-          </div>
+        <div className="flex items-center gap-1.5 sm:gap-2">
           <button
             type="button"
             onClick={() => void loadData(false)}
             aria-label="Refresh suppliers"
             title="Refresh suppliers"
-            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-zinc-600 border border-zinc-200/80 hover:bg-zinc-50 cursor-pointer"
+            className="inline-flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-full bg-white text-zinc-600 border border-zinc-200/80 hover:bg-zinc-50 cursor-pointer"
           >
             <RefreshCw
-              className={`h-4 w-4 ${refreshing ? "animate-spin text-[#0D7A47]" : ""}`}
+              className={`h-3.5 w-3.5 sm:h-4 sm:w-4 ${refreshing ? "animate-spin text-[#0D7A47]" : ""}`}
             />
           </button>
           <button
             type="button"
             onClick={openCreateModal}
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#0D7A47] px-4 py-2 text-[13px] font-semibold text-white hover:bg-[#096138] cursor-pointer"
+            className="inline-flex shrink-0 items-center gap-1 sm:gap-1.5 rounded-full bg-[#0D7A47] px-3 py-1.5 sm:px-4 sm:py-2 text-[11.5px] sm:text-[13px] font-semibold text-white hover:bg-[#096138] cursor-pointer whitespace-nowrap"
           >
-            <Plus className="h-4 w-4" />
+            <Plus className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
             <span>Add Supplier</span>
           </button>
         </div>
@@ -276,31 +267,31 @@ export default function SuppliersPage() {
       {/* Supplier-Specific KPI Strip (Total Purchase Spend restricted to OWNER) */}
       <div
         className={`grid gap-3 sm:gap-4 ${
-          isOwner ? "grid-cols-1 sm:grid-cols-3" : "grid-cols-2"
+          isOwner ? "grid-cols-2 sm:grid-cols-3" : "grid-cols-2"
         }`}
       >
-        <div className="gsap-bento-card rounded-[20px] sm:rounded-[22px] bg-gradient-to-br from-[#0A7843] to-[#086336] p-4 sm:p-5 text-white shadow-[0_8px_20px_rgba(13,122,71,0.2)]">
-          <p className="text-[11.5px] font-medium text-emerald-100/85">
+        <div className="gsap-bento-card rounded-[20px] sm:rounded-[22px] bg-gradient-to-br from-[#0A7843] to-[#086336] p-3.5 sm:p-5 text-white shadow-[0_8px_20px_rgba(13,122,71,0.2)]">
+          <p className="text-[11px] sm:text-[11.5px] font-medium text-emerald-100/85">
             Total Suppliers
           </p>
-          <div className="mt-1.5 text-[22px] sm:text-[26px] font-bold">
+          <div className="mt-1 sm:mt-1.5 text-[20px] sm:text-[26px] font-bold">
             <AnimatedNumber value={stats.totalSuppliers} />
           </div>
         </div>
-        <div className="gsap-bento-card bento-card p-4 sm:p-5">
-          <p className="text-[11.5px] font-medium text-zinc-400">
+        <div className="gsap-bento-card bento-card p-3.5 sm:p-5">
+          <p className="text-[11px] sm:text-[11.5px] font-medium text-zinc-400">
             Total Purchase Orders
           </p>
-          <div className="mt-1.5 text-[22px] sm:text-[26px] font-bold text-zinc-900">
+          <div className="mt-1 sm:mt-1.5 text-[20px] sm:text-[26px] font-bold text-zinc-900">
             <AnimatedNumber value={stats.totalOrders} />
           </div>
         </div>
         {isOwner && (
-          <div className="gsap-bento-card bento-card p-4 sm:p-5">
-            <p className="text-[11.5px] font-medium text-zinc-400">
+          <div className="col-span-2 sm:col-span-1 gsap-bento-card bento-card p-3.5 sm:p-5">
+            <p className="text-[11px] sm:text-[11.5px] font-medium text-zinc-400">
               Total Purchase Spend
             </p>
-            <div className="mt-1.5 text-[22px] sm:text-[26px] font-bold text-[#0D7A47]">
+            <div className="mt-1 sm:mt-1.5 text-[20px] sm:text-[26px] font-bold text-[#0D7A47]">
               <AnimatedNumber
                 value={stats.totalSpend}
                 decimals={2}
@@ -538,6 +529,24 @@ export default function SuppliersPage() {
           </div>
         ) : null}
       </AnimatedModal>
+
+      {/* Search Toolbar */}
+      <div className="gsap-bento-card bento-card p-3 sm:p-4 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2 rounded-full bg-[#F5F6F8] px-3 py-1.5 sm:px-3.5 sm:py-2 border border-zinc-200/60 min-w-0 flex-1 sm:max-w-xs">
+          <Search className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
+          <input
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search supplier or phone..."
+            className="flex-1 bg-transparent text-xs text-zinc-800 outline-none min-w-0"
+          />
+        </div>
+        <span className="shrink-0 text-[11.5px] font-medium text-zinc-400 tabular-nums">
+          {suppliers.length}{" "}
+          {suppliers.length === 1 ? "supplier" : "suppliers"}
+        </span>
+      </div>
 
       {/* Suppliers Directory Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">

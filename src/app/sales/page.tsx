@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import {
   ArrowUpRight,
   Calendar,
+  Clock,
   CreditCard,
   Eye,
   Plus,
@@ -15,6 +16,8 @@ import {
   Trash2,
   UserCheck,
   UserPlus,
+  Users,
+  X,
 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { useAuth } from "@/components/auth/AuthGuard";
@@ -84,8 +87,7 @@ function SalesPageContent() {
   const [searchQuery, setSearchQuery] = useState("");
   const [customerFilter, setCustomerFilter] = useState(initialCustomerId);
   const [dueOnly, setDueOnly] = useState(false);
-  const [startDate, setStartDate] = useState("");
-  const [endDate, setEndDate] = useState("");
+  const [filterDate, setFilterDate] = useState("");
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -125,15 +127,12 @@ function SalesPageContent() {
   const [collecting, setCollecting] = useState(false);
 
   const dateBounds = useMemo(() => {
+    if (!filterDate) return { startIso: undefined, endIso: undefined };
     return {
-      startIso: startDate
-        ? new Date(`${startDate}T00:00:00.000Z`).toISOString()
-        : undefined,
-      endIso: endDate
-        ? new Date(`${endDate}T23:59:59.999Z`).toISOString()
-        : undefined,
+      startIso: new Date(`${filterDate}T00:00:00.000Z`).toISOString(),
+      endIso: new Date(`${filterDate}T23:59:59.999Z`).toISOString(),
     };
-  }, [startDate, endDate]);
+  }, [filterDate]);
 
   const fetchAll = useCallback(
     async (silent = false) => {
@@ -419,25 +418,26 @@ function SalesPageContent() {
       title="Sales"
       titleMuted="Invoices"
       subtitle="Create serialized sales, generate customer invoices, and track due balances"
+      inlineActionsOnMobile
       actions={
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2">
           <button
             type="button"
             onClick={() => void fetchAll(false)}
             aria-label="Refresh sales"
             title="Refresh sales"
-            className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-white text-zinc-600 border border-zinc-200/80 hover:bg-zinc-50 cursor-pointer"
+            className="inline-flex shrink-0 h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-full bg-white text-zinc-600 border border-zinc-200/80 hover:bg-zinc-50 cursor-pointer"
           >
             <RefreshCw
-              className={`h-4 w-4 ${refreshing ? "animate-spin text-[#0D7A47]" : ""}`}
+              className={`h-3.5 w-3.5 sm:h-4 sm:w-4 ${refreshing ? "animate-spin text-[#0D7A47]" : ""}`}
             />
           </button>
           <button
             type="button"
             onClick={openNewSaleModal}
-            className="inline-flex items-center gap-1.5 rounded-full bg-[#0D7A47] px-4 py-2 text-[13px] font-semibold text-white hover:bg-[#096138] cursor-pointer"
+            className="inline-flex shrink-0 items-center gap-1 sm:gap-1.5 rounded-full bg-[#0D7A47] px-3 py-1.5 sm:px-4 sm:py-2 text-[11.5px] sm:text-[13px] font-semibold text-white hover:bg-[#096138] cursor-pointer whitespace-nowrap"
           >
-            <Plus className="h-4 w-4" />
+            <Plus className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
             <span>New Sale Invoice</span>
           </button>
         </div>
@@ -1129,62 +1129,157 @@ function SalesPageContent() {
 
       {/* Sales List + Server-Side & Search Filters */}
       <div className="gsap-bento-card bento-card p-4 sm:p-6">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 pb-4 border-b border-zinc-100">
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center gap-2 rounded-full bg-[#F5F6F8] px-3.5 py-2 border border-zinc-200/60 w-full sm:w-56">
+        <div className="pb-4 border-b border-zinc-100 space-y-2">
+          <div className="flex items-center justify-between gap-1.5 sm:gap-2">
+            {/* Compact Search Bar */}
+            <div className="flex items-center gap-1.5 sm:gap-2 rounded-full bg-[#F5F6F8] px-3 py-1.5 sm:px-3.5 sm:py-2 border border-zinc-200/60 min-w-0 flex-1 sm:flex-initial sm:w-56">
               <Search className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search invoice, customer, phone..."
+                placeholder="Search..."
+                aria-label="Search invoice, customer, phone"
                 className="flex-1 bg-transparent text-xs text-zinc-800 outline-none min-w-0"
               />
             </div>
 
-            <select
-              value={customerFilter}
-              onChange={(e) => setCustomerFilter(e.target.value)}
-              aria-label="Filter by customer"
-              className="rounded-full border border-zinc-200/80 bg-[#F5F6F8] px-3.5 py-2 text-xs font-medium text-zinc-700 outline-none focus:border-[#0D7A47]"
-            >
-              <option value="">All Customers</option>
-              {customers.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
+            {/* Compact Icon Controls on Mobile (< sm), Labeled Controls on Desktop (sm+) */}
+            <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+              <div className="relative sm:hidden">
+                <div
+                  aria-hidden="true"
+                  className={`flex h-8 w-8 items-center justify-center rounded-full border transition-colors ${
+                    customerFilter
+                      ? "bg-[#E7F4ED] border-[#0D7A47]/30 text-[#0D7A47]"
+                      : "bg-[#F5F6F8] border-zinc-200/80 text-zinc-600"
+                  }`}
+                >
+                  <Users className="h-3.5 w-3.5" />
+                </div>
+                {customerFilter && (
+                  <span className="pointer-events-none absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-[#0D7A47] ring-2 ring-white" />
+                )}
+                <select
+                  value={customerFilter}
+                  onChange={(e) => setCustomerFilter(e.target.value)}
+                  aria-label="Filter by customer"
+                  title="Filter by customer"
+                  className="absolute inset-0 h-full w-full opacity-0 cursor-pointer"
+                >
+                  <option value="">All Customers</option>
+                  {customers.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-            <button
-              type="button"
-              onClick={() => setDueOnly((prev) => !prev)}
-              className={`rounded-full px-3.5 py-2 text-xs font-medium transition-colors cursor-pointer ${
-                dueOnly
-                  ? "bg-amber-500 text-white"
-                  : "bg-[#F5F6F8] text-zinc-600 hover:text-zinc-900"
-              }`}
-            >
-              Due Only
-            </button>
+              <select
+                value={customerFilter}
+                onChange={(e) => setCustomerFilter(e.target.value)}
+                aria-label="Filter by customer"
+                className="hidden sm:block sm:w-36 rounded-full border border-zinc-200/80 bg-[#F5F6F8] px-3 py-1.5 text-xs font-medium text-zinc-700 outline-none focus:border-[#0D7A47] truncate"
+              >
+                <option value="">All Customers</option>
+                {customers.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+
+              <button
+                type="button"
+                onClick={() => setDueOnly((prev) => !prev)}
+                aria-label="Due Only"
+                title="Due Only"
+                className={`flex h-8 w-8 sm:h-auto sm:w-auto shrink-0 items-center justify-center gap-1.5 rounded-full sm:px-3 sm:py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                  dueOnly
+                    ? "bg-amber-500 text-white"
+                    : "bg-[#F5F6F8] border border-zinc-200/80 sm:border-0 text-zinc-600 hover:text-zinc-900"
+                }`}
+              >
+                <Clock className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline whitespace-nowrap">
+                  Due Only
+                </span>
+              </button>
+
+              <div className="relative sm:hidden">
+                <div
+                  aria-hidden="true"
+                  className={`flex h-8 w-8 items-center justify-center rounded-full border transition-colors ${
+                    filterDate
+                      ? "bg-[#E7F4ED] border-[#0D7A47]/30 text-[#0D7A47]"
+                      : "bg-[#F5F6F8] border-zinc-200/80 text-zinc-600"
+                  }`}
+                >
+                  <Calendar className="h-3.5 w-3.5" />
+                </div>
+                {filterDate && (
+                  <span className="pointer-events-none absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-[#0D7A47] ring-2 ring-white" />
+                )}
+                <input
+                  type="date"
+                  value={filterDate}
+                  onChange={(e) => setFilterDate(e.target.value)}
+                  aria-label="Filter by date"
+                  title="Filter by date"
+                  className="absolute inset-0 h-full w-full opacity-0 cursor-pointer"
+                />
+              </div>
+
+              <div className="hidden sm:flex shrink-0 items-center gap-1.5">
+                <input
+                  type="date"
+                  value={filterDate}
+                  onChange={(e) => setFilterDate(e.target.value)}
+                  aria-label="Filter by date"
+                  className="rounded-full border border-zinc-200/80 bg-[#F5F6F8] px-3 py-1.5 text-xs text-zinc-700 outline-none focus:border-[#0D7A47]"
+                />
+                {filterDate && (
+                  <button
+                    type="button"
+                    onClick={() => setFilterDate("")}
+                    aria-label="Clear date filter"
+                    className="rounded-full p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-800 cursor-pointer"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <input
-              type="date"
-              value={startDate}
-              onChange={(e) => setStartDate(e.target.value)}
-              aria-label="Start date"
-              className="rounded-full border border-zinc-200/80 bg-[#F5F6F8] px-3 py-1.5 text-xs text-zinc-700 outline-none"
-            />
-            <input
-              type="date"
-              value={endDate}
-              onChange={(e) => setEndDate(e.target.value)}
-              aria-label="End date"
-              className="rounded-full border border-zinc-200/80 bg-[#F5F6F8] px-3 py-1.5 text-xs text-zinc-700 outline-none"
-            />
-          </div>
+          {(customerFilter || filterDate) && (
+            <div className="flex sm:hidden flex-wrap items-center gap-1.5">
+              {customerFilter && (
+                <button
+                  type="button"
+                  onClick={() => setCustomerFilter("")}
+                  className="inline-flex items-center gap-1 rounded-full bg-[#E7F4ED] px-2.5 py-0.5 text-[11px] font-medium text-[#0D7A47] cursor-pointer"
+                >
+                  <span>
+                    {customers.find((c) => c.id === customerFilter)?.name ||
+                      "Customer"}
+                  </span>
+                  <X className="h-3 w-3" />
+                </button>
+              )}
+              {filterDate && (
+                <button
+                  type="button"
+                  onClick={() => setFilterDate("")}
+                  className="inline-flex items-center gap-1 rounded-full bg-[#E7F4ED] px-2.5 py-0.5 text-[11px] font-medium text-[#0D7A47] cursor-pointer"
+                >
+                  <span>{filterDate}</span>
+                  <X className="h-3 w-3" />
+                </button>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Mobile Cards (< sm) */}

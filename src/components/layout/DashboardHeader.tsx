@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import gsap from "gsap";
-import { ArrowDownLeft, Calendar, Check, ChevronDown, Plus } from "lucide-react";
+import { Calendar, Check, ChevronDown, Plus, Truck } from "lucide-react";
 import { DateRangePresetId } from "@/types/inventory";
 
 export const DASHBOARD_PERIOD_LABELS: Record<DateRangePresetId, string> = {
@@ -61,31 +61,40 @@ export function DashboardHeader({
   }, [dropdownOpen]);
 
   return (
-    <div className="gsap-header relative z-20 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-      <div>
-        <h1 className="text-[24px] sm:text-[31px] font-medium tracking-[-0.02em] text-zinc-900">
+    <div className="gsap-header relative z-20 flex flex-row items-center justify-between gap-2.5 sm:gap-4">
+      <div className="min-w-0">
+        <h1 className="text-[20px] sm:text-[31px] leading-tight font-medium tracking-[-0.02em] text-zinc-900">
           Welcome Back,{" "}
           <span className="font-normal text-zinc-400">{userName}</span>
         </h1>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 w-full sm:w-auto">
-        {/* Date Range Pill */}
-        <div className="relative min-w-0 flex-1 sm:flex-initial">
+      <div className="flex shrink-0 items-center justify-end gap-1.5 sm:gap-2.5">
+        {/* Date Range Control: Icon pill on mobile, labeled dropdown on sm+ */}
+        <div className="relative">
           <button
             type="button"
             onClick={() => setDropdownOpen((prev) => !prev)}
-            className="flex w-full sm:w-auto items-center justify-between sm:justify-start gap-1.5 sm:gap-2.5 rounded-full bg-white px-3 py-2 sm:px-4 sm:py-2.5 text-[11.5px] sm:text-[13px] font-medium text-zinc-700 border border-zinc-200/80 shadow-[0_1px_6px_rgba(15,23,42,0.03)] transition-all duration-200 hover:bg-zinc-50 active:scale-[0.98] cursor-pointer"
+            aria-label={`Period: ${DASHBOARD_PERIOD_LABELS[selectedRange]}`}
+            title={`Period: ${DASHBOARD_PERIOD_LABELS[selectedRange]}`}
+            className={`relative flex h-8 w-8 sm:h-auto sm:w-auto items-center justify-center sm:justify-start sm:gap-2 rounded-full border shadow-[0_1px_6px_rgba(15,23,42,0.03)] transition-all duration-200 hover:bg-zinc-50 active:scale-[0.98] cursor-pointer sm:px-4 sm:py-2.5 text-[13px] font-medium ${
+              selectedRange !== "all"
+                ? "bg-[#E7F4ED] sm:bg-white border-[#0D7A47]/30 sm:border-zinc-200/80 text-[#0D7A47] sm:text-zinc-700"
+                : "bg-white border-zinc-200/80 text-zinc-700"
+            }`}
           >
             <Calendar
-              className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0 text-zinc-500"
+              className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0"
               strokeWidth={1.8}
             />
-            <span className="truncate">
+            {selectedRange !== "all" && (
+              <span className="sm:hidden pointer-events-none absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-[#0D7A47] ring-2 ring-white" />
+            )}
+            <span className="hidden sm:inline truncate">
               {DASHBOARD_PERIOD_LABELS[selectedRange]}
             </span>
             <ChevronDown
-              className={`h-3.5 w-3.5 shrink-0 text-zinc-400 transition-transform duration-200 ${
+              className={`hidden sm:inline h-3.5 w-3.5 shrink-0 text-zinc-400 transition-transform duration-200 ${
                 dropdownOpen ? "rotate-180" : ""
               }`}
             />
@@ -94,7 +103,7 @@ export function DashboardHeader({
           {dropdownOpen && (
             <div
               ref={dropdownRef}
-              className="absolute left-0 sm:left-auto sm:right-0 mt-2 w-[calc(100vw-2rem)] max-w-[290px] sm:w-72 rounded-2xl bg-white p-1.5 shadow-[0_14px_36px_rgba(15,23,42,0.12)] border border-zinc-200/80 z-40"
+              className="absolute right-0 mt-2 w-[calc(100vw-2rem)] max-w-[260px] sm:w-72 rounded-2xl bg-white p-1.5 shadow-[0_14px_36px_rgba(15,23,42,0.12)] border border-zinc-200/80 z-40"
             >
               {PRESET_ORDER.map((presetId) => {
                 const label = DASHBOARD_PERIOD_LABELS[presetId];
@@ -125,18 +134,22 @@ export function DashboardHeader({
         {/* Direct Shop Actions */}
         <Link
           href="/purchases"
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-white px-3.5 py-2 sm:px-4 sm:py-2.5 text-[11.5px] sm:text-[13px] font-medium text-zinc-800 border border-zinc-200/80 shadow-[0_1px_6px_rgba(15,23,42,0.03)] transition-all duration-200 hover:border-[#0D7A47]/40 hover:bg-[#F7FBF9] hover:text-[#0D7A47] whitespace-nowrap"
+          aria-label="Record Purchase"
+          title="Record Purchase"
+          className="inline-flex h-8 w-8 sm:h-auto sm:w-auto shrink-0 items-center justify-center gap-1.5 rounded-full bg-white sm:px-4 sm:py-2.5 text-[13px] font-medium text-zinc-800 border border-zinc-200/80 shadow-[0_1px_6px_rgba(15,23,42,0.03)] transition-all duration-200 hover:border-[#0D7A47]/40 hover:bg-[#F7FBF9] hover:text-[#0D7A47] whitespace-nowrap"
         >
-          <ArrowDownLeft className="h-3.5 w-3.5 sm:h-4 sm:w-4" strokeWidth={2} />
-          <span>+ Record Purchase</span>
+          <Truck className="h-3.5 w-3.5 sm:h-4 sm:w-4" strokeWidth={2} />
+          <span className="hidden sm:inline">Record Purchase</span>
         </Link>
 
         <Link
           href="/sales"
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#0D7A47] px-3.5 py-2 sm:px-4 sm:py-2.5 text-[11.5px] sm:text-[13px] font-semibold text-white shadow-[0_4px_14px_rgba(13,122,71,0.25)] transition-all duration-200 hover:bg-[#096138] whitespace-nowrap"
+          aria-label="New Sale"
+          title="New Sale"
+          className="inline-flex h-8 w-8 sm:h-auto sm:w-auto shrink-0 items-center justify-center gap-1.5 rounded-full bg-[#0D7A47] sm:px-4 sm:py-2.5 text-[13px] font-semibold text-white shadow-[0_4px_14px_rgba(13,122,71,0.25)] transition-all duration-200 hover:bg-[#096138] whitespace-nowrap"
         >
           <Plus className="h-3.5 w-3.5 sm:h-4 sm:w-4" strokeWidth={2.2} />
-          <span>New Sale</span>
+          <span className="hidden sm:inline">New Sale</span>
         </Link>
       </div>
     </div>

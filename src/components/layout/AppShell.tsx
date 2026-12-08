@@ -12,6 +12,7 @@ interface AppShellProps {
   titleMuted?: string;
   subtitle?: string;
   actions?: React.ReactNode;
+  inlineActionsOnMobile?: boolean;
   children: React.ReactNode;
 }
 
@@ -20,6 +21,7 @@ export function AppShell({
   titleMuted,
   subtitle,
   actions,
+  inlineActionsOnMobile = false,
   children,
 }: AppShellProps) {
   const rootRef = useRef<HTMLDivElement>(null);
@@ -65,20 +67,48 @@ export function AppShell({
 
         <div className="mt-5 flex items-center gap-5">
           <div className="hidden lg:block w-[52px] shrink-0" aria-hidden="true" />
-          <div className="gsap-page-header flex-1 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <h1 className="text-[26px] sm:text-[31px] font-medium tracking-[-0.02em] text-zinc-900">
+          <div
+            className={`gsap-page-header flex-1 flex ${
+              inlineActionsOnMobile
+                ? "flex-row items-center justify-between gap-2.5 sm:gap-4"
+                : "flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
+            }`}
+          >
+            <div className={inlineActionsOnMobile ? "min-w-0 flex-1" : undefined}>
+              <h1
+                className={`${
+                  inlineActionsOnMobile
+                    ? "text-[20px] sm:text-[31px] leading-tight"
+                    : "text-[26px] sm:text-[31px]"
+                } font-medium tracking-[-0.02em] text-zinc-900`}
+              >
                 {title}{" "}
                 {titleMuted && (
                   <span className="font-normal text-zinc-400">{titleMuted}</span>
                 )}
               </h1>
               {subtitle && (
-                <p className="mt-0.5 text-[13px] text-zinc-500">{subtitle}</p>
+                <p
+                  className={`mt-0.5 text-zinc-500 ${
+                    inlineActionsOnMobile
+                      ? "text-[11.5px] sm:text-[13px] leading-snug line-clamp-2"
+                      : "text-[13px]"
+                  }`}
+                >
+                  {subtitle}
+                </p>
               )}
             </div>
             {actions && (
-              <div className="flex flex-wrap items-center gap-2.5">{actions}</div>
+              <div
+                className={
+                  inlineActionsOnMobile
+                    ? "shrink-0 flex items-center justify-end gap-1.5 sm:gap-2.5"
+                    : "flex w-full flex-wrap items-center justify-end gap-2 sm:w-auto sm:shrink-0 sm:gap-2.5 [&>*]:justify-end"
+                }
+              >
+                {actions}
+              </div>
             )}
           </div>
         </div>

@@ -14,6 +14,8 @@ import {
   Search,
   Smartphone,
   UserCheck,
+  Users,
+  X,
 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { AnimatedModal } from "@/components/ui/AnimatedModal";
@@ -314,25 +316,26 @@ function PaymentsPageContent() {
       title="Payments"
       titleMuted="Ledger"
       subtitle="Track customer payments, due collections, and cash/digital payment methods"
+      inlineActionsOnMobile
       actions={
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2">
           <button
             type="button"
             onClick={() => void fetchAll(false)}
             aria-label="Refresh payments"
             title="Refresh payments"
-            className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-white text-zinc-600 border border-zinc-200/80 hover:bg-zinc-50 cursor-pointer"
+            className="inline-flex shrink-0 h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-full bg-white text-zinc-600 border border-zinc-200/80 hover:bg-zinc-50 cursor-pointer"
           >
             <RefreshCw
-              className={`h-4 w-4 ${refreshing ? "animate-spin text-[#0D7A47]" : ""}`}
+              className={`h-3.5 w-3.5 sm:h-4 sm:w-4 ${refreshing ? "animate-spin text-[#0D7A47]" : ""}`}
             />
           </button>
           <button
             type="button"
             onClick={openRecordModal}
-            className="inline-flex items-center gap-1.5 rounded-full bg-[#0D7A47] px-4 py-2 text-[13px] font-semibold text-white hover:bg-[#096138] cursor-pointer"
+            className="inline-flex shrink-0 items-center gap-1 sm:gap-1.5 rounded-full bg-[#0D7A47] px-3 py-1.5 sm:px-4 sm:py-2 text-[11.5px] sm:text-[13px] font-semibold text-white hover:bg-[#096138] cursor-pointer whitespace-nowrap"
           >
-            <Plus className="h-4 w-4" />
+            <Plus className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
             <span>Record Payment</span>
           </button>
         </div>
@@ -347,12 +350,12 @@ function PaymentsPageContent() {
       )}
 
       {/* Dynamic KPI Strip (4 Cards incl. Cash vs Digital Breakdown) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
-        <div className="gsap-bento-card rounded-[20px] sm:rounded-[22px] bg-gradient-to-br from-[#0A7843] to-[#086336] p-4 sm:p-5 text-white shadow-[0_8px_20px_rgba(13,122,71,0.2)]">
-          <p className="text-[11.5px] font-medium text-emerald-100/85">
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
+        <div className="gsap-bento-card rounded-[20px] sm:rounded-[22px] bg-gradient-to-br from-[#0A7843] to-[#086336] p-3.5 sm:p-5 text-white shadow-[0_8px_20px_rgba(13,122,71,0.2)]">
+          <p className="text-[11px] sm:text-[11.5px] font-medium text-emerald-100/85">
             Payments Collected
           </p>
-          <div className="mt-1.5 text-[22px] sm:text-[26px] font-bold">
+          <div className="mt-1 sm:mt-1.5 text-[18px] sm:text-[26px] font-bold">
             <AnimatedNumber
               value={stats.totalCollected}
               decimals={2}
@@ -361,21 +364,21 @@ function PaymentsPageContent() {
           </div>
         </div>
 
-        <div className="gsap-bento-card bento-card p-4 sm:p-5">
-          <p className="text-[11.5px] font-medium text-zinc-400">
+        <div className="gsap-bento-card bento-card p-3.5 sm:p-5">
+          <p className="text-[11px] sm:text-[11.5px] font-medium text-zinc-400">
             Transactions
           </p>
-          <div className="mt-1.5 text-[22px] sm:text-[26px] font-bold text-zinc-900">
+          <div className="mt-1 sm:mt-1.5 text-[18px] sm:text-[26px] font-bold text-zinc-900">
             <AnimatedNumber value={stats.count} />
           </div>
         </div>
 
-        <div className="gsap-bento-card bento-card p-4 sm:p-5">
-          <p className="text-[11.5px] font-medium text-zinc-400">
+        <div className="gsap-bento-card bento-card p-3.5 sm:p-5">
+          <p className="text-[11px] sm:text-[11.5px] font-medium text-zinc-400 leading-tight">
             Pending Customer Due ({stats.dueInvoiceCount}{" "}
             {stats.dueInvoiceCount === 1 ? "invoice" : "invoices"})
           </p>
-          <div className="mt-1.5 text-[22px] sm:text-[26px] font-bold text-amber-600">
+          <div className="mt-1 sm:mt-1.5 text-[18px] sm:text-[26px] font-bold text-amber-600">
             <AnimatedNumber
               value={stats.totalDue}
               decimals={2}
@@ -385,11 +388,11 @@ function PaymentsPageContent() {
           </div>
         </div>
 
-        <div className="gsap-bento-card bento-card p-4 sm:p-5 flex flex-col justify-between gap-2">
-          <p className="text-[11.5px] font-medium text-zinc-400">
-            Cash vs Digital Breakdown
+        <div className="gsap-bento-card bento-card p-3.5 sm:p-5 flex flex-col justify-between gap-2">
+          <p className="text-[11px] sm:text-[11.5px] font-medium text-zinc-400">
+            Cash vs Digital
           </p>
-          <div className="space-y-1.5 text-xs tabular-nums">
+          <div className="space-y-1.5 text-[11px] sm:text-xs tabular-nums">
             <div className="flex items-center justify-between">
               <span className="inline-flex items-center gap-1.5 text-zinc-600 font-medium">
                 <Banknote className="h-3.5 w-3.5 text-[#0D7A47]" />
@@ -651,50 +654,148 @@ function PaymentsPageContent() {
 
       {/* Payments List + Filters */}
       <div className="gsap-bento-card bento-card p-4 sm:p-6">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 pb-4 border-b border-zinc-100">
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center gap-2 rounded-full bg-[#F5F6F8] px-3.5 py-2 border border-zinc-200/60 w-full sm:w-64">
-              <Search className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
-              <input
-                type="text"
-                value={invoiceQuery}
-                onChange={(e) => setInvoiceQuery(e.target.value)}
-                placeholder="Search by Invoice # (e.g. INV-...)"
-                className="flex-1 bg-transparent text-xs text-zinc-800 outline-none min-w-0"
-              />
+        <div className="pb-4 border-b border-zinc-100 space-y-2">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+            <div className="flex items-center justify-between gap-1.5 sm:gap-2">
+              <div className="flex items-center gap-1.5 sm:gap-2 rounded-full bg-[#F5F6F8] px-3 py-1.5 sm:px-3.5 sm:py-2 border border-zinc-200/60 min-w-0 flex-1 sm:flex-initial sm:w-60">
+                <Search className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
+                <input
+                  type="text"
+                  value={invoiceQuery}
+                  onChange={(e) => setInvoiceQuery(e.target.value)}
+                  placeholder="Search INV-..."
+                  aria-label="Search by Invoice number"
+                  className="flex-1 bg-transparent text-xs text-zinc-800 outline-none min-w-0"
+                />
+              </div>
+
+              {/* Mobile Icon-Only Filters (< sm) */}
+              <div className="flex sm:hidden shrink-0 items-center gap-1.5">
+                <div className="relative">
+                  <div
+                    aria-hidden="true"
+                    className={`flex h-8 w-8 items-center justify-center rounded-full border transition-colors ${
+                      customerFilter
+                        ? "bg-[#E7F4ED] border-[#0D7A47]/30 text-[#0D7A47]"
+                        : "bg-[#F5F6F8] border-zinc-200/80 text-zinc-600"
+                    }`}
+                  >
+                    <Users className="h-3.5 w-3.5" />
+                  </div>
+                  {customerFilter && (
+                    <span className="pointer-events-none absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-[#0D7A47] ring-2 ring-white" />
+                  )}
+                  <select
+                    value={customerFilter}
+                    onChange={(e) => setCustomerFilter(e.target.value)}
+                    aria-label="Filter by customer"
+                    title="Filter by customer"
+                    className="absolute inset-0 h-full w-full opacity-0 cursor-pointer"
+                  >
+                    <option value="">All Customers</option>
+                    {customers.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="relative">
+                  <div
+                    aria-hidden="true"
+                    className={`flex h-8 w-8 items-center justify-center rounded-full border transition-colors ${
+                      methodFilter !== "ALL"
+                        ? "bg-[#E7F4ED] border-[#0D7A47]/30 text-[#0D7A47]"
+                        : "bg-[#F5F6F8] border-zinc-200/80 text-zinc-600"
+                    }`}
+                  >
+                    <CreditCard className="h-3.5 w-3.5" />
+                  </div>
+                  {methodFilter !== "ALL" && (
+                    <span className="pointer-events-none absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-[#0D7A47] ring-2 ring-white" />
+                  )}
+                  <select
+                    value={methodFilter}
+                    onChange={(e) =>
+                      setMethodFilter(e.target.value as "ALL" | PaymentMethod)
+                    }
+                    aria-label="Filter by payment method"
+                    title="Filter by payment method"
+                    className="absolute inset-0 h-full w-full opacity-0 cursor-pointer"
+                  >
+                    <option value="ALL">All Methods</option>
+                    {PAYMENT_METHODS.map((m) => (
+                      <option key={m} value={m}>
+                        {m}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {/* Desktop Customer Select (sm+) */}
+              <select
+                value={customerFilter}
+                onChange={(e) => setCustomerFilter(e.target.value)}
+                aria-label="Filter by customer"
+                className="hidden sm:block sm:w-40 shrink-0 rounded-full border border-zinc-200/80 bg-[#F5F6F8] px-3 py-1.5 text-xs font-medium text-zinc-700 outline-none focus:border-[#0D7A47] truncate"
+              >
+                <option value="">All Customers</option>
+                {customers.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
             </div>
 
-            <select
-              value={customerFilter}
-              onChange={(e) => setCustomerFilter(e.target.value)}
-              aria-label="Filter by customer"
-              className="rounded-full border border-zinc-200/80 bg-[#F5F6F8] px-3.5 py-2 text-xs font-medium text-zinc-700 outline-none focus:border-[#0D7A47]"
-            >
-              <option value="">All Customers</option>
-              {customers.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
+            {/* Desktop Method Pills (sm+) */}
+            <div className="hidden sm:flex flex-wrap items-center gap-1">
+              {(["ALL", ...PAYMENT_METHODS] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => setMethodFilter(m)}
+                  className={`rounded-full px-3 py-1.5 text-[11px] font-medium cursor-pointer transition-colors ${
+                    methodFilter === m
+                      ? "bg-[#0D7A47] text-white"
+                      : "bg-[#F5F6F8] text-zinc-600 hover:text-zinc-900"
+                  }`}
+                >
+                  {m}
+                </button>
               ))}
-            </select>
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1">
-            {(["ALL", ...PAYMENT_METHODS] as const).map((m) => (
-              <button
-                key={m}
-                type="button"
-                onClick={() => setMethodFilter(m)}
-                className={`rounded-full px-3 py-1.5 text-[11px] font-medium cursor-pointer transition-colors ${
-                  methodFilter === m
-                    ? "bg-[#0D7A47] text-white"
-                    : "bg-[#F5F6F8] text-zinc-600 hover:text-zinc-900"
-                }`}
-              >
-                {m}
-              </button>
-            ))}
-          </div>
+          {(customerFilter || methodFilter !== "ALL") && (
+            <div className="flex sm:hidden flex-wrap items-center gap-1.5">
+              {customerFilter && (
+                <button
+                  type="button"
+                  onClick={() => setCustomerFilter("")}
+                  className="inline-flex items-center gap-1 rounded-full bg-[#E7F4ED] px-2.5 py-0.5 text-[11px] font-medium text-[#0D7A47] cursor-pointer"
+                >
+                  <span>
+                    {customers.find((c) => c.id === customerFilter)?.name ||
+                      "Customer"}
+                  </span>
+                  <X className="h-3 w-3" />
+                </button>
+              )}
+              {methodFilter !== "ALL" && (
+                <button
+                  type="button"
+                  onClick={() => setMethodFilter("ALL")}
+                  className="inline-flex items-center gap-1 rounded-full bg-[#E7F4ED] px-2.5 py-0.5 text-[11px] font-medium text-[#0D7A47] cursor-pointer"
+                >
+                  <span>{methodFilter}</span>
+                  <X className="h-3 w-3" />
+                </button>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Mobile Cards (< sm) */}

@@ -11,6 +11,7 @@ import {
   Tag,
   Trash2,
   Wallet,
+  X,
 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { useAuth } from "@/components/auth/AuthGuard";
@@ -59,8 +60,7 @@ export default function ExpensesPage() {
 
   // Filters synced with backend query params (?category=&startDate=&endDate=)
   const [categoryFilter, setCategoryFilter] = useState<string>("ALL");
-  const [startDate, setStartDate] = useState("");
-  const [endDate, setEndDate] = useState("");
+  const [filterDate, setFilterDate] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
 
   // Create form state (shared by OWNER modal & STAFF dedicated entry card)
@@ -80,18 +80,18 @@ export default function ExpensesPage() {
   const [deleting, setDeleting] = useState(false);
 
   const activeFilters = useMemo(() => {
-    const startIso = startDate
-      ? new Date(`${startDate}T00:00:00.000Z`).toISOString()
+    const startIso = filterDate
+      ? new Date(`${filterDate}T00:00:00.000Z`).toISOString()
       : undefined;
-    const endIso = endDate
-      ? new Date(`${endDate}T23:59:59.999Z`).toISOString()
+    const endIso = filterDate
+      ? new Date(`${filterDate}T23:59:59.999Z`).toISOString()
       : undefined;
     return {
       category: categoryFilter !== "ALL" ? categoryFilter : undefined,
       startDate: startIso,
       endDate: endIso,
     };
-  }, [categoryFilter, startDate, endDate]);
+  }, [categoryFilter, filterDate]);
 
   const fetchExpenses = useCallback(
     async (silent = false) => {
@@ -256,14 +256,12 @@ export default function ExpensesPage() {
 
   const hasActiveFilters =
     categoryFilter !== "ALL" ||
-    startDate !== "" ||
-    endDate !== "" ||
+    filterDate !== "" ||
     searchQuery.trim() !== "";
 
   const clearFilters = () => {
     setCategoryFilter("ALL");
-    setStartDate("");
-    setEndDate("");
+    setFilterDate("");
     setSearchQuery("");
   };
 
@@ -363,27 +361,28 @@ export default function ExpensesPage() {
       title="Expenses"
       titleMuted="Ledger"
       subtitle="Track shop operating costs, utility bills, rent, and overhead expenses"
+      inlineActionsOnMobile
       actions={
         isOwner ? (
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2">
             <button
               type="button"
               onClick={() => void fetchExpenses()}
               disabled={refreshing}
               aria-label="Refresh expenses"
-              className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 bg-white px-3.5 py-2 text-[13px] font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-60 cursor-pointer"
+              title="Refresh expenses"
+              className="inline-flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-full border border-zinc-200/80 bg-white text-zinc-600 hover:bg-zinc-50 disabled:opacity-60 cursor-pointer"
             >
               <RefreshCw
-                className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`}
+                className={`h-3.5 w-3.5 sm:h-4 sm:w-4 ${refreshing ? "animate-spin text-[#0D7A47]" : ""}`}
               />
-              <span className="hidden sm:inline">Refresh</span>
             </button>
             <button
               type="button"
               onClick={openCreateModal}
-              className="inline-flex items-center gap-1.5 rounded-full bg-[#0D7A47] px-4 py-2 text-[13px] font-semibold text-white hover:bg-[#096138] cursor-pointer"
+              className="inline-flex shrink-0 items-center gap-1 sm:gap-1.5 rounded-full bg-[#0D7A47] px-3 py-1.5 sm:px-4 sm:py-2 text-[11.5px] sm:text-[13px] font-semibold text-white hover:bg-[#096138] cursor-pointer whitespace-nowrap"
             >
-              <Plus className="h-4 w-4" />
+              <Plus className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
               <span>Add Expense</span>
             </button>
           </div>
@@ -401,38 +400,38 @@ export default function ExpensesPage() {
           )}
 
           {/* Live KPI Strip (OWNER) */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
-            <div className="gsap-bento-card rounded-[24px] bg-gradient-to-br from-[#0A7843] to-[#086336] p-5 text-white">
-              <p className="text-xs font-medium text-emerald-100/85">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-5">
+            <div className="col-span-2 sm:col-span-1 gsap-bento-card rounded-[20px] sm:rounded-[24px] bg-gradient-to-br from-[#0A7843] to-[#086336] p-4 sm:p-5 text-white">
+              <p className="text-[11.5px] sm:text-xs font-medium text-emerald-100/85">
                 Total Operating Expenses
               </p>
-              <div className="mt-2 text-[30px] font-bold">
+              <div className="mt-1.5 sm:mt-2 text-[24px] sm:text-[30px] font-bold">
                 <AnimatedNumber value={totalAmount} decimals={2} prefix="৳" />
               </div>
             </div>
-            <div className="gsap-bento-card bento-card p-5 flex items-center justify-between">
-              <div>
-                <p className="text-xs font-medium text-zinc-400">
+            <div className="gsap-bento-card bento-card p-3.5 sm:p-5 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-[11px] sm:text-xs font-medium text-zinc-400">
                   Expense Entries
                 </p>
-                <div className="mt-2 text-[30px] font-bold text-zinc-900">
+                <div className="mt-1.5 sm:mt-2 text-[22px] sm:text-[30px] font-bold text-zinc-900">
                   <AnimatedNumber value={visibleExpenses.length} />
                 </div>
               </div>
-              <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#E7F4ED] text-[#0D7A47]">
-                <Wallet className="h-6 w-6" />
+              <span className="flex h-9 w-9 sm:h-12 sm:w-12 shrink-0 items-center justify-center rounded-xl sm:rounded-2xl bg-[#E7F4ED] text-[#0D7A47]">
+                <Wallet className="h-4 w-4 sm:h-6 sm:w-6" />
               </span>
             </div>
-            <div className="gsap-bento-card bento-card p-5 flex items-center justify-between">
+            <div className="gsap-bento-card bento-card p-3.5 sm:p-5 flex items-center justify-between gap-2">
               <div className="min-w-0">
-                <p className="text-xs font-medium text-zinc-400">
+                <p className="text-[11px] sm:text-xs font-medium text-zinc-400">
                   Top Category
                 </p>
-                <p className="mt-2 text-[22px] font-bold text-zinc-900 truncate">
+                <p className="mt-1.5 sm:mt-2 text-[16px] sm:text-[22px] font-bold text-zinc-900 truncate">
                   {topCategory.name}
                 </p>
                 {topCategory.value > 0 && (
-                  <p className="text-xs text-zinc-400 tabular-nums">
+                  <p className="text-[11px] sm:text-xs text-zinc-400 tabular-nums truncate">
                     ৳
                     {topCategory.value.toLocaleString("en-US", {
                       minimumFractionDigits: 2,
@@ -440,8 +439,8 @@ export default function ExpensesPage() {
                   </p>
                 )}
               </div>
-              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-zinc-100 text-zinc-600">
-                <Tag className="h-5 w-5" />
+              <span className="flex h-9 w-9 sm:h-12 sm:w-12 shrink-0 items-center justify-center rounded-xl sm:rounded-2xl bg-zinc-100 text-zinc-600">
+                <Tag className="h-4 w-4 sm:h-5 sm:w-5" />
               </span>
             </div>
           </div>
@@ -519,64 +518,143 @@ export default function ExpensesPage() {
           </AnimatedModal>
 
           {/* Filters & Ledger */}
-          <div className="gsap-bento-card bento-card p-5 sm:p-6 space-y-4">
-            <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-              <div className="flex flex-wrap items-center gap-1.5">
-                {categoryOptions.map((cat) => (
-                  <button
-                    key={cat}
-                    type="button"
-                    onClick={() => setCategoryFilter(cat)}
-                    className={`rounded-full px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
-                      categoryFilter === cat
-                        ? "bg-[#0D7A47] text-white"
-                        : "bg-[#F4F5F6] text-zinc-600 hover:bg-zinc-200"
-                    }`}
-                  >
-                    {cat}
-                  </button>
-                ))}
+          <div className="gsap-bento-card bento-card p-4 sm:p-6 space-y-4">
+            <div className="space-y-2">
+              <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
+                {/* Desktop Category Pills (sm+) */}
+                <div className="hidden sm:flex flex-wrap items-center gap-1.5">
+                  {categoryOptions.map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setCategoryFilter(cat)}
+                      className={`rounded-full px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                        categoryFilter === cat
+                          ? "bg-[#0D7A47] text-white"
+                          : "bg-[#F4F5F6] text-zinc-600 hover:bg-zinc-200"
+                      }`}
+                    >
+                      {cat}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Search + Compact Mobile Icon Controls (< sm) & Desktop Date Control */}
+                <div className="flex items-center justify-between gap-1.5 sm:gap-2">
+                  <div className="flex items-center gap-1.5 sm:gap-2 rounded-full bg-[#F5F6F8] px-3 py-1.5 border border-zinc-200/70 min-w-0 flex-1 sm:flex-initial sm:w-52">
+                    <Search className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
+                    <input
+                      type="text"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="Search..."
+                      aria-label="Filter expense title or notes"
+                      className="flex-1 bg-transparent text-xs text-zinc-800 outline-none min-w-0"
+                    />
+                  </div>
+
+                  {/* Mobile Icon-Only Filters (< sm) */}
+                  <div className="flex sm:hidden shrink-0 items-center gap-1.5">
+                    <div className="relative">
+                      <div
+                        aria-hidden="true"
+                        className={`flex h-8 w-8 items-center justify-center rounded-full border transition-colors ${
+                          categoryFilter !== "ALL"
+                            ? "bg-[#E7F4ED] border-[#0D7A47]/30 text-[#0D7A47]"
+                            : "bg-[#F5F6F8] border-zinc-200/80 text-zinc-600"
+                        }`}
+                      >
+                        <Tag className="h-3.5 w-3.5" />
+                      </div>
+                      {categoryFilter !== "ALL" && (
+                        <span className="pointer-events-none absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-[#0D7A47] ring-2 ring-white" />
+                      )}
+                      <select
+                        value={categoryFilter}
+                        onChange={(e) => setCategoryFilter(e.target.value)}
+                        aria-label="Filter by category"
+                        title="Filter by category"
+                        className="absolute inset-0 h-full w-full opacity-0 cursor-pointer"
+                      >
+                        {categoryOptions.map((cat) => (
+                          <option key={cat} value={cat}>
+                            {cat === "ALL" ? "All Categories" : cat}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="relative">
+                      <div
+                        aria-hidden="true"
+                        className={`flex h-8 w-8 items-center justify-center rounded-full border transition-colors ${
+                          filterDate
+                            ? "bg-[#E7F4ED] border-[#0D7A47]/30 text-[#0D7A47]"
+                            : "bg-[#F5F6F8] border-zinc-200/80 text-zinc-600"
+                        }`}
+                      >
+                        <Calendar className="h-3.5 w-3.5" />
+                      </div>
+                      {filterDate && (
+                        <span className="pointer-events-none absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-[#0D7A47] ring-2 ring-white" />
+                      )}
+                      <input
+                        type="date"
+                        value={filterDate}
+                        onChange={(e) => setFilterDate(e.target.value)}
+                        aria-label="Filter by date"
+                        title="Filter by date"
+                        className="absolute inset-0 h-full w-full opacity-0 cursor-pointer"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Desktop Date Filter (sm+) */}
+                  <div className="hidden sm:flex shrink-0 items-center gap-1.5">
+                    <input
+                      type="date"
+                      aria-label="Filter by date"
+                      value={filterDate}
+                      onChange={(e) => setFilterDate(e.target.value)}
+                      className="rounded-full border border-zinc-200 bg-[#FAFBFB] px-3 py-1.5 text-xs text-zinc-700 outline-none focus:border-[#0D7A47]"
+                    />
+                    {hasActiveFilters && (
+                      <button
+                        type="button"
+                        onClick={clearFilters}
+                        className="rounded-full px-3 py-1.5 text-xs font-medium text-zinc-500 hover:bg-zinc-100 cursor-pointer"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="relative flex-1 min-w-[180px] sm:w-52 sm:flex-none">
-                  <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400" />
-                  <input
-                    type="text"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Filter title or notes..."
-                    className="w-full rounded-full border border-zinc-200 bg-[#FAFBFB] pl-8 pr-3 py-1.5 text-xs outline-none focus:border-[#0D7A47] focus:bg-white"
-                  />
+              {(categoryFilter !== "ALL" || filterDate) && (
+                <div className="flex sm:hidden flex-wrap items-center gap-1.5">
+                  {categoryFilter !== "ALL" && (
+                    <button
+                      type="button"
+                      onClick={() => setCategoryFilter("ALL")}
+                      className="inline-flex items-center gap-1 rounded-full bg-[#E7F4ED] px-2.5 py-0.5 text-[11px] font-medium text-[#0D7A47] cursor-pointer"
+                    >
+                      <span>{categoryFilter}</span>
+                      <X className="h-3 w-3" />
+                    </button>
+                  )}
+                  {filterDate && (
+                    <button
+                      type="button"
+                      onClick={() => setFilterDate("")}
+                      className="inline-flex items-center gap-1 rounded-full bg-[#E7F4ED] px-2.5 py-0.5 text-[11px] font-medium text-[#0D7A47] cursor-pointer"
+                    >
+                      <span>{filterDate}</span>
+                      <X className="h-3 w-3" />
+                    </button>
+                  )}
                 </div>
-                <div className="flex items-center gap-1.5 rounded-full border border-zinc-200 bg-[#FAFBFB] px-3 py-1 text-xs text-zinc-600">
-                  <Calendar className="h-3.5 w-3.5 text-zinc-400" />
-                  <input
-                    type="date"
-                    aria-label="Start date"
-                    value={startDate}
-                    onChange={(e) => setStartDate(e.target.value)}
-                    className="bg-transparent outline-none text-xs"
-                  />
-                  <span className="text-zinc-300">–</span>
-                  <input
-                    type="date"
-                    aria-label="End date"
-                    value={endDate}
-                    onChange={(e) => setEndDate(e.target.value)}
-                    className="bg-transparent outline-none text-xs"
-                  />
-                </div>
-                {hasActiveFilters && (
-                  <button
-                    type="button"
-                    onClick={clearFilters}
-                    className="rounded-full px-3 py-1.5 text-xs font-medium text-zinc-500 hover:bg-zinc-100 cursor-pointer"
-                  >
-                    Clear
-                  </button>
-                )}
-              </div>
+              )}
             </div>
 
             <div className="space-y-2.5">

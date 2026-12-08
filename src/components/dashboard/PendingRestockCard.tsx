@@ -9,17 +9,21 @@ import { CardExpandButton } from "@/components/ui/CardExpandButton";
 
 interface PendingRestockCardProps {
   customerDueValue: number;
-  expenseCountBadge: string;
+  dueInvoiceCount: number;
+  isStaff?: boolean;
   suppliers?: SupplierProfile[];
   totalSupplierCount?: number;
+  onInspectDue?: () => void;
   onInspectSuppliers?: () => void;
 }
 
 export function PendingRestockCard({
   customerDueValue,
-  expenseCountBadge,
+  dueInvoiceCount,
+  isStaff = false,
   suppliers = [],
   totalSupplierCount,
+  onInspectDue,
   onInspectSuppliers,
 }: PendingRestockCardProps) {
   const [hoveredSupplierId, setHoveredSupplierId] = useState<string | null>(
@@ -69,7 +73,7 @@ export function PendingRestockCard({
       );
     });
     return () => ctx.revert();
-  }, [customerDueValue, expenseCountBadge]);
+  }, [customerDueValue, dueInvoiceCount, isStaff]);
 
   const handleStackEnter = () => {
     if (!stackRef.current) return;
@@ -102,38 +106,61 @@ export function PendingRestockCard({
 
   return (
     <div className="gsap-bento-card bento-card p-5 flex flex-col justify-between gap-4 flex-1 transition-shadow duration-300 hover:shadow-[0_10px_28px_rgba(15,23,42,0.06)]">
-      {/* Top Section: Customer Due */}
-      <div>
-        <div className="flex items-start gap-3">
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-zinc-200/80 bg-[#FAFBFB] text-zinc-700">
-            <PackagePlus className="h-[17px] w-[17px]" strokeWidth={1.8} />
-          </span>
-          <div>
-            <h2 className="text-[14.5px] font-semibold text-zinc-900 leading-tight">
-              Customer Due
-            </h2>
-            <p className="mt-0.5 text-[11.5px] text-zinc-400">
-              Pending invoice collections
-            </p>
+      {/* Top Section: Customer Due / Pending Due Invoices */}
+      <div
+        onClick={onInspectDue}
+        className={onInspectDue ? "cursor-pointer group" : undefined}
+      >
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex items-start gap-3">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-zinc-200/80 bg-[#FAFBFB] text-zinc-700">
+              <PackagePlus className="h-[17px] w-[17px]" strokeWidth={1.8} />
+            </span>
+            <div>
+              <h2 className="text-[14.5px] font-semibold text-zinc-900 leading-tight">
+                {isStaff ? "Pending Due Invoices" : "Customer Due"}
+              </h2>
+              <p className="mt-0.5 text-[11.5px] text-zinc-400">
+                Pending invoice collections
+              </p>
+            </div>
           </div>
+          {onInspectDue && (
+            <CardExpandButton
+              label="Collect due payments"
+              onClick={onInspectDue}
+            />
+          )}
         </div>
 
         <div className="mt-4 flex items-center justify-between gap-2">
           <div className="text-[29px] font-bold tracking-tight text-zinc-900 leading-none">
-            <AnimatedNumber
-              value={customerDueValue}
-              decimals={2}
-              prefix="৳"
-              mutedDecimals
-              mutedDecimalClassName="text-zinc-400 font-semibold"
-              duration={1.05}
-            />
+            {isStaff ? (
+              <AnimatedNumber value={dueInvoiceCount} duration={1.0} />
+            ) : (
+              <AnimatedNumber
+                value={customerDueValue}
+                decimals={2}
+                prefix="৳"
+                mutedDecimals
+                mutedDecimalClassName="text-zinc-400 font-semibold"
+                duration={1.05}
+              />
+            )}
           </div>
           <span
             ref={badgeRef}
-            className="inline-flex items-center rounded-full bg-[#109255] px-2.5 py-1 text-[11px] font-semibold text-white"
+            className={`inline-flex items-center rounded-full px-2.5 py-1 text-[11px] font-semibold ${
+              dueInvoiceCount > 0
+                ? "bg-amber-500 text-white"
+                : "bg-[#109255] text-white"
+            }`}
           >
-            {expenseCountBadge}
+            {dueInvoiceCount === 0
+              ? "All Settled"
+              : `${dueInvoiceCount} Due ${
+                  dueInvoiceCount === 1 ? "Invoice" : "Invoices"
+                }`}
           </span>
         </div>
       </div>

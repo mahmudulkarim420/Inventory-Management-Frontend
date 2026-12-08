@@ -1,17 +1,23 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import {
   ArrowUpRight,
-  Plus,
-  RefreshCw,
-  Trash2,
-  Eye,
-  UserCheck,
   Calendar,
   CreditCard,
+  Eye,
+  Plus,
+  Printer,
+  RefreshCw,
+  Search,
+  ShieldCheck,
+  Trash2,
+  UserCheck,
+  UserPlus,
 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
+import { useAuth } from "@/components/auth/AuthGuard";
 import { AnimatedModal } from "@/components/ui/AnimatedModal";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { BackendNotice } from "@/components/ui/BackendNotice";
@@ -33,14 +39,50 @@ interface DraftSaleItem {
   salePrice: string;
 }
 
-export default function SalesPage() {
+const PAYMENT_METHODS: PaymentMethod[] = [
+  "CASH",
+  "BKASH",
+  "NAGAD",
+  "BANK",
+  "CARD",
+];
+
+function getInvoiceStatus(sale: SaleInvoice): {
+  label: "PAID" | "PARTIAL" | "UNPAID";
+  className: string;
+} {
+  const paid = Number(sale.paidAmount || 0);
+  const due = Number(sale.dueAmount || 0);
+  if (due <= 0) {
+    return { label: "PAID", className: "bg-[#E7F4ED] text-[#0D7A47]" };
+  }
+  if (paid > 0) {
+    return { label: "PARTIAL", className: "bg-amber-50 text-amber-700" };
+  }
+  return { label: "UNPAID", className: "bg-red-50 text-red-700" };
+}
+
+function getWarrantyText(saleDate: string, warrantyDays?: number | null) {
+  if (!warrantyDays || warrantyDays <= 0) return "No Warranty";
+  const dt = new Date(saleDate);
+  if (Number.isNaN(dt.getTime())) return `${warrantyDays} Days`;
+  const expiry = new Date(dt.getTime() + warrantyDays * 86400000);
+  return `${warrantyDays}d (Exp: ${expiry.toLocaleDateString()})`;
+}
+
+function SalesPageContent() {
   const toast = useToast();
+  const searchParams = useSearchParams();
+  const initialCustomerId = searchParams.get("customerId") ?? "";
+  const { isOwner } = useAuth();
+
   const [sales, setSales] = useState<SaleInvoice[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [availableUnits, setAvailableUnits] = useState<InventoryUnit[]>([]);
 
-  // Live backend filter state
-  const [customerFilter, setCustomerFilter] = useState("");
+  // Live backend + search filter state
+  const [searchQuery, setSearchQuery] = useState("");
+  const [customerFilter, setCustomerFilter] = useState(initialCustomerId);
   const [dueOnly, setDueOnly] = useState(false);
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
@@ -53,20 +95,45 @@ export default function SalesPage() {
 
   // Create Multi-Item Sale Modal
   const [showForm, setShowForm] = useState(false);
-  const [customerId, setCustomerId] = useState("");
+  const [submittingSale, setSubmittingSale] = useState(false);
+  const [customerId, setCustomerId] = useState(initialCustomerId);
+  const [unitSearch, setUnitSearch] = useState("");
   const [discount, setDiscount] = useState("0");
   const [paidAmount, setPaidAmount] = useState("0");
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("CASH");
   const [notes, setNotes] = useState("");
   const [draftItems, setDraftItems] = useState<DraftSaleItem[]>([
-    { serialNumber: "", salePrice: "180" },
+    { serialNumber: "", salePrice: "" },
   ]);
 
-  // Invoice Detail Inspector Modal (GET /sales/:id)
+  // Quick "+ New Customer" inline sub-form inside New Sale Modal
+  const [showQuickCustomer, setShowQuickCustomer] = useState(false);
+  const [quickCustName, setQuickCustName] = useState("");
+  const [quickCustPhone, setQuickCustPhone] = useState("");
+  const [quickCustEmail, setQuickCustEmail] = useState("");
+  const [creatingCustomer, setCreatingCustomer] = useState(false);
+
+  // View / Print Invoice Modal (GET /sales/:id)
   const [inspectedSale, setInspectedSale] = useState<SaleInvoice | null>(null);
   const [inspectLoading, setInspectLoading] = useState(false);
-  const [settleAmount, setSettleAmount] = useState("");
-  const [settleMethod, setSettleMethod] = useState<PaymentMethod>("CASH");
+
+  // Dedicated Collect Due Modal (POST /payments)
+  const [collectTarget, setCollectTarget] = useState<SaleInvoice | null>(null);
+  const [collectAmount, setCollectAmount] = useState("");
+  const [collectMethod, setCollectMethod] = useState<PaymentMethod>("CASH");
+  const [collectNotes, setCollectNotes] = useState("");
+  const [collecting, setCollecting] = useState(false);
+
+  const dateBounds = useMemo(() => {
+    return {
+      startIso: startDate
+        ? new Date(`${startDate}T00:00:00.000Z`).toISOString()
+        : undefined,
+      endIso: endDate
+        ? new Date(`${endDate}T23:59:59.999Z`).toISOString()
+        : undefined,
+    };
+  }, [startDate, endDate]);
 
   const fetchAll = useCallback(
     async (silent = false) => {
@@ -76,8 +143,8 @@ export default function SalesPage() {
           saleService.getAll({
             customerId: customerFilter || undefined,
             dueOnly,
-            startDate: startDate || undefined,
-            endDate: endDate || undefined,
+            startDate: dateBounds.startIso,
+            endDate: dateBounds.endIso,
           }),
           customerService.getAll(),
           inventoryService.getAll({ status: "AVAILABLE" }),
@@ -97,7 +164,7 @@ export default function SalesPage() {
         setRefreshing(false);
       }
     },
-    [customerFilter, dueOnly, startDate, endDate]
+    [customerFilter, dueOnly, dateBounds]
   );
 
   useEffect(() => {
@@ -106,8 +173,8 @@ export default function SalesPage() {
       saleService.getAll({
         customerId: customerFilter || undefined,
         dueOnly,
-        startDate: startDate || undefined,
-        endDate: endDate || undefined,
+        startDate: dateBounds.startIso,
+        endDate: dateBounds.endIso,
       }),
       customerService.getAll(),
       inventoryService.getAll({ status: "AVAILABLE" }),
@@ -133,14 +200,13 @@ export default function SalesPage() {
     return () => {
       active = false;
     };
-  }, [customerFilter, dueOnly, startDate, endDate]);
+  }, [customerFilter, dueOnly, dateBounds]);
 
   const handleInspect = async (id: string) => {
     setInspectLoading(true);
     try {
       const res = await saleService.getById(id);
       setInspectedSale(res.data);
-      setSettleAmount(String(Number(res.data.dueAmount || 0)));
     } catch (err) {
       toast.error(
         err instanceof Error ? err.message : "Could not load invoice details."
@@ -150,22 +216,73 @@ export default function SalesPage() {
     }
   };
 
-  const handleSettleDue = async (e: React.FormEvent) => {
+  const openCollectDueModal = (sale: SaleInvoice) => {
+    setCollectTarget(sale);
+    setCollectAmount(String(Number(sale.dueAmount || 0)));
+    setCollectMethod("CASH");
+    setCollectNotes("");
+  };
+
+  const handleCollectDue = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!inspectedSale) return;
+    if (!collectTarget) return;
+    const numericAmount = Number(collectAmount);
+    if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+      toast.error("Payment amount must be greater than 0.");
+      return;
+    }
+
+    setCollecting(true);
     try {
       await paymentService.create({
-        saleId: inspectedSale.id,
-        amount: Number(settleAmount),
-        paymentMethod: settleMethod,
+        saleId: collectTarget.id,
+        amount: numericAmount,
+        paymentMethod: collectMethod,
+        notes: collectNotes.trim() || undefined,
       });
-      toast.success(`Payment recorded for ${inspectedSale.invoiceNumber}.`);
-      await handleInspect(inspectedSale.id);
-      void fetchAll(true);
+      toast.success(
+        `Collected ৳${numericAmount.toFixed(2)} for ${collectTarget.invoiceNumber}.`
+      );
+      const updatedId = collectTarget.id;
+      setCollectTarget(null);
+      if (inspectedSale?.id === updatedId) {
+        void handleInspect(updatedId);
+      }
+      await fetchAll(true);
     } catch (err) {
       toast.error(
         err instanceof Error ? err.message : "Failed to record payment."
       );
+    } finally {
+      setCollecting(false);
+    }
+  };
+
+  const handleQuickCreateCustomer = async () => {
+    if (quickCustName.trim().length < 2 || quickCustPhone.trim().length < 5) {
+      toast.error("Enter customer name and valid phone number.");
+      return;
+    }
+    setCreatingCustomer(true);
+    try {
+      const res = await customerService.create({
+        name: quickCustName.trim(),
+        phone: quickCustPhone.trim(),
+        email: quickCustEmail.trim() || undefined,
+      });
+      setCustomers((prev) => [res.data, ...prev]);
+      setCustomerId(res.data.id);
+      setQuickCustName("");
+      setQuickCustPhone("");
+      setQuickCustEmail("");
+      setShowQuickCustomer(false);
+      toast.success(`Added customer "${res.data.name}".`);
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Failed to add customer."
+      );
+    } finally {
+      setCreatingCustomer(false);
     }
   };
 
@@ -175,6 +292,17 @@ export default function SalesPage() {
     );
   };
 
+  const filteredModalUnits = useMemo(() => {
+    const q = unitSearch.trim().toLowerCase();
+    if (!q) return availableUnits;
+    return availableUnits.filter(
+      (u) =>
+        u.serialNumber.toLowerCase().includes(q) ||
+        (u.product?.name || "").toLowerCase().includes(q) ||
+        (u.product?.category || "").toLowerCase().includes(q)
+    );
+  }, [availableUnits, unitSearch]);
+
   const draftSubTotal = useMemo(
     () =>
       draftItems.reduce((sum, item) => sum + (Number(item.salePrice) || 0), 0),
@@ -183,8 +311,44 @@ export default function SalesPage() {
   const draftNetTotal = Math.max(0, draftSubTotal - (Number(discount) || 0));
   const draftDue = Math.max(0, draftNetTotal - (Number(paidAmount) || 0));
 
-  const handleCreate = async (e: React.FormEvent) => {
+  const draftTotalCost = useMemo(
+    () =>
+      draftItems.reduce((sum, item) => {
+        const found = availableUnits.find(
+          (u) => u.serialNumber === item.serialNumber
+        );
+        return sum + (found ? Number(found.purchasePrice) || 0 : 0);
+      }, 0),
+    [draftItems, availableUnits]
+  );
+  const draftProfit = draftNetTotal - draftTotalCost;
+
+  const openNewSaleModal = () => {
+    setShowQuickCustomer(false);
+    setUnitSearch("");
+    setDraftItems([{ serialNumber: "", salePrice: "" }]);
+    setDiscount("0");
+    setPaidAmount("0");
+    setPaymentMethod("CASH");
+    setNotes("");
+    setShowForm(true);
+  };
+
+  const handleCreateSale = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!customerId) {
+      toast.error("Select or add a customer first.");
+      return;
+    }
+    const validItems = draftItems.filter(
+      (i) => i.serialNumber.trim() && Number(i.salePrice) > 0
+    );
+    if (validItems.length === 0) {
+      toast.error("Select at least one available unit with a valid price.");
+      return;
+    }
+
+    setSubmittingSale(true);
     try {
       const res = await saleService.create({
         customerId,
@@ -192,55 +356,76 @@ export default function SalesPage() {
         paidAmount: Number(paidAmount) || 0,
         paymentMethod,
         notes: notes.trim() || undefined,
-        items: draftItems.map((i) => ({
+        items: validItems.map((i) => ({
           serialNumber: i.serialNumber.trim(),
           salePrice: Number(i.salePrice),
         })),
       });
-      setSales((prev) => [
-        {
-          ...res.data,
-          _count: { items: res.data.items?.length ?? draftItems.length },
-        },
-        ...prev,
-      ]);
-      setDraftItems([{ serialNumber: "", salePrice: "180" }]);
-      setDiscount("0");
-      setPaidAmount("0");
-      setNotes("");
       setShowForm(false);
       toast.success(`Created sale invoice ${res.data.invoiceNumber}.`);
-      void fetchAll(true);
+      await fetchAll(true);
     } catch (err) {
       toast.error(
         err instanceof Error ? err.message : "Failed to create sale."
       );
+    } finally {
+      setSubmittingSale(false);
     }
   };
 
+  const visibleSales = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return sales;
+    return sales.filter(
+      (s) =>
+        s.invoiceNumber.toLowerCase().includes(q) ||
+        (s.customer?.name || "").toLowerCase().includes(q) ||
+        (s.customer?.phone || "").toLowerCase().includes(q)
+    );
+  }, [sales, searchQuery]);
+
   const stats = useMemo(() => {
-    const revenue = sales.reduce((sum, s) => sum + Number(s.totalAmount || 0), 0);
-    const collected = sales.reduce((sum, s) => sum + Number(s.paidAmount || 0), 0);
-    const due = sales.reduce((sum, s) => sum + Number(s.dueAmount || 0), 0);
+    const revenue = visibleSales.reduce(
+      (sum, s) => sum + Number(s.totalAmount || 0),
+      0
+    );
+    const collected = visibleSales.reduce(
+      (sum, s) => sum + Number(s.paidAmount || 0),
+      0
+    );
+    const due = visibleSales.reduce(
+      (sum, s) => sum + Number(s.dueAmount || 0),
+      0
+    );
     return {
       revenue,
       collected,
       due,
-      count: sales.length,
+      count: visibleSales.length,
     };
-  }, [sales]);
+  }, [visibleSales]);
+
+  const inspectedTotalCost = useMemo(
+    () =>
+      (inspectedSale?.items || []).reduce(
+        (sum, item) => sum + Number(item.unitCost || 0),
+        0
+      ),
+    [inspectedSale]
+  );
 
   return (
     <AppShell
       title="Sales"
       titleMuted="Invoices"
-      subtitle="Outbound serialized sales & customer billing (/api/v1/sales)"
+      subtitle="Create serialized sales, generate customer invoices, and track due balances"
       actions={
-        <>
+        <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={() => void fetchAll(false)}
             aria-label="Refresh sales"
+            title="Refresh sales"
             className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-white text-zinc-600 border border-zinc-200/80 hover:bg-zinc-50 cursor-pointer"
           >
             <RefreshCw
@@ -249,16 +434,13 @@ export default function SalesPage() {
           </button>
           <button
             type="button"
-            onClick={() => {
-              setPaidAmount(String(draftNetTotal));
-              setShowForm(true);
-            }}
+            onClick={openNewSaleModal}
             className="inline-flex items-center gap-1.5 rounded-full bg-[#0D7A47] px-4 py-2 text-[13px] font-semibold text-white hover:bg-[#096138] cursor-pointer"
           >
             <Plus className="h-4 w-4" />
             <span>New Sale Invoice</span>
           </button>
-        </>
+        </div>
       }
     >
       {error && (
@@ -270,20 +452,20 @@ export default function SalesPage() {
       )}
 
       {/* Dynamic KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="gsap-bento-card rounded-[22px] bg-gradient-to-br from-[#0A7843] to-[#086336] p-4 sm:p-5 text-white shadow-[0_8px_20px_rgba(13,122,71,0.2)]">
-          <p className="text-[11.5px] font-medium text-emerald-100/85">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <div className="gsap-bento-card rounded-[20px] sm:rounded-[22px] bg-gradient-to-br from-[#0A7843] to-[#086336] p-3.5 sm:p-5 text-white shadow-[0_8px_20px_rgba(13,122,71,0.2)]">
+          <p className="text-[11px] sm:text-[11.5px] font-medium text-emerald-100/85">
             Total Sales Revenue
           </p>
-          <div className="mt-1.5 text-[22px] sm:text-[26px] font-bold">
+          <div className="mt-1 sm:mt-1.5 text-[20px] sm:text-[26px] font-bold">
             <AnimatedNumber value={stats.revenue} decimals={2} prefix="৳" />
           </div>
         </div>
-        <div className="gsap-bento-card bento-card p-4 sm:p-5">
-          <p className="text-[11.5px] font-medium text-zinc-400">
+        <div className="gsap-bento-card bento-card p-3.5 sm:p-5">
+          <p className="text-[11px] sm:text-[11.5px] font-medium text-zinc-400">
             Total Collected
           </p>
-          <div className="mt-1.5 text-[22px] sm:text-[26px] font-bold text-[#0D7A47]">
+          <div className="mt-1 sm:mt-1.5 text-[20px] sm:text-[26px] font-bold text-[#0D7A47]">
             <AnimatedNumber
               value={stats.collected}
               decimals={2}
@@ -292,11 +474,11 @@ export default function SalesPage() {
             />
           </div>
         </div>
-        <div className="gsap-bento-card bento-card p-4 sm:p-5">
-          <p className="text-[11.5px] font-medium text-zinc-400">
+        <div className="gsap-bento-card bento-card p-3.5 sm:p-5">
+          <p className="text-[11px] sm:text-[11.5px] font-medium text-zinc-400">
             Customer Due
           </p>
-          <div className="mt-1.5 text-[22px] sm:text-[26px] font-bold text-amber-600">
+          <div className="mt-1 sm:mt-1.5 text-[20px] sm:text-[26px] font-bold text-amber-600">
             <AnimatedNumber
               value={stats.due}
               decimals={2}
@@ -305,11 +487,11 @@ export default function SalesPage() {
             />
           </div>
         </div>
-        <div className="gsap-bento-card bento-card p-4 sm:p-5">
-          <p className="text-[11.5px] font-medium text-zinc-400">
+        <div className="gsap-bento-card bento-card p-3.5 sm:p-5">
+          <p className="text-[11px] sm:text-[11.5px] font-medium text-zinc-400">
             Total Invoices
           </p>
-          <div className="mt-1.5 text-[22px] sm:text-[26px] font-bold text-zinc-900">
+          <div className="mt-1 sm:mt-1.5 text-[20px] sm:text-[26px] font-bold text-zinc-900">
             <AnimatedNumber value={stats.count} />
           </div>
         </div>
@@ -324,12 +506,24 @@ export default function SalesPage() {
         icon={<ArrowUpRight className="h-4 w-4" />}
         maxWidthClass="max-w-2xl"
       >
-        <form onSubmit={handleCreate} className="space-y-4">
+        <form onSubmit={handleCreateSale} className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium text-zinc-600 mb-1">
-                Customer
-              </label>
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-xs font-medium text-zinc-600">
+                  Customer
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setShowQuickCustomer((prev) => !prev)}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0D7A47] hover:underline cursor-pointer"
+                >
+                  <UserPlus className="h-3 w-3" />
+                  <span>
+                    {showQuickCustomer ? "Close Form" : "+ New Customer"}
+                  </span>
+                </button>
+              </div>
               <select
                 required
                 value={customerId}
@@ -358,96 +552,181 @@ export default function SalesPage() {
             </div>
           </div>
 
+          {showQuickCustomer && (
+            <div className="rounded-2xl border border-emerald-200/80 bg-[#F4FBF7] p-3.5 space-y-2.5">
+              <p className="text-xs font-semibold text-[#0D7A47]">
+                Quick Add Customer
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <input
+                  type="text"
+                  value={quickCustName}
+                  onChange={(e) => setQuickCustName(e.target.value)}
+                  placeholder="Customer name"
+                  className="rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs outline-none focus:border-[#0D7A47]"
+                />
+                <input
+                  type="text"
+                  value={quickCustPhone}
+                  onChange={(e) => setQuickCustPhone(e.target.value)}
+                  placeholder="Phone number"
+                  className="rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs outline-none focus:border-[#0D7A47]"
+                />
+                <input
+                  type="email"
+                  value={quickCustEmail}
+                  onChange={(e) => setQuickCustEmail(e.target.value)}
+                  placeholder="Email (optional)"
+                  className="rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs outline-none focus:border-[#0D7A47]"
+                />
+              </div>
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  disabled={creatingCustomer}
+                  onClick={() => void handleQuickCreateCustomer()}
+                  className="rounded-full bg-[#0D7A47] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#096138] disabled:opacity-60 cursor-pointer"
+                >
+                  {creatingCustomer ? "Adding..." : "Save & Select Customer"}
+                </button>
+              </div>
+            </div>
+          )}
+
           <div className="space-y-2.5">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-xs font-semibold text-zinc-700">
                 Available Units ({availableUnits.length} in stock)
               </p>
-              <button
-                type="button"
-                onClick={() =>
-                  setDraftItems((prev) => [
-                    ...prev,
-                    { serialNumber: "", salePrice: "180" },
-                  ])
-                }
-                className="inline-flex items-center gap-1 rounded-full bg-[#E7F4ED] px-3 py-1 text-[11px] font-semibold text-[#0D7A47] hover:bg-[#d5ecdf] cursor-pointer"
-              >
-                <Plus className="h-3 w-3" />
-                <span>Add Unit</span>
-              </button>
+              <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5 rounded-full border border-zinc-200 bg-[#FAFBFB] px-3 py-1">
+                  <Search className="h-3 w-3 text-zinc-400" />
+                  <input
+                    type="text"
+                    value={unitSearch}
+                    onChange={(e) => setUnitSearch(e.target.value)}
+                    placeholder="Filter serial / part..."
+                    className="w-32 bg-transparent text-[11px] outline-none"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setDraftItems((prev) => [
+                      ...prev,
+                      { serialNumber: "", salePrice: "" },
+                    ])
+                  }
+                  className="inline-flex items-center gap-1 rounded-full bg-[#E7F4ED] px-3 py-1 text-[11px] font-semibold text-[#0D7A47] hover:bg-[#d5ecdf] cursor-pointer"
+                >
+                  <Plus className="h-3 w-3" />
+                  <span>Add Unit</span>
+                </button>
+              </div>
             </div>
 
             <div className="max-h-52 overflow-y-auto space-y-2 pr-1 thin-scrollbar">
-              {draftItems.map((item, idx) => (
-                <div
-                  key={idx}
-                  className="grid grid-cols-1 sm:grid-cols-[1.5fr_1fr_auto] gap-2 items-center rounded-2xl bg-[#F7F8FA] p-2.5 border border-zinc-200/60"
-                >
-                  <select
-                    required
-                    value={item.serialNumber}
-                    onChange={(e) => {
-                      const chosen = availableUnits.find(
-                        (u) => u.serialNumber === e.target.value
-                      );
-                      updateDraftItem(idx, {
-                        serialNumber: e.target.value,
-                        ...(chosen
-                          ? {
-                              salePrice: String(
-                                Math.round(Number(chosen.purchasePrice) * 1.15)
-                              ),
-                            }
-                          : {}),
-                      });
-                    }}
-                    aria-label="Available serial unit"
-                    className="w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs outline-none focus:border-[#0D7A47]"
+              {draftItems.map((item, idx) => {
+                const selectedUnit = availableUnits.find(
+                  (u) => u.serialNumber === item.serialNumber
+                );
+                return (
+                  <div
+                    key={idx}
+                    className="grid grid-cols-1 sm:grid-cols-[1.6fr_0.9fr_auto] gap-2 items-center rounded-2xl bg-[#F7F8FA] p-2.5 border border-zinc-200/60"
                   >
-                    <option value="">Select available serial...</option>
-                    {availableUnits.map((u) => (
-                      <option key={u.id} value={u.serialNumber}>
-                        {u.serialNumber} · {u.product?.name || "Unit"} (Cost: ৳
-                        {Number(u.purchasePrice)})
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    type="number"
-                    required
-                    min={1}
-                    step="0.01"
-                    value={item.salePrice}
-                    onChange={(e) =>
-                      updateDraftItem(idx, { salePrice: e.target.value })
-                    }
-                    placeholder="Sale Price"
-                    className="w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs outline-none focus:border-[#0D7A47]"
-                  />
-                  {draftItems.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setDraftItems((prev) =>
-                          prev.filter((_, i) => i !== idx)
-                        )
+                    <div className="space-y-1">
+                      <select
+                        required
+                        value={item.serialNumber}
+                        onChange={(e) => {
+                          const chosen = availableUnits.find(
+                            (u) => u.serialNumber === e.target.value
+                          );
+                          updateDraftItem(idx, {
+                            serialNumber: e.target.value,
+                            ...(chosen && !item.salePrice
+                              ? {
+                                  salePrice: isOwner
+                                    ? String(
+                                        Math.round(
+                                          Number(chosen.purchasePrice) * 1.15
+                                        )
+                                      )
+                                    : "",
+                                }
+                              : {}),
+                          });
+                        }}
+                        aria-label="Available serial unit"
+                        className="w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs outline-none focus:border-[#0D7A47]"
+                      >
+                        <option value="">Select available serial...</option>
+                        {filteredModalUnits.map((u) => (
+                          <option key={u.id} value={u.serialNumber}>
+                            {u.serialNumber} · {u.product?.name || "Unit"} [
+                            {u.condition}]
+                            {isOwner
+                              ? ` · Cost ৳${Number(u.purchasePrice)}`
+                              : ""}
+                          </option>
+                        ))}
+                      </select>
+                      {selectedUnit && (
+                        <div className="flex items-center gap-2 px-1 text-[11px] text-zinc-500">
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                              selectedUnit.condition === "NEW"
+                                ? "bg-[#E7F4ED] text-[#0D7A47]"
+                                : "bg-zinc-200/70 text-zinc-700"
+                            }`}
+                          >
+                            {selectedUnit.condition}
+                          </span>
+                          <span>
+                            {selectedUnit.warrantyDays
+                              ? `${selectedUnit.warrantyDays}d warranty`
+                              : "No warranty"}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                    <input
+                      type="number"
+                      required
+                      min={1}
+                      step="0.01"
+                      value={item.salePrice}
+                      onChange={(e) =>
+                        updateDraftItem(idx, { salePrice: e.target.value })
                       }
-                      aria-label="Remove item row"
-                      className="rounded-full p-1.5 text-zinc-400 hover:bg-red-50 hover:text-red-600 cursor-pointer"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  )}
-                </div>
-              ))}
+                      placeholder="Sale Price (৳)"
+                      className="w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs outline-none focus:border-[#0D7A47]"
+                    />
+                    {draftItems.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDraftItems((prev) =>
+                            prev.filter((_, i) => i !== idx)
+                          )
+                        }
+                        aria-label="Remove item row"
+                        className="rounded-full p-1.5 text-zinc-400 hover:bg-red-50 hover:text-red-600 cursor-pointer"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label className="block text-xs font-medium text-zinc-600 mb-1">
-                Discount
+                Discount (৳)
               </label>
               <input
                 type="number"
@@ -459,12 +738,24 @@ export default function SalesPage() {
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-zinc-600 mb-1">
-                Paid Amount
-              </label>
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-xs font-medium text-zinc-600">
+                  Paid Amount (৳)
+                </label>
+                {draftNetTotal > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setPaidAmount(String(draftNetTotal))}
+                    className="text-[10.5px] font-semibold text-[#0D7A47] hover:underline cursor-pointer"
+                  >
+                    Full Pay
+                  </button>
+                )}
+              </div>
               <input
                 type="number"
                 min={0}
+                max={draftNetTotal}
                 step="0.01"
                 value={paidAmount}
                 onChange={(e) => setPaidAmount(e.target.value)}
@@ -473,7 +764,7 @@ export default function SalesPage() {
             </div>
             <div>
               <label className="block text-xs font-medium text-zinc-600 mb-1">
-                Method
+                Payment Method
               </label>
               <select
                 value={paymentMethod}
@@ -482,29 +773,40 @@ export default function SalesPage() {
                 }
                 className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3 py-2 text-sm outline-none focus:border-[#0D7A47]"
               >
-                <option value="CASH">CASH</option>
-                <option value="BKASH">BKASH</option>
-                <option value="NAGAD">NAGAD</option>
-                <option value="BANK">BANK</option>
-                <option value="CARD">CARD</option>
+                {PAYMENT_METHODS.map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ))}
               </select>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-zinc-100 text-xs">
-            <div className="flex items-center gap-3 text-zinc-500">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-zinc-100 text-xs">
+            <div className="flex flex-wrap items-center gap-3 text-zinc-500 tabular-nums">
               <span>
-                Net:{" "}
-                <strong className="text-zinc-900 tabular-nums">
+                SubTotal:{" "}
+                <strong className="text-zinc-800">
+                  ৳{draftSubTotal.toFixed(2)}
+                </strong>
+              </span>
+              <span>
+                Total:{" "}
+                <strong className="text-zinc-900">
                   ৳{draftNetTotal.toFixed(2)}
                 </strong>
               </span>
               <span>
                 Due:{" "}
-                <strong className="text-amber-600 tabular-nums">
+                <strong className="text-amber-600">
                   ৳{draftDue.toFixed(2)}
                 </strong>
               </span>
+              {isOwner && draftTotalCost > 0 && (
+                <span className="rounded-full bg-[#E7F4ED] px-2 py-0.5 text-[11px] font-semibold text-[#0D7A47]">
+                  Est. Margin: ৳{draftProfit.toFixed(2)}
+                </span>
+              )}
             </div>
             <div className="flex items-center gap-2">
               <button
@@ -516,134 +818,330 @@ export default function SalesPage() {
               </button>
               <button
                 type="submit"
-                className="rounded-full bg-[#0D7A47] px-5 py-2 font-semibold text-white hover:bg-[#096138] cursor-pointer"
+                disabled={submittingSale}
+                className="rounded-full bg-[#0D7A47] px-5 py-2 font-semibold text-white hover:bg-[#096138] disabled:opacity-60 cursor-pointer"
               >
-                Create Sale
+                {submittingSale ? "Creating..." : "Create Sale"}
               </button>
             </div>
           </div>
         </form>
       </AnimatedModal>
 
-      {/* Invoice Detail & Quick Due Settlement Modal (GET /sales/:id) */}
+      {/* Collect Due Payment Modal (POST /payments) */}
+      <AnimatedModal
+        open={Boolean(collectTarget)}
+        onClose={() => setCollectTarget(null)}
+        title="Collect Due Payment"
+        subtitle={
+          collectTarget
+            ? `${collectTarget.invoiceNumber} · ${collectTarget.customer?.name || "Customer"}`
+            : ""
+        }
+        icon={<CreditCard className="h-4 w-4" />}
+        maxWidthClass="max-w-md"
+      >
+        {collectTarget && (
+          <form onSubmit={handleCollectDue} className="space-y-3.5 text-xs">
+            <div className="rounded-2xl bg-[#F8F9FA] p-3.5 flex items-center justify-between">
+              <div>
+                <p className="text-zinc-400">Invoice Total</p>
+                <p className="font-semibold text-zinc-900 text-sm tabular-nums">
+                  ৳{Number(collectTarget.totalAmount).toFixed(2)}
+                </p>
+              </div>
+              <div className="text-right">
+                <p className="text-zinc-400">Remaining Due</p>
+                <p className="font-bold text-amber-600 text-sm tabular-nums">
+                  ৳{Number(collectTarget.dueAmount).toFixed(2)}
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block font-medium text-zinc-600 mb-1">
+                  Payment Amount (৳)
+                </label>
+                <input
+                  type="number"
+                  required
+                  min={1}
+                  max={Number(collectTarget.dueAmount)}
+                  step="0.01"
+                  value={collectAmount}
+                  onChange={(e) => setCollectAmount(e.target.value)}
+                  className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3 py-2 text-sm outline-none focus:border-[#0D7A47]"
+                />
+              </div>
+              <div>
+                <label className="block font-medium text-zinc-600 mb-1">
+                  Method
+                </label>
+                <select
+                  value={collectMethod}
+                  onChange={(e) =>
+                    setCollectMethod(e.target.value as PaymentMethod)
+                  }
+                  className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3 py-2 text-sm outline-none focus:border-[#0D7A47]"
+                >
+                  {PAYMENT_METHODS.map((m) => (
+                    <option key={m} value={m}>
+                      {m}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="block font-medium text-zinc-600 mb-1">
+                Notes (optional)
+              </label>
+              <input
+                type="text"
+                value={collectNotes}
+                onChange={(e) => setCollectNotes(e.target.value)}
+                placeholder="Payment reference or note"
+                className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3 py-2 text-sm outline-none focus:border-[#0D7A47]"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setCollectTarget(null)}
+                className="rounded-full px-4 py-2 font-medium text-zinc-600 hover:bg-zinc-100 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={collecting}
+                className="rounded-full bg-[#0D7A47] px-5 py-2 font-semibold text-white hover:bg-[#096138] disabled:opacity-60 cursor-pointer"
+              >
+                {collecting ? "Recording..." : "Record Payment"}
+              </button>
+            </div>
+          </form>
+        )}
+      </AnimatedModal>
+
+      {/* View / Print Invoice Modal (GET /sales/:id) */}
       <AnimatedModal
         open={Boolean(inspectedSale) || inspectLoading}
         onClose={() => setInspectedSale(null)}
         title={inspectedSale?.invoiceNumber || "Invoice Details"}
-        subtitle={inspectedSale?.customer?.name || "Loading invoice..."}
+        subtitle="Stockora · Customer Sales & Warranty Invoice"
         icon={<ArrowUpRight className="h-4 w-4" />}
-        maxWidthClass="max-w-xl"
+        maxWidthClass="max-w-2xl"
       >
         {inspectLoading && !inspectedSale ? (
-          <p className="py-6 text-center text-sm text-zinc-400">
+          <p className="py-8 text-center text-sm text-zinc-400">
             Loading invoice details...
           </p>
         ) : inspectedSale ? (
           <div className="space-y-4 text-xs">
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 rounded-2xl bg-[#F7F8FA] p-3.5">
-              <div>
-                <p className="text-zinc-400 flex items-center gap-1">
-                  <UserCheck className="h-3 w-3" />
-                  <span>Customer</span>
+            {/* Printable Shop & Invoice Header */}
+            <div className="flex flex-wrap items-start justify-between gap-3 rounded-2xl bg-[#F8F9FA] p-4">
+              <div className="space-y-1">
+                <p className="text-[13px] font-bold text-[#0D7A47]">
+                  Stockora Computer Parts &amp; Hardware
                 </p>
-                <p className="mt-0.5 font-semibold text-zinc-900">
+                <p className="font-mono text-xs font-semibold text-zinc-900">
+                  {inspectedSale.invoiceNumber}
+                </p>
+                <p className="text-zinc-500 flex items-center gap-1">
+                  <Calendar className="h-3 w-3" />
+                  <span>
+                    {new Date(inspectedSale.saleDate).toLocaleString()}
+                  </span>
+                </p>
+              </div>
+              <div className="text-left sm:text-right space-y-1">
+                <p className="text-zinc-400 flex sm:justify-end items-center gap-1">
+                  <UserCheck className="h-3 w-3" />
+                  <span>Billed To</span>
+                </p>
+                <p className="font-semibold text-zinc-900 text-[13px]">
                   {inspectedSale.customer?.name}
                 </p>
-              </div>
-              <div>
-                <p className="text-zinc-400 flex items-center gap-1">
-                  <Calendar className="h-3 w-3" />
-                  <span>Date</span>
-                </p>
-                <p className="mt-0.5 font-semibold text-zinc-900">
-                  {new Date(inspectedSale.saleDate).toLocaleDateString()}
-                </p>
-              </div>
-              <div>
-                <p className="text-zinc-400">Total / Due</p>
-                <p className="mt-0.5 font-semibold text-[#0D7A47] tabular-nums">
-                  ৳{Number(inspectedSale.totalAmount).toFixed(2)}{" "}
-                  <span className="text-amber-600">
-                    (৳{Number(inspectedSale.dueAmount).toFixed(2)} due)
-                  </span>
-                </p>
+                {inspectedSale.customer?.phone && (
+                  <p className="text-zinc-500">
+                    {inspectedSale.customer.phone}
+                  </p>
+                )}
+                {inspectedSale.customer?.address && (
+                  <p className="text-zinc-400">
+                    {inspectedSale.customer.address}
+                  </p>
+                )}
               </div>
             </div>
 
-            <div className="space-y-2 max-h-44 overflow-y-auto thin-scrollbar">
-              <p className="font-semibold text-zinc-700">
-                Sold Units ({inspectedSale.items?.length ?? 0})
+            {/* Itemized List */}
+            <div className="space-y-2">
+              <p className="font-semibold text-zinc-700 flex items-center gap-1.5">
+                <ShieldCheck className="h-3.5 w-3.5 text-[#0D7A47]" />
+                <span>Sold Serialized Units ({inspectedSale.items?.length ?? 0})</span>
               </p>
-              {(inspectedSale.items || []).map((item) => (
-                <div
-                  key={item.id}
-                  className="flex items-center justify-between rounded-xl bg-[#F8F9FA] px-3 py-2"
-                >
-                  <div>
-                    <p className="font-semibold text-zinc-900">
-                      {item.inventoryItem?.product?.name || "Hardware Unit"}
-                    </p>
-                    <p className="font-mono text-[11px] text-[#0D7A47]">
-                      {item.inventoryItem?.serialNumber}
-                    </p>
-                  </div>
-                  <span className="font-semibold text-zinc-900 tabular-nums">
-                    ৳{Number(item.salePrice).toFixed(2)}
-                  </span>
-                </div>
-              ))}
+              <div className="max-h-52 overflow-y-auto space-y-2 thin-scrollbar">
+                {(inspectedSale.items || []).map((item) => {
+                  const unit = item.inventoryItem;
+                  const salePrice = Number(item.salePrice || 0);
+                  const costPrice = Number(item.unitCost || 0);
+                  return (
+                    <div
+                      key={item.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#F8F9FA] px-3.5 py-2.5"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-semibold text-zinc-900">
+                          {unit?.product?.name || "Hardware Unit"}
+                        </p>
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                          <span className="font-mono text-[11px] font-semibold text-[#0D7A47]">
+                            {unit?.serialNumber}
+                          </span>
+                          {unit?.condition && (
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                                unit.condition === "NEW"
+                                  ? "bg-[#E7F4ED] text-[#0D7A47]"
+                                  : "bg-zinc-200/80 text-zinc-700"
+                              }`}
+                            >
+                              {unit.condition}
+                            </span>
+                          )}
+                          <span className="text-[11px] text-zinc-500">
+                            {getWarrantyText(
+                              inspectedSale.saleDate,
+                              unit?.warrantyDays
+                            )}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="text-right tabular-nums shrink-0">
+                        <p className="font-semibold text-zinc-900">
+                          ৳{salePrice.toFixed(2)}
+                        </p>
+                        {isOwner && (
+                          <p className="text-[10.5px] text-zinc-400">
+                            Cost ৳{costPrice.toFixed(2)} · Margin ৳
+                            {(salePrice - costPrice).toFixed(2)}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
 
-            {Number(inspectedSale.dueAmount) > 0 && (
-              <form
-                onSubmit={handleSettleDue}
-                className="rounded-2xl border border-emerald-200/70 bg-[#EFF8F3]/60 p-3.5 space-y-2.5"
-              >
-                <p className="font-semibold text-[#0D7A47] flex items-center gap-1.5">
-                  <CreditCard className="h-3.5 w-3.5" />
-                  <span>Settle Remaining Due</span>
-                </p>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  <input
-                    type="number"
-                    required
-                    min={1}
-                    max={Number(inspectedSale.dueAmount)}
-                    step="0.01"
-                    value={settleAmount}
-                    onChange={(e) => setSettleAmount(e.target.value)}
-                    className="rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs outline-none"
-                  />
-                  <select
-                    value={settleMethod}
-                    onChange={(e) =>
-                      setSettleMethod(e.target.value as PaymentMethod)
-                    }
-                    className="rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs outline-none"
-                  >
-                    <option value="CASH">CASH</option>
-                    <option value="BKASH">BKASH</option>
-                    <option value="NAGAD">NAGAD</option>
-                    <option value="BANK">BANK</option>
-                    <option value="CARD">CARD</option>
-                  </select>
-                  <button
-                    type="submit"
-                    className="rounded-xl bg-[#0D7A47] px-3 py-2 text-xs font-semibold text-white hover:bg-[#096138] cursor-pointer"
-                  >
-                    Record Payment
-                  </button>
+            {/* Totals Breakdown */}
+            <div className="rounded-2xl border border-zinc-200/80 p-3.5 space-y-1.5 tabular-nums">
+              <div className="flex justify-between text-zinc-500">
+                <span>Subtotal</span>
+                <span>৳{Number(inspectedSale.subTotal).toFixed(2)}</span>
+              </div>
+              <div className="flex justify-between text-zinc-500">
+                <span>Discount</span>
+                <span>-৳{Number(inspectedSale.discount).toFixed(2)}</span>
+              </div>
+              <div className="flex justify-between font-semibold text-zinc-900 border-t border-zinc-100 pt-1.5">
+                <span>Invoice Total</span>
+                <span>৳{Number(inspectedSale.totalAmount).toFixed(2)}</span>
+              </div>
+              <div className="flex justify-between text-[#0D7A47] font-semibold">
+                <span>Paid</span>
+                <span>৳{Number(inspectedSale.paidAmount).toFixed(2)}</span>
+              </div>
+              <div className="flex justify-between text-amber-600 font-semibold">
+                <span>Balance Due</span>
+                <span>৳{Number(inspectedSale.dueAmount).toFixed(2)}</span>
+              </div>
+              {isOwner && (
+                <div className="flex justify-between text-[#0D7A47] font-semibold border-t border-zinc-100 pt-1.5">
+                  <span>Invoice Profit</span>
+                  <span>
+                    ৳
+                    {(
+                      Number(inspectedSale.totalAmount) - inspectedTotalCost
+                    ).toFixed(2)}
+                  </span>
                 </div>
-              </form>
+              )}
+            </div>
+
+            {/* Payment History */}
+            {inspectedSale.payments && inspectedSale.payments.length > 0 && (
+              <div className="space-y-1.5">
+                <p className="font-semibold text-zinc-700">Payment History</p>
+                <div className="space-y-1.5 max-h-32 overflow-y-auto thin-scrollbar">
+                  {inspectedSale.payments.map((pay) => (
+                    <div
+                      key={pay.id}
+                      className="flex items-center justify-between rounded-xl bg-[#F8F9FA] px-3 py-2"
+                    >
+                      <span className="text-zinc-600">
+                        {pay.paymentMethod} ·{" "}
+                        {new Date(pay.paymentDate).toLocaleDateString()}
+                        {pay.notes ? ` · ${pay.notes}` : ""}
+                      </span>
+                      <span className="font-semibold text-[#0D7A47] tabular-nums">
+                        +৳{Number(pay.amount).toFixed(2)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
             )}
+
+            {/* Modal Action Footer */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-zinc-100 print:hidden">
+              {Number(inspectedSale.dueAmount) > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => openCollectDueModal(inspectedSale)}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-amber-500 px-4 py-2 text-xs font-semibold text-white hover:bg-amber-600 cursor-pointer"
+                >
+                  <CreditCard className="h-3.5 w-3.5" />
+                  <span>Collect Due</span>
+                </button>
+              ) : (
+                <span className="rounded-full bg-[#E7F4ED] px-3 py-1 text-[11px] font-semibold text-[#0D7A47]">
+                  Paid in Full
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#0D7A47] px-4 py-2 text-xs font-semibold text-white hover:bg-[#096138] cursor-pointer"
+              >
+                <Printer className="h-3.5 w-3.5" />
+                <span>Print Invoice</span>
+              </button>
+            </div>
           </div>
         ) : null}
       </AnimatedModal>
 
-      {/* Sales List + Server-Side Filters */}
-      <div className="gsap-bento-card bento-card p-5 sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-2.5 pb-4 border-b border-zinc-100">
+      {/* Sales List + Server-Side & Search Filters */}
+      <div className="gsap-bento-card bento-card p-4 sm:p-6">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 pb-4 border-b border-zinc-100">
           <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-2 rounded-full bg-[#F5F6F8] px-3.5 py-2 border border-zinc-200/60 w-full sm:w-56">
+              <Search className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search invoice, customer, phone..."
+                className="flex-1 bg-transparent text-xs text-zinc-800 outline-none min-w-0"
+              />
+            </div>
+
             <select
               value={customerFilter}
               onChange={(e) => setCustomerFilter(e.target.value)}
@@ -695,120 +1193,213 @@ export default function SalesPage() {
             <p className="py-8 text-center text-sm text-zinc-400">
               Loading sales...
             </p>
-          ) : sales.length === 0 ? (
+          ) : visibleSales.length === 0 ? (
             <p className="py-8 text-center text-sm text-zinc-400">
               No sales invoices match your filters.
             </p>
           ) : (
-            sales.map((s) => (
-              <div
-                key={s.id}
-                onClick={() => void handleInspect(s.id)}
-                className="flex items-center justify-between rounded-2xl bg-[#F8F9FA] p-3.5 border border-zinc-200/50 cursor-pointer"
-              >
-                <div className="min-w-0">
-                  <p className="text-[13px] font-semibold text-zinc-900 truncate">
-                    {s.invoiceNumber}
-                  </p>
-                  <p className="text-[11px] text-zinc-500 truncate mt-0.5">
-                    {s.customer?.name || s.customerId} ·{" "}
-                    {new Date(s.saleDate).toLocaleDateString()}
-                  </p>
+            visibleSales.map((s) => {
+              const unitCount = s._count?.items ?? s.items?.length ?? 0;
+              const status = getInvoiceStatus(s);
+              const due = Number(s.dueAmount || 0);
+              return (
+                <div
+                  key={s.id}
+                  onClick={() => void handleInspect(s.id)}
+                  className="rounded-2xl bg-[#F8F9FA] p-3.5 border border-zinc-200/50 space-y-2.5 cursor-pointer"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <p className="text-[13px] font-semibold text-zinc-900 truncate">
+                          {s.invoiceNumber}
+                        </p>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${status.className}`}
+                        >
+                          {status.label}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-zinc-500 truncate mt-0.5">
+                        {s.customer?.name || s.customerId} · {unitCount}{" "}
+                        {unitCount === 1 ? "unit" : "units"} ·{" "}
+                        {new Date(s.saleDate).toLocaleDateString()}
+                      </p>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <p className="text-[13px] font-semibold text-zinc-900 tabular-nums">
+                        ৳{Number(s.totalAmount).toFixed(2)}
+                      </p>
+                      <p className="text-[11px] text-amber-600 tabular-nums">
+                        ৳{due.toFixed(2)} due
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-end gap-2 pt-1">
+                    {due > 0 && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openCollectDueModal(s);
+                        }}
+                        className="rounded-full bg-amber-500 px-3 py-1 text-[11px] font-semibold text-white hover:bg-amber-600 cursor-pointer"
+                      >
+                        Collect Due
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void handleInspect(s.id);
+                      }}
+                      className="rounded-full bg-white border border-zinc-200 px-3 py-1 text-[11px] font-semibold text-zinc-700 cursor-pointer"
+                    >
+                      View / Print
+                    </button>
+                  </div>
                 </div>
-                <div className="text-right shrink-0 ml-2">
-                  <p className="text-[13px] font-semibold text-zinc-900 tabular-nums">
-                    ৳{Number(s.totalAmount).toFixed(2)}
-                  </p>
-                  <p className="text-[11px] text-amber-600 tabular-nums">
-                    ৳{Number(s.dueAmount).toFixed(2)} due
-                  </p>
-                </div>
-              </div>
-            ))
+              );
+            })
           )}
         </div>
 
         {/* Desktop/Tablet Table (sm+) */}
         <div className="hidden sm:block mt-4 overflow-x-auto thin-scrollbar">
-          <table className="w-full min-w-[620px] text-left border-collapse">
+          <table className="w-full min-w-[780px] text-left border-collapse">
             <thead>
               <tr className="text-[11.5px] font-medium text-zinc-400">
                 <th className="pb-3">Invoice</th>
                 <th className="pb-3">Customer</th>
                 <th className="pb-3">Units</th>
                 <th className="pb-3">Date</th>
+                <th className="pb-3">Status</th>
                 <th className="pb-3">Paid / Due</th>
                 <th className="pb-3 text-right">Total</th>
+                <th className="pb-3 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-100">
               {loading ? (
                 <tr>
                   <td
-                    colSpan={6}
+                    colSpan={8}
                     className="py-8 text-center text-sm text-zinc-400"
                   >
                     Loading sales...
                   </td>
                 </tr>
-              ) : sales.length === 0 ? (
+              ) : visibleSales.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={6}
+                    colSpan={8}
                     className="py-8 text-center text-sm text-zinc-400"
                   >
                     No sales invoices match your filters.
                   </td>
                 </tr>
               ) : (
-                sales.map((s) => (
-                  <tr
-                    key={s.id}
-                    onClick={() => void handleInspect(s.id)}
-                    className="hover:bg-zinc-50/70 cursor-pointer"
-                  >
-                    <td className="py-3 pr-4">
-                      <div className="flex items-center gap-2.5">
-                        <span className="flex h-8 w-8 items-center justify-center rounded-full bg-blue-50 text-blue-600">
-                          <ArrowUpRight className="h-4 w-4" />
+                visibleSales.map((s) => {
+                  const unitCount = s._count?.items ?? s.items?.length ?? 0;
+                  const status = getInvoiceStatus(s);
+                  const due = Number(s.dueAmount || 0);
+                  return (
+                    <tr
+                      key={s.id}
+                      onClick={() => void handleInspect(s.id)}
+                      className="hover:bg-zinc-50/70 cursor-pointer"
+                    >
+                      <td className="py-3 pr-4">
+                        <div className="flex items-center gap-2.5">
+                          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-blue-50 text-blue-600">
+                            <ArrowUpRight className="h-4 w-4" />
+                          </span>
+                          <span className="text-[13px] font-semibold text-zinc-900">
+                            {s.invoiceNumber}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="py-3 pr-4 text-xs text-zinc-600">
+                        <p className="font-medium text-zinc-800">
+                          {s.customer?.name || s.customerId}
+                        </p>
+                        {s.customer?.phone && (
+                          <p className="text-[11px] text-zinc-400">
+                            {s.customer.phone}
+                          </p>
+                        )}
+                      </td>
+                      <td className="py-3 pr-4 text-xs font-medium text-zinc-700">
+                        {unitCount} {unitCount === 1 ? "unit" : "units"}
+                      </td>
+                      <td className="py-3 pr-4 text-xs text-zinc-500">
+                        {new Date(s.saleDate).toLocaleDateString()}
+                      </td>
+                      <td className="py-3 pr-4">
+                        <span
+                          className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${status.className}`}
+                        >
+                          {status.label}
                         </span>
-                        <span className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-zinc-900">
-                          <span>{s.invoiceNumber}</span>
-                          <Eye className="h-3.5 w-3.5 text-zinc-400" />
+                      </td>
+                      <td className="py-3 pr-4 text-xs tabular-nums">
+                        <span className="text-[#0D7A47] font-semibold">
+                          ৳{Number(s.paidAmount).toFixed(2)}
+                        </span>{" "}
+                        /{" "}
+                        <span className="text-amber-600">
+                          ৳{due.toFixed(2)} due
                         </span>
-                      </div>
-                    </td>
-                    <td className="py-3 pr-4 text-xs text-zinc-600">
-                      {s.customer?.name || s.customerId}
-                    </td>
-                    <td className="py-3 pr-4 text-xs font-medium text-zinc-700">
-                      {s._count?.items ?? s.items?.length ?? 0} units
-                    </td>
-                    <td className="py-3 pr-4 text-xs text-zinc-500">
-                      {new Date(s.saleDate).toLocaleDateString()}
-                    </td>
-                    <td className="py-3 pr-4 text-xs tabular-nums">
-                      <span className="text-[#0D7A47] font-semibold">
-                        ৳{Number(s.paidAmount).toFixed(2)}
-                      </span>{" "}
-                      /{" "}
-                      <span className="text-amber-600">
-                        ৳{Number(s.dueAmount).toFixed(2)} due
-                      </span>
-                    </td>
-                    <td className="py-3 text-right text-[13px] font-semibold text-zinc-900 tabular-nums">
-                      ৳
-                      {Number(s.totalAmount).toLocaleString("en-US", {
-                        minimumFractionDigits: 2,
-                      })}
-                    </td>
-                  </tr>
-                ))
+                      </td>
+                      <td className="py-3 pr-4 text-right text-[13px] font-semibold text-zinc-900 tabular-nums">
+                        ৳
+                        {Number(s.totalAmount).toLocaleString("en-US", {
+                          minimumFractionDigits: 2,
+                        })}
+                      </td>
+                      <td
+                        className="py-3 text-right"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          {due > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => openCollectDueModal(s)}
+                              className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200/80 px-2.5 py-1 text-[11px] font-semibold text-amber-700 hover:bg-amber-100 cursor-pointer"
+                            >
+                              <CreditCard className="h-3 w-3" />
+                              <span>Collect Due</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => void handleInspect(s.id)}
+                            aria-label={`View and print ${s.invoiceNumber}`}
+                            title="View / Print Invoice"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-full text-zinc-500 hover:bg-[#E7F4ED] hover:text-[#0D7A47] transition-colors cursor-pointer"
+                          >
+                            <Eye className="h-4 w-4" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
         </div>
       </div>
     </AppShell>
+  );
+}
+
+export default function SalesPage() {
+  return (
+    <Suspense fallback={<div className="min-h-screen bg-[#F5F6F8]" />}>
+      <SalesPageContent />
+    </Suspense>
   );
 }

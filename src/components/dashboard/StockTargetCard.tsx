@@ -12,6 +12,7 @@ interface StockTargetCardProps {
   outboundBalance: number;
   inboundSeries: StockFlowPoint[];
   outboundSeries: StockFlowPoint[];
+  isStaff?: boolean;
   onInspect?: () => void;
 }
 
@@ -52,6 +53,7 @@ export function StockTargetCard({
   outboundBalance,
   inboundSeries,
   outboundSeries,
+  isStaff = false,
   onInspect,
 }: StockTargetCardProps) {
   const [direction, setDirection] = useState<StockFlowDirection>("inbound");
@@ -135,14 +137,14 @@ export function StockTargetCard({
       <div className="flex items-start justify-between gap-3">
         <div>
           <h2 className="text-[15.5px] font-semibold text-zinc-900 leading-tight">
-            Sales &amp; Purchases
+            {isStaff ? "Sales Overview" : "Sales & Purchases"}
           </h2>
           <p className="mt-0.5 text-[12px] text-zinc-400">
-            Revenue vs purchase cost
+            {isStaff ? "Billed vs collected revenue" : "Revenue vs purchase cost"}
           </p>
         </div>
         <CardExpandButton
-          label="Inspect profit and loss analytics"
+          label={isStaff ? "View sales invoices" : "Inspect profit and loss analytics"}
           onClick={onInspect}
         />
       </div>
@@ -150,7 +152,13 @@ export function StockTargetCard({
       {/* Centered Balance Metric */}
       <div className="mt-1 text-center">
         <p className="text-[11.5px] font-medium text-zinc-400">
-          {direction === "inbound" ? "Total Sales Revenue" : "Total Purchase Cost"}
+          {direction === "inbound"
+            ? isStaff
+              ? "Total Billed Sales"
+              : "Total Sales Revenue"
+            : isStaff
+            ? "Collected Payments"
+            : "Total Purchase Cost"}
         </p>
         <div className="mt-0.5 text-[27px] font-bold tracking-tight text-zinc-900 leading-tight">
           <AnimatedNumber
@@ -167,8 +175,12 @@ export function StockTargetCard({
       {/* Wavy Area Spline Chart */}
       <div className="relative mt-1">
         {hoveredPoint && (
-          <div className="pointer-events-none absolute -top-3 left-1/2 -translate-x-1/2 rounded-full bg-zinc-900 px-2.5 py-0.5 text-[10.5px] font-semibold text-white shadow-sm z-10 tabular-nums">
-            {hoveredPoint.label}: {hoveredPoint.value}k units
+          <div className="pointer-events-none absolute -top-3 left-1/2 -translate-x-1/2 rounded-full bg-zinc-900 px-2.5 py-0.5 text-[10.5px] font-semibold text-white shadow-sm z-10 tabular-nums whitespace-nowrap">
+            {hoveredPoint.label}: ৳
+            {hoveredPoint.value.toLocaleString("en-US", {
+              minimumFractionDigits: 2,
+              maximumFractionDigits: 2,
+            })}
           </div>
         )}
         <svg
@@ -254,7 +266,7 @@ export function StockTargetCard({
               : "text-zinc-600 hover:text-zinc-900"
           }`}
         >
-          <span>Sales</span>
+          <span>{isStaff ? "Billed" : "Sales"}</span>
           <ArrowUp className="h-3.5 w-3.5" strokeWidth={2} />
         </button>
 
@@ -270,7 +282,7 @@ export function StockTargetCard({
               : "text-zinc-700 hover:text-zinc-900"
           }`}
         >
-          <span>Purchases</span>
+          <span>{isStaff ? "Collected" : "Purchases"}</span>
           <ArrowDown className="h-3.5 w-3.5" strokeWidth={2} />
         </button>
       </div>

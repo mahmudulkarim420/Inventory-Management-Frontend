@@ -11,7 +11,7 @@ interface StockValuationCardProps {
   availableUnits: number;
   newUnits: number;
   usedUnits: number;
-  isLive?: boolean;
+  hideValuation?: boolean;
   onInspect?: () => void;
 }
 
@@ -20,7 +20,7 @@ export function StockValuationCard({
   availableUnits,
   newUnits,
   usedUnits,
-  isLive = false,
+  hideValuation = false,
   onInspect,
 }: StockValuationCardProps) {
   const cardRef = useRef<HTMLDivElement>(null);
@@ -101,10 +101,10 @@ export function StockValuationCard({
       <div className="flex items-start justify-between gap-3">
         <div>
           <h2 className="text-[15.5px] font-semibold text-zinc-900 leading-tight">
-            Stock Valuation
+            {hideValuation ? "Available Stock Units" : "Stock Valuation"}
           </h2>
           <p className="mt-0.5 text-[12px] text-zinc-400">
-            Available inventory cost
+            {hideValuation ? "Serialized units in shop" : "Available inventory cost"}
           </p>
         </div>
         <CardExpandButton
@@ -138,7 +138,7 @@ export function StockValuationCard({
               INVENTORY
             </span>
             <span className="rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-medium tracking-wide text-emerald-50">
-              {isLive ? "LIVE" : "NEW · USED"}
+              NEW · USED
             </span>
           </div>
           <Wifi className="h-4 w-4 rotate-90 text-white/80" strokeWidth={2} />
@@ -146,15 +146,23 @@ export function StockValuationCard({
 
         <div className="relative z-10 mt-5">
           <p className="text-[11.5px] font-medium text-emerald-100/85">
-            Available Stock Value
+            {hideValuation ? "Ready for Sale" : "Available Stock Value"}
           </p>
           <div className="mt-1 text-[27px] sm:text-[29px] font-bold tracking-tight leading-none">
-            <AnimatedNumber
-              value={totalValuation}
-              decimals={2}
-              prefix="৳ "
-              duration={1.15}
-            />
+            {hideValuation ? (
+              <AnimatedNumber
+                value={availableUnits}
+                suffix=" Units"
+                duration={1.0}
+              />
+            ) : (
+              <AnimatedNumber
+                value={totalValuation}
+                decimals={2}
+                prefix="৳ "
+                duration={1.15}
+              />
+            )}
           </div>
         </div>
 

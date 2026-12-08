@@ -11,6 +11,7 @@ interface WeeklyRestockCardProps {
   suffix?: string;
   decimals?: number;
   badgeText: string;
+  secondaryText?: string;
 }
 
 export function WeeklyRestockCard({
@@ -20,6 +21,7 @@ export function WeeklyRestockCard({
   suffix = "",
   decimals = 2,
   badgeText,
+  secondaryText,
 }: WeeklyRestockCardProps) {
   const badgeRef = useRef<HTMLSpanElement>(null);
 
@@ -63,11 +65,16 @@ export function WeeklyRestockCard({
         </div>
         <span
           ref={badgeRef}
-          className="inline-flex items-center rounded-full bg-[#109255] px-2.5 py-1 text-[11px] font-semibold text-white shadow-xs"
+          className="inline-flex shrink-0 items-center rounded-full bg-[#109255] px-2.5 py-1 text-[11px] font-semibold text-white shadow-xs"
         >
           {badgeText}
         </span>
       </div>
+      {secondaryText && (
+        <p className="text-[11px] font-medium text-zinc-500 tabular-nums">
+          {secondaryText}
+        </p>
+      )}
     </div>
   );
 }

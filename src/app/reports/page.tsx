@@ -5,7 +5,7 @@ export default function ReportsPage() {
     <ReportsDashboard
       title="Financial"
       titleMuted="Reports"
-      subtitle="Live Profit & Loss, stock valuation, cashflow & expenses (/api/v1/reports)"
+      subtitle="Profit & Loss statement, stock valuation, cashflow, and cost breakdown"
     />
   );
 }

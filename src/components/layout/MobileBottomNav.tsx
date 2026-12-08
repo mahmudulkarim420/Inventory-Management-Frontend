@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
+import { useAuth } from "@/components/auth/AuthContext";
 import {
   LayoutGrid,
   Warehouse,
@@ -33,7 +34,13 @@ const MOBILE_NAV_ROUTES = [
 
 export function MobileBottomNav() {
   const pathname = usePathname();
+  const { isOwner } = useAuth();
   const activeRef = useRef<HTMLAnchorElement>(null);
+  const visibleRoutes = isOwner
+    ? MOBILE_NAV_ROUTES
+    : MOBILE_NAV_ROUTES.filter(
+        (tab) => tab.href !== "/reports" && tab.href !== "/expenses"
+      );
 
   useEffect(() => {
     if (!activeRef.current) return;
@@ -50,14 +57,14 @@ export function MobileBottomNav() {
   return (
     <nav
       aria-label="Mobile Bottom Navigation"
-      className="md:hidden fixed bottom-3 inset-x-3 z-40 rounded-full bg-white/95 backdrop-blur-md border border-zinc-200/80 shadow-[0_12px_34px_rgba(15,23,42,0.14)] px-2 py-1.5"
+      className="md:hidden fixed bottom-3 inset-x-3 z-40 rounded-full bg-white/95 backdrop-blur-md border border-zinc-200/80 shadow-[0_12px_34px_rgba(15,23,42,0.14)] px-2 py-1.5 print:hidden"
     >
       <div className="flex items-center gap-1.5 overflow-x-auto thin-scrollbar scroll-smooth">
-        {MOBILE_NAV_ROUTES.map((tab) => {
+        {visibleRoutes.map((tab) => {
           const Icon = tab.icon;
           const isActive =
             tab.href === "/"
-              ? pathname === "/"
+              ? pathname === "/" || pathname.startsWith("/dashboard")
               : pathname.startsWith(tab.href);
 
           return (

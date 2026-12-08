@@ -70,7 +70,7 @@ function resolveActiveTab(pathname: string, fallback?: NavTabId): NavTabId {
   if (pathname.startsWith("/expenses")) return "expenses";
   if (pathname.startsWith("/reports")) return "reports";
   if (pathname.startsWith("/settings")) return "settings";
-  if (pathname === "/") return "dashboard";
+  if (pathname === "/" || pathname.startsWith("/dashboard")) return "dashboard";
   return fallback ?? "dashboard";
 }
 
@@ -99,7 +99,12 @@ export function TopNav({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [internalSearchOpen, setInternalSearchOpen] = useState(false);
   const [searchItems, setSearchItems] = useState<InventoryHistoryItem[]>([]);
-  const { user: authUser, setAuthUser } = useAuth();
+  const { user: authUser, isOwner, setAuthUser } = useAuth();
+  const visibleNavItems = isOwner
+    ? NAV_ITEMS
+    : NAV_ITEMS.filter(
+        (item) => item.id !== "reports" && item.id !== "expenses"
+      );
 
   const alertsCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const accountCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -146,7 +151,7 @@ export function TopNav({
     const onResize = () => updatePill(true);
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
-  }, [currentTab]);
+  }, [currentTab, isOwner]);
 
   // Subtle breathing pulse on notification dot
   useEffect(() => {
@@ -296,7 +301,7 @@ export function TopNav({
 
   return (
     <>
-      <header className="gsap-nav relative z-30 flex items-center justify-between gap-2 sm:gap-3 rounded-full bg-white px-3 py-2 sm:px-5 shadow-[0_2px_16px_rgba(15,23,42,0.04)] border border-zinc-200/70">
+      <header className="gsap-nav sticky top-3 z-30 flex items-center justify-between gap-2 sm:gap-3 rounded-full bg-white/95 backdrop-blur-md px-3 py-2 sm:px-5 shadow-[0_2px_16px_rgba(15,23,42,0.04)] border border-zinc-200/70 print:hidden">
         {/* Left: Mobile Menu Button + Brand mark */}
         <div className="flex shrink-0 items-center gap-2">
           <button
@@ -359,7 +364,7 @@ export function TopNav({
             className="pointer-events-none absolute left-1 top-1 bottom-1 rounded-full bg-white shadow-[0_1px_6px_rgba(15,23,42,0.07)]"
             style={{ width: 90 }}
           />
-          {NAV_ITEMS.map((item) => {
+          {visibleNavItems.map((item) => {
             const isActive = currentTab === item.id;
             return (
               <Link
@@ -595,7 +600,7 @@ export function TopNav({
           className="md:hidden relative z-30 mt-2.5 rounded-[24px] bg-white p-3.5 shadow-[0_14px_36px_rgba(15,23,42,0.12)] border border-zinc-200/80"
         >
           <div className="grid grid-cols-2 gap-1.5">
-            {NAV_ITEMS.map((item) => {
+            {visibleNavItems.map((item) => {
               const Icon = item.icon;
               const isActive = currentTab === item.id;
               return (

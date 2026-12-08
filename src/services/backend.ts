@@ -77,6 +77,8 @@ export interface Customer {
   email?: string | null;
   address?: string | null;
   createdAt: string;
+  totalPurchased?: number;
+  totalDue?: number;
 }
 
 export interface PurchaseOrder {
@@ -404,7 +406,13 @@ export const customerService = {
     return apiFetch<Customer[]>(`/customers${qs}`);
   },
   getById(id: string) {
-    return apiFetch<Customer & { sales?: SaleInvoice[] }>(`/customers/${id}`);
+    return apiFetch<
+      Customer & {
+        sales?: SaleInvoice[];
+        payments?: PaymentRecord[];
+        totalDue?: number;
+      }
+    >(`/customers/${id}`);
   },
   create(payload: {
     name: string;

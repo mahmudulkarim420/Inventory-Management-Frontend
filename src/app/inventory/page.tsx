@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import {
   Boxes,
   Building2,
@@ -87,8 +88,10 @@ function ConditionBadge({ condition }: { condition: ProductCondition }) {
   );
 }
 
-export default function InventoryPage() {
+function InventoryPageContent() {
   const toast = useToast();
+  const searchParams = useSearchParams();
+  const initialProductId = searchParams.get("productId") ?? "";
   const { isOwner } = useAuth();
 
   const [units, setUnits] = useState<InventoryUnit[]>([]);
@@ -99,7 +102,7 @@ export default function InventoryPage() {
   const [conditionFilter, setConditionFilter] = useState<
     "ALL" | ProductCondition
   >("ALL");
-  const [productFilter, setProductFilter] = useState<string>("");
+  const [productFilter, setProductFilter] = useState<string>(initialProductId);
   const [searchQuery, setSearchQuery] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -959,5 +962,13 @@ export default function InventoryPage() {
         )}
       </div>
     </AppShell>
+  );
+}
+
+export default function InventoryPage() {
+  return (
+    <Suspense fallback={<div className="min-h-screen bg-[#F5F6F8]" />}>
+      <InventoryPageContent />
+    </Suspense>
   );
 }

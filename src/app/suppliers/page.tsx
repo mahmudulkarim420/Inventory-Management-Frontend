@@ -1,39 +1,42 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import {
+  AlertTriangle,
+  ArrowDownLeft,
   Building2,
-  Users,
-  Plus,
-  Trash2,
-  Phone,
+  Calendar,
+  Eye,
   Mail,
   MapPin,
-  Search,
-  RefreshCw,
   Pencil,
-  Eye,
+  Phone,
+  Plus,
+  RefreshCw,
+  Search,
+  Trash2,
 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
+import { useAuth } from "@/components/auth/AuthGuard";
 import { AnimatedModal } from "@/components/ui/AnimatedModal";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { BackendNotice } from "@/components/ui/BackendNotice";
 import { useToast } from "@/components/ui/ToastProvider";
 import { ApiError } from "@/lib/api";
 import {
-  Customer,
-  customerService,
   PurchaseOrder,
-  SaleInvoice,
+  purchaseService,
   Supplier,
   supplierService,
 } from "@/services/backend";
 
 export default function SuppliersPage() {
   const toast = useToast();
-  const [tab, setTab] = useState<"suppliers" | "customers">("suppliers");
+  const { isOwner } = useAuth();
+
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
-  const [customers, setCustomers] = useState<Customer[]>([]);
+  const [purchases, setPurchases] = useState<PurchaseOrder[]>([]);
 
   const [query, setQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
@@ -43,20 +46,22 @@ export default function SuppliersPage() {
     null
   );
 
-  // Create / Edit Contact Modal
+  // Create / Edit Supplier Modal
   const [showForm, setShowForm] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [address, setAddress] = useState("");
 
-  // Contact History Inspector Modal (GET /suppliers/:id or /customers/:id)
+  // Delete confirmation modal (OWNER only)
+  const [deleteTarget, setDeleteTarget] = useState<Supplier | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  // Supplier History Modal (GET /suppliers/:id)
   const [inspectedSupplier, setInspectedSupplier] = useState<
     (Supplier & { purchases?: PurchaseOrder[] }) | null
-  >(null);
-  const [inspectedCustomer, setInspectedCustomer] = useState<
-    (Customer & { sales?: SaleInvoice[] }) | null
   >(null);
   const [inspectLoading, setInspectLoading] = useState(false);
 
@@ -71,20 +76,18 @@ export default function SuppliersPage() {
     async (silent = false) => {
       if (!silent) setRefreshing(true);
       try {
-        const [supRes, cusRes] = await Promise.all([
+        const [supRes, purRes] = await Promise.all([
           supplierService.getAll(debouncedQuery || undefined),
-          customerService.getAll(debouncedQuery || undefined),
+          purchaseService.getAll(),
         ]);
         setError(null);
         setSuppliers(Array.isArray(supRes.data) ? supRes.data : []);
-        setCustomers(Array.isArray(cusRes.data) ? cusRes.data : []);
+        setPurchases(Array.isArray(purRes.data) ? purRes.data : []);
       } catch (err) {
         const isAuth = err instanceof ApiError && err.status === 401;
         setError({
           msg:
-            err instanceof Error
-              ? err.message
-              : "Unable to load suppliers & customers.",
+            err instanceof Error ? err.message : "Unable to load suppliers.",
           auth: isAuth,
         });
       } finally {
@@ -99,22 +102,20 @@ export default function SuppliersPage() {
     let active = true;
     Promise.all([
       supplierService.getAll(debouncedQuery || undefined),
-      customerService.getAll(debouncedQuery || undefined),
+      purchaseService.getAll(),
     ])
-      .then(([supRes, cusRes]) => {
+      .then(([supRes, purRes]) => {
         if (!active) return;
         setError(null);
         setSuppliers(Array.isArray(supRes.data) ? supRes.data : []);
-        setCustomers(Array.isArray(cusRes.data) ? cusRes.data : []);
+        setPurchases(Array.isArray(purRes.data) ? purRes.data : []);
       })
       .catch((err) => {
         if (!active) return;
         const isAuth = err instanceof ApiError && err.status === 401;
         setError({
           msg:
-            err instanceof Error
-              ? err.message
-              : "Unable to load suppliers & customers.",
+            err instanceof Error ? err.message : "Unable to load suppliers.",
           auth: isAuth,
         });
       })
@@ -135,142 +136,119 @@ export default function SuppliersPage() {
     setShowForm(true);
   };
 
-  const openEditModal = (entry: Supplier | Customer) => {
-    setEditingId(entry.id);
-    setName(entry.name);
-    setPhone(entry.phone);
-    setEmail(entry.email || "");
-    setAddress(entry.address || "");
+  const openEditModal = (sup: Supplier) => {
+    setEditingId(sup.id);
+    setName(sup.name);
+    setPhone(sup.phone);
+    setEmail(sup.email || "");
+    setAddress(sup.address || "");
     setShowForm(true);
   };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    setSubmitting(true);
     try {
       const payload = {
-        name,
-        phone,
+        name: name.trim(),
+        phone: phone.trim(),
         email: email.trim() || undefined,
         address: address.trim() || undefined,
       };
       if (editingId) {
-        if (tab === "suppliers") {
-          const res = await supplierService.update(editingId, payload);
-          setSuppliers((prev) =>
-            prev.map((s) => (s.id === editingId ? res.data : s))
-          );
-          toast.success(`Updated supplier "${res.data.name}".`);
-        } else {
-          const res = await customerService.update(editingId, payload);
-          setCustomers((prev) =>
-            prev.map((c) => (c.id === editingId ? res.data : c))
-          );
-          toast.success(`Updated customer "${res.data.name}".`);
-        }
-      } else if (tab === "suppliers") {
+        const res = await supplierService.update(editingId, payload);
+        setSuppliers((prev) =>
+          prev.map((s) => (s.id === editingId ? res.data : s))
+        );
+        toast.success(`Updated supplier "${res.data.name}".`);
+      } else {
         const res = await supplierService.create(payload);
         setSuppliers((prev) => [res.data, ...prev]);
         toast.success(`Added supplier "${res.data.name}".`);
-      } else {
-        const res = await customerService.create(payload);
-        setCustomers((prev) => [res.data, ...prev]);
-        toast.success(`Added customer "${res.data.name}".`);
       }
       setShowForm(false);
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Failed to save contact."
+        err instanceof Error ? err.message : "Failed to save supplier."
       );
+    } finally {
+      setSubmitting(false);
     }
   };
 
-  const handleDelete = async (id: string) => {
+  const confirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
     try {
-      if (tab === "suppliers") {
-        await supplierService.remove(id);
-        setSuppliers((prev) => prev.filter((s) => s.id !== id));
-        toast.success("Supplier deleted successfully.");
-      } else {
-        await customerService.remove(id);
-        setCustomers((prev) => prev.filter((c) => c.id !== id));
-        toast.success("Customer deleted successfully.");
-      }
+      await supplierService.remove(deleteTarget.id);
+      setSuppliers((prev) => prev.filter((s) => s.id !== deleteTarget.id));
+      toast.success(`Deleted supplier "${deleteTarget.name}".`);
+      setDeleteTarget(null);
     } catch (err) {
+      const raw = err instanceof Error ? err.message : "";
+      const isConstraint =
+        /foreign key|constraint|referenced|purchase/i.test(raw) ||
+        (err instanceof ApiError && (err.status === 409 || err.status === 500));
       toast.error(
-        err instanceof Error ? err.message : "Delete requires OWNER role."
+        isConstraint
+          ? "Cannot delete this supplier because it already has purchase orders recorded."
+          : raw || "Delete requires OWNER role."
       );
+    } finally {
+      setDeleting(false);
     }
   };
 
   const handleInspect = async (id: string) => {
     setInspectLoading(true);
     setInspectedSupplier(null);
-    setInspectedCustomer(null);
     try {
-      if (tab === "suppliers") {
-        const res = await supplierService.getById(id);
-        setInspectedSupplier(res.data);
-      } else {
-        const res = await customerService.getById(id);
-        setInspectedCustomer(res.data);
-      }
+      const res = await supplierService.getById(id);
+      setInspectedSupplier(res.data);
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Could not load contact history."
+        err instanceof Error ? err.message : "Could not load supplier history."
       );
     } finally {
       setInspectLoading(false);
     }
   };
 
-  const activeList = tab === "suppliers" ? suppliers : customers;
+  const stats = useMemo(() => {
+    const totalSpend = purchases.reduce(
+      (sum, p) => sum + Number(p.totalAmount || 0),
+      0
+    );
+    return {
+      totalSuppliers: suppliers.length,
+      totalOrders: purchases.length,
+      totalSpend,
+    };
+  }, [suppliers, purchases]);
 
   return (
     <AppShell
       title="Suppliers"
-      titleMuted="& Customers"
-      subtitle="Manage vendor contacts (/suppliers) and buyer accounts (/customers)"
+      titleMuted="Directory"
+      subtitle="Manage hardware distributors, vendors, contact details, and purchase history"
       actions={
-        <>
-          <div className="flex items-center gap-2 rounded-full bg-white px-3.5 py-2 border border-zinc-200/80">
-            <Search className="h-4 w-4 text-zinc-400" />
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          <div className="flex items-center gap-2 rounded-full bg-white px-3.5 py-2 border border-zinc-200/80 flex-1 sm:flex-initial">
+            <Search className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
             <input
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search name or phone..."
-              className="w-36 sm:w-44 bg-transparent text-xs text-zinc-800 outline-none"
+              placeholder="Search supplier or phone..."
+              className="w-full sm:w-44 bg-transparent text-xs text-zinc-800 outline-none"
             />
-          </div>
-          <div className="flex rounded-full bg-white p-1 border border-zinc-200/80">
-            <button
-              type="button"
-              onClick={() => setTab("suppliers")}
-              className={`rounded-full px-4 py-1.5 text-[12.5px] font-medium cursor-pointer transition-colors ${
-                tab === "suppliers"
-                  ? "bg-[#0D7A47] text-white"
-                  : "text-zinc-600 hover:text-zinc-900"
-              }`}
-            >
-              Suppliers ({suppliers.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab("customers")}
-              className={`rounded-full px-4 py-1.5 text-[12.5px] font-medium cursor-pointer transition-colors ${
-                tab === "customers"
-                  ? "bg-[#0D7A47] text-white"
-                  : "text-zinc-600 hover:text-zinc-900"
-              }`}
-            >
-              Customers ({customers.length})
-            </button>
           </div>
           <button
             type="button"
             onClick={() => void loadData(false)}
-            aria-label="Refresh directory"
-            className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-white text-zinc-600 border border-zinc-200/80 hover:bg-zinc-50 cursor-pointer"
+            aria-label="Refresh suppliers"
+            title="Refresh suppliers"
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-zinc-600 border border-zinc-200/80 hover:bg-zinc-50 cursor-pointer"
           >
             <RefreshCw
               className={`h-4 w-4 ${refreshing ? "animate-spin text-[#0D7A47]" : ""}`}
@@ -279,12 +257,12 @@ export default function SuppliersPage() {
           <button
             type="button"
             onClick={openCreateModal}
-            className="inline-flex items-center gap-1.5 rounded-full bg-[#0D7A47] px-4 py-2 text-[13px] font-semibold text-white hover:bg-[#096138] cursor-pointer"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#0D7A47] px-4 py-2 text-[13px] font-semibold text-white hover:bg-[#096138] cursor-pointer"
           >
             <Plus className="h-4 w-4" />
-            <span>Add {tab === "suppliers" ? "Supplier" : "Customer"}</span>
+            <span>Add Supplier</span>
           </button>
-        </>
+        </div>
       }
     >
       {error && (
@@ -295,51 +273,52 @@ export default function SuppliersPage() {
         />
       )}
 
-      {/* Dynamic KPI Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="gsap-bento-card rounded-[22px] bg-gradient-to-br from-[#0A7843] to-[#086336] p-4 sm:p-5 text-white shadow-[0_8px_20px_rgba(13,122,71,0.2)]">
+      {/* Supplier-Specific KPI Strip (Total Purchase Spend restricted to OWNER) */}
+      <div
+        className={`grid gap-3 sm:gap-4 ${
+          isOwner ? "grid-cols-1 sm:grid-cols-3" : "grid-cols-2"
+        }`}
+      >
+        <div className="gsap-bento-card rounded-[20px] sm:rounded-[22px] bg-gradient-to-br from-[#0A7843] to-[#086336] p-4 sm:p-5 text-white shadow-[0_8px_20px_rgba(13,122,71,0.2)]">
           <p className="text-[11.5px] font-medium text-emerald-100/85">
-            Active Suppliers
+            Total Suppliers
           </p>
-          <div className="mt-1.5 text-[24px] sm:text-[28px] font-bold">
-            <AnimatedNumber value={suppliers.length} />
+          <div className="mt-1.5 text-[22px] sm:text-[26px] font-bold">
+            <AnimatedNumber value={stats.totalSuppliers} />
           </div>
         </div>
         <div className="gsap-bento-card bento-card p-4 sm:p-5">
           <p className="text-[11.5px] font-medium text-zinc-400">
-            Active Customers
+            Total Purchase Orders
           </p>
-          <div className="mt-1.5 text-[24px] sm:text-[28px] font-bold text-zinc-900">
-            <AnimatedNumber value={customers.length} />
+          <div className="mt-1.5 text-[22px] sm:text-[26px] font-bold text-zinc-900">
+            <AnimatedNumber value={stats.totalOrders} />
           </div>
         </div>
-        <div className="gsap-bento-card bento-card p-4 sm:p-5">
-          <p className="text-[11.5px] font-medium text-zinc-400">
-            Total Contacts
-          </p>
-          <div className="mt-1.5 text-[24px] sm:text-[28px] font-bold text-[#0D7A47]">
-            <AnimatedNumber value={suppliers.length + customers.length} />
+        {isOwner && (
+          <div className="gsap-bento-card bento-card p-4 sm:p-5">
+            <p className="text-[11.5px] font-medium text-zinc-400">
+              Total Purchase Spend
+            </p>
+            <div className="mt-1.5 text-[22px] sm:text-[26px] font-bold text-[#0D7A47]">
+              <AnimatedNumber
+                value={stats.totalSpend}
+                decimals={2}
+                prefix="৳"
+                mutedDecimals
+              />
+            </div>
           </div>
-        </div>
+        )}
       </div>
 
-      {/* Create / Edit Contact Modal */}
+      {/* Create / Edit Supplier Modal */}
       <AnimatedModal
         open={showForm}
         onClose={() => setShowForm(false)}
-        title={
-          editingId
-            ? `Edit ${tab === "suppliers" ? "Supplier" : "Customer"}`
-            : `Add ${tab === "suppliers" ? "Supplier" : "Customer"}`
-        }
-        subtitle="Save contact details to the directory"
-        icon={
-          tab === "suppliers" ? (
-            <Building2 className="h-4 w-4" />
-          ) : (
-            <Users className="h-4 w-4" />
-          )
-        }
+        title={editingId ? "Edit Supplier" : "Add Supplier"}
+        subtitle="Save distributor or vendor contact details"
+        icon={<Building2 className="h-4 w-4" />}
       >
         <form onSubmit={handleSave} className="space-y-3.5">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -375,7 +354,7 @@ export default function SuppliersPage() {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-medium text-zinc-600 mb-1">
-                Email
+                Email (optional)
               </label>
               <input
                 type="email"
@@ -387,13 +366,13 @@ export default function SuppliersPage() {
             </div>
             <div>
               <label className="block text-xs font-medium text-zinc-600 mb-1">
-                Address
+                Address (optional)
               </label>
               <input
                 type="text"
                 value={address}
                 onChange={(e) => setAddress(e.target.value)}
-                placeholder="Dhaka, BD"
+                placeholder="Multiplan Center, Dhaka"
                 className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
               />
             </div>
@@ -408,186 +387,237 @@ export default function SuppliersPage() {
             </button>
             <button
               type="submit"
-              className="rounded-full bg-[#0D7A47] px-5 py-2 text-xs font-semibold text-white hover:bg-[#096138] cursor-pointer"
+              disabled={submitting}
+              className="rounded-full bg-[#0D7A47] px-5 py-2 text-xs font-semibold text-white hover:bg-[#096138] disabled:opacity-60 cursor-pointer"
             >
-              {editingId ? "Update Contact" : "Save Contact"}
+              {submitting
+                ? "Saving..."
+                : editingId
+                  ? "Update Supplier"
+                  : "Save Supplier"}
             </button>
           </div>
         </form>
       </AnimatedModal>
 
-      {/* Supplier / Customer History Inspector Modal */}
+      {/* Delete Confirmation Modal (OWNER Only) */}
       <AnimatedModal
-        open={
-          Boolean(inspectedSupplier) ||
-          Boolean(inspectedCustomer) ||
-          inspectLoading
-        }
-        onClose={() => {
-          setInspectedSupplier(null);
-          setInspectedCustomer(null);
-        }}
-        title={
-          inspectedSupplier?.name ||
-          inspectedCustomer?.name ||
-          "Contact History"
-        }
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        title="Delete Supplier"
+        subtitle="Confirm distributor removal"
+        icon={<AlertTriangle className="h-4 w-4 text-red-600" />}
+        maxWidthClass="max-w-md"
+      >
+        {deleteTarget && (
+          <div className="space-y-4">
+            <p className="text-xs leading-relaxed text-zinc-600">
+              Are you sure you want to delete{" "}
+              <strong className="font-semibold text-zinc-900">
+                {deleteTarget.name}
+              </strong>
+              ? Suppliers with existing purchase orders cannot be deleted.
+            </p>
+            <div className="flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                className="rounded-full px-4 py-2 text-xs font-medium text-zinc-600 hover:bg-zinc-100 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => void confirmDelete()}
+                className="rounded-full bg-red-600 px-5 py-2 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-60 cursor-pointer"
+              >
+                {deleting ? "Deleting..." : "Delete Supplier"}
+              </button>
+            </div>
+          </div>
+        )}
+      </AnimatedModal>
+
+      {/* Supplier Purchase History Modal (GET /suppliers/:id) */}
+      <AnimatedModal
+        open={Boolean(inspectedSupplier) || inspectLoading}
+        onClose={() => setInspectedSupplier(null)}
+        title={inspectedSupplier?.name || "Supplier History"}
         subtitle={
           inspectedSupplier
             ? `${inspectedSupplier.phone} · Recent Purchase Orders`
-            : inspectedCustomer
-              ? `${inspectedCustomer.phone} · Recent Sales Invoices`
-              : "Loading transaction history..."
+            : "Loading purchase history..."
         }
-        icon={
-          tab === "suppliers" ? (
-            <Building2 className="h-4 w-4" />
-          ) : (
-            <Users className="h-4 w-4" />
-          )
-        }
+        icon={<Building2 className="h-4 w-4" />}
       >
         {inspectLoading ? (
           <p className="py-6 text-center text-sm text-zinc-400">
-            Loading history...
+            Loading supplier history...
           </p>
         ) : inspectedSupplier ? (
-          <div className="space-y-2.5 max-h-64 overflow-y-auto thin-scrollbar">
-            {!inspectedSupplier.purchases ||
-            inspectedSupplier.purchases.length === 0 ? (
-              <p className="py-6 text-center text-xs text-zinc-400">
-                No purchase orders recorded with this supplier yet.
+          <div className="space-y-4 text-xs">
+            {/* Supplier Contact Summary */}
+            <div className="rounded-2xl bg-[#F8F9FA] p-3.5 space-y-1.5">
+              <p className="flex items-center gap-1.5 text-zinc-700 font-medium">
+                <Phone className="h-3.5 w-3.5 text-[#0D7A47]" />
+                <span>{inspectedSupplier.phone}</span>
               </p>
-            ) : (
-              inspectedSupplier.purchases.map((p) => (
-                <div
-                  key={p.id}
-                  className="flex items-center justify-between rounded-xl bg-[#F8F9FA] px-3.5 py-2.5 text-xs"
+              {inspectedSupplier.email && (
+                <p className="flex items-center gap-1.5 text-zinc-600">
+                  <Mail className="h-3.5 w-3.5 text-zinc-400" />
+                  <span>{inspectedSupplier.email}</span>
+                </p>
+              )}
+              {inspectedSupplier.address && (
+                <p className="flex items-center gap-1.5 text-zinc-500">
+                  <MapPin className="h-3.5 w-3.5 text-zinc-400" />
+                  <span>{inspectedSupplier.address}</span>
+                </p>
+              )}
+            </div>
+
+            {/* Recent Purchases */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <p className="font-semibold text-zinc-700">
+                  Recent Purchases ({inspectedSupplier.purchases?.length ?? 0})
+                </p>
+                <Link
+                  href={`/purchases?supplierId=${inspectedSupplier.id}`}
+                  onClick={() => setInspectedSupplier(null)}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0D7A47] hover:underline"
                 >
-                  <div>
-                    <p className="font-semibold text-zinc-900">
-                      {p.invoiceNumber || `Order #${p.id.slice(0, 8)}`}
-                    </p>
-                    <p className="text-[11px] text-zinc-400">
-                      {new Date(p.purchaseDate).toLocaleDateString()}
-                    </p>
-                  </div>
-                  <span className="font-semibold text-zinc-900 tabular-nums">
-                    ৳{Number(p.totalAmount).toFixed(2)}
-                  </span>
-                </div>
-              ))
-            )}
-          </div>
-        ) : inspectedCustomer ? (
-          <div className="space-y-2.5 max-h-64 overflow-y-auto thin-scrollbar">
-            {!inspectedCustomer.sales ||
-            inspectedCustomer.sales.length === 0 ? (
-              <p className="py-6 text-center text-xs text-zinc-400">
-                No sales invoices recorded with this customer yet.
-              </p>
-            ) : (
-              inspectedCustomer.sales.map((s) => (
-                <div
-                  key={s.id}
-                  className="flex items-center justify-between rounded-xl bg-[#F8F9FA] px-3.5 py-2.5 text-xs"
-                >
-                  <div>
-                    <p className="font-semibold text-zinc-900">
-                      {s.invoiceNumber}
-                    </p>
-                    <p className="text-[11px] text-zinc-400">
-                      {new Date(s.saleDate).toLocaleDateString()} · Due ৳
-                      {Number(s.dueAmount).toFixed(2)}
-                    </p>
-                  </div>
-                  <span className="font-semibold text-[#0D7A47] tabular-nums">
-                    ৳{Number(s.totalAmount).toFixed(2)}
-                  </span>
-                </div>
-              ))
-            )}
+                  <Plus className="h-3 w-3" />
+                  <span>Record Purchase</span>
+                </Link>
+              </div>
+              <div className="space-y-2 max-h-60 overflow-y-auto thin-scrollbar">
+                {!inspectedSupplier.purchases ||
+                inspectedSupplier.purchases.length === 0 ? (
+                  <p className="py-6 text-center text-zinc-400">
+                    No purchase orders recorded with this supplier yet.
+                  </p>
+                ) : (
+                  inspectedSupplier.purchases.map((p) => (
+                    <div
+                      key={p.id}
+                      className="flex items-center justify-between gap-2 rounded-xl bg-[#F8F9FA] px-3.5 py-2.5"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-semibold text-zinc-900 truncate">
+                          {p.invoiceNumber || `Order #${p.id.slice(0, 8)}`}
+                        </p>
+                        <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-zinc-400">
+                          <span className="inline-flex items-center gap-1">
+                            <Calendar className="h-3 w-3" />
+                            {new Date(p.purchaseDate).toLocaleDateString()}
+                          </span>
+                          <Link
+                            href={`/purchases?supplierId=${inspectedSupplier.id}`}
+                            onClick={() => setInspectedSupplier(null)}
+                            className="font-mono text-[#0D7A47] hover:underline truncate"
+                          >
+                            ID: {p.id.slice(0, 8)}…
+                          </Link>
+                        </div>
+                      </div>
+                      {isOwner && (
+                        <span className="font-semibold text-zinc-900 tabular-nums shrink-0">
+                          ৳
+                          {Number(p.totalAmount).toLocaleString("en-US", {
+                            minimumFractionDigits: 2,
+                          })}
+                        </span>
+                      )}
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
           </div>
         ) : null}
       </AnimatedModal>
 
-      {/* Cards Grid */}
+      {/* Suppliers Directory Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-        {activeList.length === 0 ? (
+        {suppliers.length === 0 ? (
           <div className="gsap-bento-card bento-card p-8 col-span-full text-center text-sm text-zinc-400">
             {loading
-              ? `Loading ${tab}...`
-              : `No ${tab} match your search. Click 'Add' above to create one.`}
+              ? "Loading suppliers..."
+              : "No suppliers match your search. Click 'Add Supplier' above to create one."}
           </div>
         ) : (
-          activeList.map((entry) => (
+          suppliers.map((sup) => (
             <div
-              key={entry.id}
+              key={sup.id}
               className="gsap-bento-card bento-card p-5 flex flex-col justify-between gap-4"
             >
               <div className="flex items-start justify-between gap-3">
-                <div className="flex items-start gap-3">
+                <div className="flex items-start gap-3 min-w-0">
                   <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#E7F4ED] text-[#0D7A47]">
-                    {tab === "suppliers" ? (
-                      <Building2 className="h-4 w-4" />
-                    ) : (
-                      <Users className="h-4 w-4" />
-                    )}
+                    <Building2 className="h-4 w-4" />
                   </span>
-                  <div className="space-y-1">
-                    <h3 className="text-[15px] font-semibold text-zinc-900">
-                      {entry.name}
+                  <div className="space-y-1 min-w-0">
+                    <h3 className="text-[15px] font-semibold text-zinc-900 truncate">
+                      {sup.name}
                     </h3>
                     <p className="flex items-center gap-1.5 text-xs text-zinc-500">
-                      <Phone className="h-3 w-3" />
-                      <span>{entry.phone}</span>
+                      <Phone className="h-3 w-3 shrink-0" />
+                      <span className="truncate">{sup.phone}</span>
                     </p>
-                    {entry.email && (
+                    {sup.email && (
                       <p className="flex items-center gap-1.5 text-xs text-zinc-500">
-                        <Mail className="h-3 w-3" />
-                        <span>{entry.email}</span>
+                        <Mail className="h-3 w-3 shrink-0" />
+                        <span className="truncate">{sup.email}</span>
                       </p>
                     )}
-                    {entry.address && (
+                    {sup.address && (
                       <p className="flex items-center gap-1.5 text-xs text-zinc-400">
-                        <MapPin className="h-3 w-3" />
-                        <span>{entry.address}</span>
+                        <MapPin className="h-3 w-3 shrink-0" />
+                        <span className="truncate">{sup.address}</span>
                       </p>
                     )}
                   </div>
                 </div>
-                <div className="flex items-center gap-1">
+                <div className="flex items-center gap-1 shrink-0">
                   <button
                     type="button"
-                    onClick={() => openEditModal(entry)}
-                    aria-label={`Edit ${entry.name}`}
+                    onClick={() => openEditModal(sup)}
+                    aria-label={`Edit ${sup.name}`}
                     className="rounded-full p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-800 transition-colors cursor-pointer"
                   >
                     <Pencil className="h-3.5 w-3.5" />
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleDelete(entry.id)}
-                    aria-label={`Delete ${entry.name}`}
-                    className="rounded-full p-1.5 text-zinc-400 hover:bg-red-50 hover:text-red-600 transition-colors cursor-pointer"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
+                  {isOwner && (
+                    <button
+                      type="button"
+                      onClick={() => setDeleteTarget(sup)}
+                      aria-label={`Delete ${sup.name}`}
+                      className="rounded-full p-1.5 text-zinc-400 hover:bg-red-50 hover:text-red-600 transition-colors cursor-pointer"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
                 </div>
               </div>
 
-              <div className="flex items-center justify-between border-t border-zinc-100 pt-3 text-xs">
-                <span className="text-zinc-400">
-                  Added {new Date(entry.createdAt).toLocaleDateString()}
-                </span>
+              <div className="flex items-center justify-between gap-2 border-t border-zinc-100 pt-3 text-xs">
                 <button
                   type="button"
-                  onClick={() => void handleInspect(entry.id)}
-                  className="inline-flex items-center gap-1 font-semibold text-[#0D7A47] hover:underline cursor-pointer"
+                  onClick={() => void handleInspect(sup.id)}
+                  className="inline-flex items-center gap-1 font-semibold text-zinc-700 hover:text-[#0D7A47] cursor-pointer"
                 >
                   <Eye className="h-3.5 w-3.5" />
                   <span>History</span>
                 </button>
+                <Link
+                  href={`/purchases?supplierId=${sup.id}`}
+                  className="inline-flex items-center gap-1 rounded-full bg-[#E7F4ED] px-3 py-1 text-[11.5px] font-semibold text-[#0D7A47] hover:bg-[#d7eee2] transition-colors"
+                >
+                  <ArrowDownLeft className="h-3.5 w-3.5" />
+                  <span>+ Purchase</span>
+                </Link>
               </div>
             </div>
           ))

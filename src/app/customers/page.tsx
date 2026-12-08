@@ -1,19 +1,26 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import {
-  Users,
-  Plus,
-  Trash2,
-  Phone,
+  AlertTriangle,
+  ArrowUpRight,
+  Calendar,
+  CreditCard,
+  Eye,
   Mail,
   MapPin,
-  Search,
-  RefreshCw,
   Pencil,
-  Eye,
+  Phone,
+  Plus,
+  Receipt,
+  RefreshCw,
+  Search,
+  Trash2,
+  Users,
 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
+import { useAuth } from "@/components/auth/AuthGuard";
 import { AnimatedModal } from "@/components/ui/AnimatedModal";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { BackendNotice } from "@/components/ui/BackendNotice";
@@ -22,14 +29,24 @@ import { ApiError } from "@/lib/api";
 import {
   Customer,
   customerService,
+  PaymentRecord,
   SaleInvoice,
 } from "@/services/backend";
 
+type CustomerDetails = Customer & {
+  sales?: SaleInvoice[];
+  payments?: PaymentRecord[];
+  totalDue?: number;
+};
+
 export default function CustomersPage() {
   const toast = useToast();
+  const { isOwner } = useAuth();
+
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [query, setQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
+  const [hasDueOnly, setHasDueOnly] = useState(false);
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -39,17 +56,24 @@ export default function CustomersPage() {
 
   // Create / Edit Modal
   const [showForm, setShowForm] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [address, setAddress] = useState("");
 
-  // Customer Sales History Inspector Modal (GET /customers/:id)
-  const [inspectedCustomer, setInspectedCustomer] = useState<
-    (Customer & { sales?: SaleInvoice[] }) | null
-  >(null);
+  // Delete confirmation modal (OWNER only)
+  const [deleteTarget, setDeleteTarget] = useState<Customer | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  // Customer Account Ledger Modal (GET /customers/:id)
+  const [inspectedCustomer, setInspectedCustomer] =
+    useState<CustomerDetails | null>(null);
   const [inspectLoading, setInspectLoading] = useState(false);
+  const [ledgerTab, setLedgerTab] = useState<"purchases" | "payments">(
+    "purchases"
+  );
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -124,22 +148,26 @@ export default function CustomersPage() {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    setSubmitting(true);
     try {
       const payload = {
-        name,
-        phone,
+        name: name.trim(),
+        phone: phone.trim(),
         email: email.trim() || undefined,
         address: address.trim() || undefined,
       };
       if (editingId) {
         const res = await customerService.update(editingId, payload);
         setCustomers((prev) =>
-          prev.map((c) => (c.id === editingId ? res.data : c))
+          prev.map((c) => (c.id === editingId ? { ...c, ...res.data } : c))
         );
         toast.success(`Updated customer "${res.data.name}".`);
       } else {
         const res = await customerService.create(payload);
-        setCustomers((prev) => [res.data, ...prev]);
+        setCustomers((prev) => [
+          { ...res.data, totalPurchased: 0, totalDue: 0 },
+          ...prev,
+        ]);
         toast.success(`Added customer "${res.data.name}".`);
       }
       setShowForm(false);
@@ -147,60 +175,128 @@ export default function CustomersPage() {
       toast.error(
         err instanceof Error ? err.message : "Failed to save customer."
       );
+    } finally {
+      setSubmitting(false);
     }
   };
 
-  const handleDelete = async (id: string) => {
+  const confirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
     try {
-      await customerService.remove(id);
-      setCustomers((prev) => prev.filter((c) => c.id !== id));
-      toast.success("Customer deleted successfully.");
+      await customerService.remove(deleteTarget.id);
+      setCustomers((prev) => prev.filter((c) => c.id !== deleteTarget.id));
+      toast.success(`Deleted customer "${deleteTarget.name}".`);
+      setDeleteTarget(null);
     } catch (err) {
+      const raw = err instanceof Error ? err.message : "";
+      const isConstraint =
+        /foreign key|constraint|referenced|sale|payment/i.test(raw) ||
+        (err instanceof ApiError && (err.status === 409 || err.status === 500));
       toast.error(
-        err instanceof Error ? err.message : "Delete requires OWNER role."
+        isConstraint
+          ? "Cannot delete this customer because they already have sales or payment history."
+          : raw || "Delete requires OWNER role."
       );
+    } finally {
+      setDeleting(false);
     }
   };
 
   const handleInspect = async (id: string) => {
     setInspectLoading(true);
     setInspectedCustomer(null);
+    setLedgerTab("purchases");
     try {
       const res = await customerService.getById(id);
       setInspectedCustomer(res.data);
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Could not load customer history."
+        err instanceof Error ? err.message : "Could not load customer ledger."
       );
     } finally {
       setInspectLoading(false);
     }
   };
 
-  const withEmailCount = customers.filter((c) => Boolean(c.email)).length;
+  const visibleCustomers = useMemo(() => {
+    if (!hasDueOnly) return customers;
+    return customers.filter((c) => Number(c.totalDue || 0) > 0);
+  }, [customers, hasDueOnly]);
+
+  const stats = useMemo(() => {
+    const totalSales = customers.reduce(
+      (sum, c) => sum + Number(c.totalPurchased || 0),
+      0
+    );
+    const totalDue = customers.reduce(
+      (sum, c) => sum + Number(c.totalDue || 0),
+      0
+    );
+    const customersWithDue = customers.filter(
+      (c) => Number(c.totalDue || 0) > 0
+    ).length;
+    return {
+      totalCustomers: customers.length,
+      totalSales,
+      totalDue,
+      customersWithDue,
+    };
+  }, [customers]);
+
+  const inspectedTotalPurchased = useMemo(() => {
+    if (!inspectedCustomer?.sales) return 0;
+    return inspectedCustomer.sales.reduce(
+      (sum, s) => sum + Number(s.totalAmount || 0),
+      0
+    );
+  }, [inspectedCustomer]);
+
+  const inspectedTotalDue = useMemo(() => {
+    if (!inspectedCustomer) return 0;
+    if (inspectedCustomer.totalDue !== undefined) {
+      return Number(inspectedCustomer.totalDue || 0);
+    }
+    return (inspectedCustomer.sales || []).reduce(
+      (sum, s) => sum + Number(s.dueAmount || 0),
+      0
+    );
+  }, [inspectedCustomer]);
 
   return (
     <AppShell
       title="Customers"
       titleMuted="Directory"
-      subtitle="Manage buyer accounts (/api/v1/customers)"
+      subtitle="Manage buyer accounts, purchase history, and outstanding due balances"
       actions={
-        <>
-          <div className="flex items-center gap-2 rounded-full bg-white px-3.5 py-2 border border-zinc-200/80">
-            <Search className="h-4 w-4 text-zinc-400" />
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          <div className="flex items-center gap-2 rounded-full bg-white px-3.5 py-2 border border-zinc-200/80 flex-1 sm:flex-initial">
+            <Search className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
             <input
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search name or phone..."
-              className="w-36 sm:w-44 bg-transparent text-xs text-zinc-800 outline-none"
+              className="w-full sm:w-44 bg-transparent text-xs text-zinc-800 outline-none"
             />
           </div>
           <button
             type="button"
+            onClick={() => setHasDueOnly((prev) => !prev)}
+            className={`shrink-0 rounded-full px-3.5 py-2 text-xs font-medium transition-colors cursor-pointer ${
+              hasDueOnly
+                ? "bg-amber-500 text-white"
+                : "bg-white text-zinc-600 border border-zinc-200/80 hover:text-zinc-900"
+            }`}
+          >
+            Has Due Only
+          </button>
+          <button
+            type="button"
             onClick={() => void fetchCustomers(false)}
             aria-label="Refresh customers"
-            className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-white text-zinc-600 border border-zinc-200/80 hover:bg-zinc-50 cursor-pointer"
+            title="Refresh customers"
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-zinc-600 border border-zinc-200/80 hover:bg-zinc-50 cursor-pointer"
           >
             <RefreshCw
               className={`h-4 w-4 ${refreshing ? "animate-spin text-[#0D7A47]" : ""}`}
@@ -209,12 +305,12 @@ export default function CustomersPage() {
           <button
             type="button"
             onClick={openCreateModal}
-            className="inline-flex items-center gap-1.5 rounded-full bg-[#0D7A47] px-4 py-2 text-[13px] font-semibold text-white hover:bg-[#096138] cursor-pointer"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#0D7A47] px-4 py-2 text-[13px] font-semibold text-white hover:bg-[#096138] cursor-pointer"
           >
             <Plus className="h-4 w-4" />
             <span>Add Customer</span>
           </button>
-        </>
+        </div>
       }
     >
       {error && (
@@ -225,22 +321,56 @@ export default function CustomersPage() {
         />
       )}
 
-      {/* Dynamic KPI Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div className="gsap-bento-card rounded-[22px] bg-gradient-to-br from-[#0A7843] to-[#086336] p-4 sm:p-5 text-white shadow-[0_8px_20px_rgba(13,122,71,0.2)]">
-          <p className="text-[11.5px] font-medium text-emerald-100/85">
+      {/* Financial Customer KPI Strip (4 Cards) */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <div className="gsap-bento-card rounded-[20px] sm:rounded-[22px] bg-gradient-to-br from-[#0A7843] to-[#086336] p-3.5 sm:p-5 text-white shadow-[0_8px_20px_rgba(13,122,71,0.2)]">
+          <p className="text-[11px] sm:text-[11.5px] font-medium text-emerald-100/85">
             Total Customers
           </p>
-          <div className="mt-1.5 text-[24px] sm:text-[28px] font-bold">
-            <AnimatedNumber value={customers.length} />
+          <div className="mt-1 sm:mt-1.5 text-[20px] sm:text-[26px] font-bold">
+            <AnimatedNumber value={stats.totalCustomers} />
           </div>
         </div>
-        <div className="gsap-bento-card bento-card p-4 sm:p-5">
-          <p className="text-[11.5px] font-medium text-zinc-400">
-            With Email Contact
+        <div className="gsap-bento-card bento-card p-3.5 sm:p-5">
+          <p className="text-[11px] sm:text-[11.5px] font-medium text-zinc-400">
+            Total Customer Sales
           </p>
-          <div className="mt-1.5 text-[24px] sm:text-[28px] font-bold text-[#0D7A47]">
-            <AnimatedNumber value={withEmailCount} />
+          <div className="mt-1 sm:mt-1.5 text-[20px] sm:text-[26px] font-bold text-zinc-900">
+            <AnimatedNumber
+              value={stats.totalSales}
+              decimals={2}
+              prefix="৳"
+              mutedDecimals
+            />
+          </div>
+        </div>
+        <div className="gsap-bento-card bento-card p-3.5 sm:p-5">
+          <p className="text-[11px] sm:text-[11.5px] font-medium text-zinc-400">
+            Total Outstanding Due
+          </p>
+          <div
+            className={`mt-1 sm:mt-1.5 text-[20px] sm:text-[26px] font-bold ${
+              stats.totalDue > 0 ? "text-amber-600" : "text-[#0D7A47]"
+            }`}
+          >
+            <AnimatedNumber
+              value={stats.totalDue}
+              decimals={2}
+              prefix="৳"
+              mutedDecimals
+            />
+          </div>
+        </div>
+        <div className="gsap-bento-card bento-card p-3.5 sm:p-5">
+          <p className="text-[11px] sm:text-[11.5px] font-medium text-zinc-400">
+            Customers with Due
+          </p>
+          <div
+            className={`mt-1 sm:mt-1.5 text-[20px] sm:text-[26px] font-bold ${
+              stats.customersWithDue > 0 ? "text-amber-600" : "text-zinc-900"
+            }`}
+          >
+            <AnimatedNumber value={stats.customersWithDue} />
           </div>
         </div>
       </div>
@@ -287,7 +417,7 @@ export default function CustomersPage() {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-medium text-zinc-600 mb-1">
-                Email
+                Email (optional)
               </label>
               <input
                 type="email"
@@ -299,7 +429,7 @@ export default function CustomersPage() {
             </div>
             <div>
               <label className="block text-xs font-medium text-zinc-600 mb-1">
-                Address
+                Address (optional)
               </label>
               <input
                 type="text"
@@ -320,57 +450,308 @@ export default function CustomersPage() {
             </button>
             <button
               type="submit"
-              className="rounded-full bg-[#0D7A47] px-5 py-2 text-xs font-semibold text-white hover:bg-[#096138] cursor-pointer"
+              disabled={submitting}
+              className="rounded-full bg-[#0D7A47] px-5 py-2 text-xs font-semibold text-white hover:bg-[#096138] disabled:opacity-60 cursor-pointer"
             >
-              {editingId ? "Update Customer" : "Save Customer"}
+              {submitting
+                ? "Saving..."
+                : editingId
+                  ? "Update Customer"
+                  : "Save Customer"}
             </button>
           </div>
         </form>
       </AnimatedModal>
 
-      {/* Customer Sales History Inspector Modal */}
+      {/* Delete Confirmation Modal (OWNER Only) */}
+      <AnimatedModal
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        title="Delete Customer"
+        subtitle="Confirm buyer account removal"
+        icon={<AlertTriangle className="h-4 w-4 text-red-600" />}
+        maxWidthClass="max-w-md"
+      >
+        {deleteTarget && (
+          <div className="space-y-4">
+            <p className="text-xs leading-relaxed text-zinc-600">
+              Are you sure you want to delete{" "}
+              <strong className="font-semibold text-zinc-900">
+                {deleteTarget.name}
+              </strong>
+              ? Customers with existing invoices or payments cannot be deleted.
+            </p>
+            <div className="flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                className="rounded-full px-4 py-2 text-xs font-medium text-zinc-600 hover:bg-zinc-100 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => void confirmDelete()}
+                className="rounded-full bg-red-600 px-5 py-2 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-60 cursor-pointer"
+              >
+                {deleting ? "Deleting..." : "Delete Customer"}
+              </button>
+            </div>
+          </div>
+        )}
+      </AnimatedModal>
+
+      {/* Customer Account Ledger Modal (GET /customers/:id) */}
       <AnimatedModal
         open={Boolean(inspectedCustomer) || inspectLoading}
         onClose={() => setInspectedCustomer(null)}
-        title={inspectedCustomer?.name || "Customer History"}
+        title={inspectedCustomer?.name || "Customer Account Ledger"}
         subtitle={
           inspectedCustomer
-            ? `${inspectedCustomer.phone} · Recent Sales Invoices`
-            : "Loading sales history..."
+            ? `${inspectedCustomer.phone}${
+                inspectedCustomer.address
+                  ? ` · ${inspectedCustomer.address}`
+                  : ""
+              }`
+            : "Loading customer ledger..."
         }
         icon={<Users className="h-4 w-4" />}
+        maxWidthClass="max-w-2xl"
       >
         {inspectLoading ? (
-          <p className="py-6 text-center text-sm text-zinc-400">
-            Loading sales history...
+          <p className="py-8 text-center text-sm text-zinc-400">
+            Loading customer ledger...
           </p>
         ) : inspectedCustomer ? (
-          <div className="space-y-2.5 max-h-64 overflow-y-auto thin-scrollbar">
-            {!inspectedCustomer.sales ||
-            inspectedCustomer.sales.length === 0 ? (
-              <p className="py-6 text-center text-xs text-zinc-400">
-                No sales invoices recorded with this customer yet.
-              </p>
-            ) : (
-              inspectedCustomer.sales.map((s) => (
-                <div
-                  key={s.id}
-                  className="flex items-center justify-between rounded-xl bg-[#F8F9FA] px-3.5 py-2.5 text-xs"
-                >
-                  <div>
-                    <p className="font-semibold text-zinc-900">
-                      {s.invoiceNumber}
+          <div className="space-y-4 text-xs">
+            {/* Customer Summary Header + Quick Actions */}
+            <div className="rounded-2xl bg-[#F8F9FA] p-4 space-y-3">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="col-span-2 sm:col-span-2 space-y-1">
+                  <p className="font-semibold text-zinc-900 text-[13px]">
+                    {inspectedCustomer.name}
+                  </p>
+                  <p className="text-zinc-500 flex items-center gap-1.5">
+                    <Phone className="h-3 w-3" />
+                    <span>{inspectedCustomer.phone}</span>
+                  </p>
+                  {inspectedCustomer.address && (
+                    <p className="text-zinc-500 flex items-center gap-1.5">
+                      <MapPin className="h-3 w-3" />
+                      <span>{inspectedCustomer.address}</span>
                     </p>
-                    <p className="text-[11px] text-zinc-400">
-                      {new Date(s.saleDate).toLocaleDateString()} · Due ৳
-                      {Number(s.dueAmount).toFixed(2)}
-                    </p>
-                  </div>
-                  <span className="font-semibold text-[#0D7A47] tabular-nums">
-                    ৳{Number(s.totalAmount).toFixed(2)}
-                  </span>
+                  )}
                 </div>
-              ))
+                <div>
+                  <p className="text-zinc-400">Total Purchased</p>
+                  <p className="mt-0.5 text-sm font-bold text-zinc-900 tabular-nums">
+                    ৳
+                    {inspectedTotalPurchased.toLocaleString("en-US", {
+                      minimumFractionDigits: 2,
+                    })}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-zinc-400">Total Due</p>
+                  <p
+                    className={`mt-0.5 text-sm font-bold tabular-nums ${
+                      inspectedTotalDue > 0
+                        ? "text-amber-600"
+                        : "text-[#0D7A47]"
+                    }`}
+                  >
+                    ৳
+                    {inspectedTotalDue.toLocaleString("en-US", {
+                      minimumFractionDigits: 2,
+                    })}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-zinc-200/70">
+                <Link
+                  href={`/sales?customerId=${inspectedCustomer.id}`}
+                  onClick={() => setInspectedCustomer(null)}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[#0D7A47] px-3.5 py-1.5 text-[11.5px] font-semibold text-white hover:bg-[#096138]"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>+ New Sale</span>
+                </Link>
+                {inspectedTotalDue > 0 && (
+                  <Link
+                    href={`/payments?customerId=${inspectedCustomer.id}`}
+                    onClick={() => setInspectedCustomer(null)}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-amber-500 px-3.5 py-1.5 text-[11.5px] font-semibold text-white hover:bg-amber-600"
+                  >
+                    <CreditCard className="h-3.5 w-3.5" />
+                    <span>Collect Due</span>
+                  </Link>
+                )}
+              </div>
+            </div>
+
+            {/* Ledger Section Tabs */}
+            <div className="flex items-center gap-1 rounded-full bg-[#F5F6F8] p-1 w-fit">
+              <button
+                type="button"
+                onClick={() => setLedgerTab("purchases")}
+                className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                  ledgerTab === "purchases"
+                    ? "bg-[#0D7A47] text-white"
+                    : "text-zinc-600 hover:text-zinc-900"
+                }`}
+              >
+                <Receipt className="h-3.5 w-3.5" />
+                <span>
+                  Purchase &amp; Serial History (
+                  {inspectedCustomer.sales?.length ?? 0})
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setLedgerTab("payments")}
+                className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                  ledgerTab === "payments"
+                    ? "bg-[#0D7A47] text-white"
+                    : "text-zinc-600 hover:text-zinc-900"
+                }`}
+              >
+                <CreditCard className="h-3.5 w-3.5" />
+                <span>
+                  Payment History ({inspectedCustomer.payments?.length ?? 0})
+                </span>
+              </button>
+            </div>
+
+            {ledgerTab === "purchases" ? (
+              <div className="space-y-2.5 max-h-64 overflow-y-auto thin-scrollbar pr-1">
+                {!inspectedCustomer.sales ||
+                inspectedCustomer.sales.length === 0 ? (
+                  <p className="py-8 text-center text-zinc-400">
+                    No sales invoices recorded with this customer yet.
+                  </p>
+                ) : (
+                  inspectedCustomer.sales.map((s) => (
+                    <div
+                      key={s.id}
+                      className="rounded-2xl bg-[#F8F9FA] p-3.5 border border-zinc-200/50 space-y-2"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <Link
+                            href={`/sales/${s.id}`}
+                            onClick={() => setInspectedCustomer(null)}
+                            className="inline-flex items-center gap-1 font-mono font-semibold text-[#0D7A47] hover:underline"
+                          >
+                            <span>{s.invoiceNumber}</span>
+                            <ArrowUpRight className="h-3 w-3" />
+                          </Link>
+                          <p className="text-[11px] text-zinc-400 flex items-center gap-1 mt-0.5">
+                            <Calendar className="h-3 w-3" />
+                            <span>
+                              {new Date(s.saleDate).toLocaleDateString()}
+                            </span>
+                          </p>
+                        </div>
+                        <div className="text-right tabular-nums">
+                          <p className="font-semibold text-zinc-900">
+                            Total: ৳{Number(s.totalAmount).toFixed(2)}
+                          </p>
+                          <p className="text-[11px]">
+                            <span className="text-[#0D7A47] font-medium">
+                              Paid ৳{Number(s.paidAmount).toFixed(2)}
+                            </span>{" "}
+                            ·{" "}
+                            <span
+                              className={
+                                Number(s.dueAmount) > 0
+                                  ? "text-amber-600 font-semibold"
+                                  : "text-zinc-400"
+                              }
+                            >
+                              Due ৳{Number(s.dueAmount).toFixed(2)}
+                            </span>
+                          </p>
+                        </div>
+                      </div>
+
+                      {s.items && s.items.length > 0 && (
+                        <div className="space-y-1.5 border-t border-zinc-200/60 pt-2">
+                          {s.items.map((item) => (
+                            <div
+                              key={item.id}
+                              className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white px-3 py-1.5 text-[11px]"
+                            >
+                              <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                                <span className="font-medium text-zinc-800 truncate">
+                                  {item.inventoryItem?.product?.name ||
+                                    "Hardware Unit"}
+                                </span>
+                                <span className="font-mono font-semibold text-[#0D7A47]">
+                                  {item.inventoryItem?.serialNumber}
+                                </span>
+                                {item.inventoryItem?.condition && (
+                                  <span
+                                    className={`rounded-full px-2 py-0.5 text-[9.5px] font-semibold ${
+                                      item.inventoryItem.condition === "NEW"
+                                        ? "bg-[#E7F4ED] text-[#0D7A47]"
+                                        : "bg-zinc-100 text-zinc-700"
+                                    }`}
+                                  >
+                                    {item.inventoryItem.condition}
+                                  </span>
+                                )}
+                              </div>
+                              <span className="font-semibold text-zinc-700 tabular-nums shrink-0">
+                                ৳{Number(item.salePrice).toFixed(2)}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  ))
+                )}
+              </div>
+            ) : (
+              <div className="space-y-2 max-h-64 overflow-y-auto thin-scrollbar pr-1">
+                {!inspectedCustomer.payments ||
+                inspectedCustomer.payments.length === 0 ? (
+                  <p className="py-8 text-center text-zinc-400">
+                    No payments recorded for this customer yet.
+                  </p>
+                ) : (
+                  inspectedCustomer.payments.map((pay) => (
+                    <div
+                      key={pay.id}
+                      className="flex items-center justify-between gap-2 rounded-xl bg-[#F8F9FA] px-3.5 py-2.5"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="font-semibold text-zinc-900">
+                            {pay.paymentMethod}
+                          </span>
+                          <span className="text-[11px] text-zinc-400">
+                            {new Date(pay.paymentDate).toLocaleDateString()}
+                          </span>
+                        </div>
+                        {pay.notes && (
+                          <p className="text-[11px] text-zinc-500 truncate mt-0.5">
+                            {pay.notes}
+                          </p>
+                        )}
+                      </div>
+                      <span className="font-semibold text-[#0D7A47] tabular-nums shrink-0">
+                        +৳
+                        {Number(pay.amount).toLocaleString("en-US", {
+                          minimumFractionDigits: 2,
+                        })}
+                      </span>
+                    </div>
+                  ))
+                )}
+              </div>
             )}
           </div>
         ) : null}
@@ -378,80 +759,116 @@ export default function CustomersPage() {
 
       {/* Customer Cards Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-        {customers.length === 0 ? (
+        {visibleCustomers.length === 0 ? (
           <div className="gsap-bento-card bento-card p-8 col-span-full text-center text-sm text-zinc-400">
             {loading
               ? "Loading customers..."
-              : "No customers match your search."}
+              : hasDueOnly
+                ? "No customers currently have an outstanding due balance."
+                : "No customers match your search."}
           </div>
         ) : (
-          customers.map((c) => (
-            <div
-              key={c.id}
-              className="gsap-bento-card bento-card p-5 flex flex-col justify-between gap-4"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-start gap-3">
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#E7F4ED] text-[#0D7A47]">
-                    <Users className="h-4 w-4" />
-                  </span>
-                  <div className="space-y-1">
-                    <h3 className="text-[15px] font-semibold text-zinc-900">
-                      {c.name}
-                    </h3>
-                    <p className="flex items-center gap-1.5 text-xs text-zinc-500">
-                      <Phone className="h-3 w-3" />
-                      <span>{c.phone}</span>
-                    </p>
-                    {c.email && (
+          visibleCustomers.map((c) => {
+            const totalPurchased = Number(c.totalPurchased || 0);
+            const totalDue = Number(c.totalDue || 0);
+            const hasDue = totalDue > 0;
+            return (
+              <div
+                key={c.id}
+                className={`gsap-bento-card bento-card p-5 flex flex-col justify-between gap-4 ${
+                  hasDue ? "border-amber-200/80" : ""
+                }`}
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-start gap-3 min-w-0">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#E7F4ED] text-[#0D7A47]">
+                      <Users className="h-4 w-4" />
+                    </span>
+                    <div className="space-y-1 min-w-0">
+                      <h3 className="text-[15px] font-semibold text-zinc-900 truncate">
+                        {c.name}
+                      </h3>
                       <p className="flex items-center gap-1.5 text-xs text-zinc-500">
-                        <Mail className="h-3 w-3" />
-                        <span>{c.email}</span>
+                        <Phone className="h-3 w-3 shrink-0" />
+                        <span className="truncate">{c.phone}</span>
                       </p>
-                    )}
-                    {c.address && (
-                      <p className="flex items-center gap-1.5 text-xs text-zinc-400">
-                        <MapPin className="h-3 w-3" />
-                        <span>{c.address}</span>
-                      </p>
+                      {c.email && (
+                        <p className="flex items-center gap-1.5 text-xs text-zinc-500">
+                          <Mail className="h-3 w-3 shrink-0" />
+                          <span className="truncate">{c.email}</span>
+                        </p>
+                      )}
+                      {c.address && (
+                        <p className="flex items-center gap-1.5 text-xs text-zinc-400">
+                          <MapPin className="h-3 w-3 shrink-0" />
+                          <span className="truncate">{c.address}</span>
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => openEditModal(c)}
+                      aria-label={`Edit ${c.name}`}
+                      className="rounded-full p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-800 transition-colors cursor-pointer"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </button>
+                    {isOwner && (
+                      <button
+                        type="button"
+                        onClick={() => setDeleteTarget(c)}
+                        aria-label={`Delete ${c.name}`}
+                        className="rounded-full p-1.5 text-zinc-400 hover:bg-red-50 hover:text-red-600 transition-colors cursor-pointer"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
                     )}
                   </div>
                 </div>
-                <div className="flex items-center gap-1">
+
+                {/* Balance Strip above footer */}
+                <div className="flex items-center justify-between gap-2 rounded-xl bg-[#F8F9FA] px-3 py-2 text-xs">
+                  <span className="text-zinc-500 tabular-nums">
+                    Purchased:{" "}
+                    <strong className="font-semibold text-zinc-900">
+                      ৳
+                      {totalPurchased.toLocaleString("en-US", {
+                        minimumFractionDigits: 2,
+                      })}
+                    </strong>
+                  </span>
+                  {hasDue ? (
+                    <span className="rounded-full bg-amber-50 border border-amber-200/80 px-2.5 py-0.5 text-[11px] font-semibold text-amber-700 tabular-nums">
+                      Due: ৳
+                      {totalDue.toLocaleString("en-US", {
+                        minimumFractionDigits: 2,
+                      })}
+                    </span>
+                  ) : (
+                    <span className="rounded-full bg-[#E7F4ED] px-2.5 py-0.5 text-[11px] font-semibold text-[#0D7A47]">
+                      Clear
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-between border-t border-zinc-100 pt-3 text-xs">
+                  <span className="text-zinc-400">
+                    Added {new Date(c.createdAt).toLocaleDateString()}
+                  </span>
                   <button
                     type="button"
-                    onClick={() => openEditModal(c)}
-                    aria-label={`Edit ${c.name}`}
-                    className="rounded-full p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-800 transition-colors cursor-pointer"
+                    onClick={() => void handleInspect(c.id)}
+                    className="inline-flex items-center gap-1 font-semibold text-[#0D7A47] hover:underline cursor-pointer"
                   >
-                    <Pencil className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleDelete(c.id)}
-                    aria-label={`Delete ${c.name}`}
-                    className="rounded-full p-1.5 text-zinc-400 hover:bg-red-50 hover:text-red-600 transition-colors cursor-pointer"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
+                    <Eye className="h-3.5 w-3.5" />
+                    <span>Invoices</span>
                   </button>
                 </div>
               </div>
-
-              <div className="flex items-center justify-between border-t border-zinc-100 pt-3 text-xs">
-                <span className="text-zinc-400">
-                  Added {new Date(c.createdAt).toLocaleDateString()}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => void handleInspect(c.id)}
-                  className="inline-flex items-center gap-1 font-semibold text-[#0D7A47] hover:underline cursor-pointer"
-                >
-                  <Eye className="h-3.5 w-3.5" />
-                  <span>Invoices</span>
-                </button>
-              </div>
-            </div>
-          ))
+            );
+          })
         )}
       </div>
     </AppShell>

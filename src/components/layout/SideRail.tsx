@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
 import gsap from "gsap";
+import { useAuth } from "@/components/auth/AuthContext";
 import {
   LayoutGrid,
   Warehouse,
@@ -65,14 +66,21 @@ function resolveActiveFromPath(pathname: string, fallback?: SideSectionId): Side
   if (pathname.startsWith("/expenses")) return "expenses";
   if (pathname.startsWith("/settings")) return "settings";
   if (pathname.startsWith("/login")) return "login";
-  if (pathname === "/") return fallback ?? "overview";
+  if (pathname === "/" || pathname.startsWith("/dashboard")) return fallback ?? "overview";
   return fallback ?? "overview";
 }
 
 export function SideRail({ activeSection, onSelectSection }: SideRailProps) {
   const pathname = usePathname();
+  const { isOwner } = useAuth();
   const currentSection = resolveActiveFromPath(pathname, activeSection);
   const railRef = useRef<HTMLElement>(null);
+  const visibleGroupOne = isOwner
+    ? GROUP_ONE
+    : GROUP_ONE.filter((item) => item.id !== "reports");
+  const visibleGroupTwo = isOwner
+    ? GROUP_TWO
+    : GROUP_TWO.filter((item) => item.id !== "expenses");
 
   useEffect(() => {
     if (!railRef.current) return;
@@ -133,17 +141,17 @@ export function SideRail({ activeSection, onSelectSection }: SideRailProps) {
     <aside
       ref={railRef}
       aria-label="Quick Navigation Dock"
-      className="hidden lg:flex flex-col justify-between gap-3 py-1 select-none"
+      className="hidden lg:flex flex-col justify-between gap-3 py-1 select-none print:hidden"
     >
       <div className="flex flex-col gap-3">
         {/* Group 1: Core & Analytics */}
         <div className="gsap-rail-pill pill-dock flex flex-col items-center gap-1.5 p-1.5">
-          {GROUP_ONE.map(renderPillLink)}
+          {visibleGroupOne.map(renderPillLink)}
         </div>
 
         {/* Group 2: Orders, Contacts & Expenses */}
         <div className="gsap-rail-pill pill-dock flex flex-col items-center gap-1.5 p-1.5">
-          {GROUP_TWO.map(renderPillLink)}
+          {visibleGroupTwo.map(renderPillLink)}
         </div>
       </div>
 

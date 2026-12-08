@@ -1,7 +1,20 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { CreditCard, Plus, RefreshCw } from "lucide-react";
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import {
+  ArrowUpRight,
+  Banknote,
+  Calendar,
+  CreditCard,
+  Plus,
+  Printer,
+  RefreshCw,
+  Search,
+  Smartphone,
+  UserCheck,
+} from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { AnimatedModal } from "@/components/ui/AnimatedModal";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
@@ -18,15 +31,42 @@ import {
   saleService,
 } from "@/services/backend";
 
-export default function PaymentsPage() {
+const PAYMENT_METHODS: PaymentMethod[] = [
+  "CASH",
+  "BKASH",
+  "NAGAD",
+  "BANK",
+  "CARD",
+];
+
+function getPaymentTypeInfo(notes?: string | null): {
+  typeLabel: "Initial Sale Payment" | "Due Collection";
+  badgeClass: string;
+  customNote: string | null;
+} {
+  const raw = notes?.trim() || "";
+  const isInitial = raw.toLowerCase() === "initial payment at time of sale";
+  return {
+    typeLabel: isInitial ? "Initial Sale Payment" : "Due Collection",
+    badgeClass: isInitial
+      ? "bg-blue-50 text-blue-700"
+      : "bg-[#E7F4ED] text-[#0D7A47]",
+    customNote: raw && !isInitial ? raw : null,
+  };
+}
+
+function PaymentsPageContent() {
   const toast = useToast();
+  const searchParams = useSearchParams();
+  const initialCustomerId = searchParams.get("customerId") ?? "";
+
   const [payments, setPayments] = useState<PaymentRecord[]>([]);
   const [dueSales, setDueSales] = useState<SaleInvoice[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
 
-  // Live backend filter state
-  const [customerFilter, setCustomerFilter] = useState("");
-  const [saleFilter, setSaleFilter] = useState("");
+  // Filters
+  const [customerFilter, setCustomerFilter] = useState(initialCustomerId);
+  const [invoiceQuery, setInvoiceQuery] = useState("");
   const [methodFilter, setMethodFilter] = useState<"ALL" | PaymentMethod>("ALL");
 
   const [loading, setLoading] = useState(true);
@@ -35,12 +75,18 @@ export default function PaymentsPage() {
     null
   );
 
-  // Record Payment Modal
+  // Multi-step Record Payment Modal
   const [showForm, setShowForm] = useState(false);
+  const [modalCustomerId, setModalCustomerId] = useState("");
   const [saleId, setSaleId] = useState("");
   const [amount, setAmount] = useState("");
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("CASH");
   const [notes, setNotes] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+
+  // Invoice Detail / Print Modal (GET /sales/:id)
+  const [inspectedSale, setInspectedSale] = useState<SaleInvoice | null>(null);
+  const [inspectLoading, setInspectLoading] = useState(false);
 
   const fetchAll = useCallback(
     async (silent = false) => {
@@ -49,7 +95,6 @@ export default function PaymentsPage() {
         const [pay, sal, cus] = await Promise.all([
           paymentService.getAll({
             customerId: customerFilter || undefined,
-            saleId: saleFilter || undefined,
           }),
           saleService.getAll({ dueOnly: true }),
           customerService.getAll(),
@@ -69,7 +114,7 @@ export default function PaymentsPage() {
         setRefreshing(false);
       }
     },
-    [customerFilter, saleFilter]
+    [customerFilter]
   );
 
   useEffect(() => {
@@ -77,7 +122,6 @@ export default function PaymentsPage() {
     Promise.all([
       paymentService.getAll({
         customerId: customerFilter || undefined,
-        saleId: saleFilter || undefined,
       }),
       saleService.getAll({ dueOnly: true }),
       customerService.getAll(),
@@ -103,60 +147,162 @@ export default function PaymentsPage() {
     return () => {
       active = false;
     };
-  }, [customerFilter, saleFilter]);
+  }, [customerFilter]);
+
+  // Prioritize customers with pending dues for Step 1 of Record Payment modal
+  const customersWithDueSummary = useMemo(() => {
+    const dueMap = new Map<string, { count: number; totalDue: number }>();
+    for (const s of dueSales) {
+      const prev = dueMap.get(s.customerId) ?? { count: 0, totalDue: 0 };
+      dueMap.set(s.customerId, {
+        count: prev.count + 1,
+        totalDue: prev.totalDue + Number(s.dueAmount || 0),
+      });
+    }
+    return [...customers]
+      .map((c) => ({
+        ...c,
+        dueInfo: dueMap.get(c.id),
+      }))
+      .sort((a, b) => (b.dueInfo?.totalDue ?? 0) - (a.dueInfo?.totalDue ?? 0));
+  }, [customers, dueSales]);
+
+  const modalDueSales = useMemo(() => {
+    if (!modalCustomerId) return dueSales;
+    return dueSales.filter((s) => s.customerId === modalCustomerId);
+  }, [dueSales, modalCustomerId]);
 
   const selectedDueSale = dueSales.find((s) => s.id === saleId);
   const maxDue = selectedDueSale ? Number(selectedDueSale.dueAmount) : undefined;
 
+  const openRecordModal = () => {
+    setModalCustomerId(customerFilter || "");
+    const candidateSales = customerFilter
+      ? dueSales.filter((s) => s.customerId === customerFilter)
+      : dueSales;
+    if (candidateSales.length === 1) {
+      setSaleId(candidateSales[0].id);
+      setAmount(String(Number(candidateSales[0].dueAmount)));
+    } else {
+      setSaleId("");
+      setAmount("");
+    }
+    setPaymentMethod("CASH");
+    setNotes("");
+    setShowForm(true);
+  };
+
+  const handleModalCustomerChange = (nextCustId: string) => {
+    setModalCustomerId(nextCustId);
+    const matches = nextCustId
+      ? dueSales.filter((s) => s.customerId === nextCustId)
+      : dueSales;
+    if (matches.length === 1) {
+      setSaleId(matches[0].id);
+      setAmount(String(Number(matches[0].dueAmount)));
+    } else {
+      setSaleId("");
+      setAmount("");
+    }
+  };
+
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!saleId) {
+      toast.error("Please select an invoice to pay.");
+      return;
+    }
+    const numericAmount = Number(amount);
+    if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+      toast.error("Payment amount must be greater than 0.");
+      return;
+    }
+    if (maxDue !== undefined && numericAmount > maxDue) {
+      toast.error(`Amount cannot exceed remaining due (৳${maxDue.toFixed(2)}).`);
+      return;
+    }
+
+    setSubmitting(true);
     try {
       const res = await paymentService.create({
         saleId,
-        amount: Number(amount),
+        amount: numericAmount,
         paymentMethod,
         notes: notes.trim() || undefined,
       });
-      const created = res.data?.payment;
-      if (created) {
-        setPayments((prev) => [created, ...prev]);
-      }
-      setSaleId("");
-      setAmount("");
-      setNotes("");
       setShowForm(false);
       toast.success(
         `Payment recorded for ${
           res.data?.updatedInvoice?.invoiceNumber || "invoice"
         }.`
       );
-      void fetchAll(true);
+      await fetchAll(true);
     } catch (err) {
       toast.error(
         err instanceof Error ? err.message : "Failed to record payment."
       );
+    } finally {
+      setSubmitting(false);
     }
   };
 
-  const filteredPayments = useMemo(
-    () =>
-      payments.filter((p) =>
-        methodFilter === "ALL" ? true : p.paymentMethod === methodFilter
-      ),
-    [payments, methodFilter]
-  );
+  const handleInspectSale = async (targetSaleId: string) => {
+    setInspectLoading(true);
+    try {
+      const res = await saleService.getById(targetSaleId);
+      setInspectedSale(res.data);
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Could not load invoice details."
+      );
+    } finally {
+      setInspectLoading(false);
+    }
+  };
+
+  const filteredPayments = useMemo(() => {
+    const q = invoiceQuery.trim().toLowerCase();
+    return payments.filter((p) => {
+      if (methodFilter !== "ALL" && p.paymentMethod !== methodFilter) {
+        return false;
+      }
+      if (!q) return true;
+      const inv = (p.sale?.invoiceNumber || "").toLowerCase();
+      const custName = (p.customer?.name || "").toLowerCase();
+      const custPhone = (p.customer?.phone || "").toLowerCase();
+      return (
+        inv.includes(q) ||
+        p.saleId.toLowerCase().includes(q) ||
+        custName.includes(q) ||
+        custPhone.includes(q)
+      );
+    });
+  }, [payments, methodFilter, invoiceQuery]);
 
   const stats = useMemo(() => {
-    const totalCollected = filteredPayments.reduce(
-      (sum, p) => sum + Number(p.amount || 0),
-      0
-    );
+    let totalCollected = 0;
+    let cashTotal = 0;
+    let digitalTotal = 0;
+
+    for (const p of filteredPayments) {
+      const amt = Number(p.amount || 0);
+      totalCollected += amt;
+      if (p.paymentMethod === "CASH") {
+        cashTotal += amt;
+      } else {
+        digitalTotal += amt;
+      }
+    }
+
     const totalDue = dueSales.reduce(
       (sum, s) => sum + Number(s.dueAmount || 0),
       0
     );
+
     return {
       totalCollected,
+      cashTotal,
+      digitalTotal,
       count: filteredPayments.length,
       totalDue,
       dueInvoiceCount: dueSales.length,
@@ -167,13 +313,14 @@ export default function PaymentsPage() {
     <AppShell
       title="Payments"
       titleMuted="Ledger"
-      subtitle="Customer invoice collections & due settlements (/api/v1/payments)"
+      subtitle="Track customer payments, due collections, and cash/digital payment methods"
       actions={
-        <>
+        <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={() => void fetchAll(false)}
             aria-label="Refresh payments"
+            title="Refresh payments"
             className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-white text-zinc-600 border border-zinc-200/80 hover:bg-zinc-50 cursor-pointer"
           >
             <RefreshCw
@@ -182,13 +329,13 @@ export default function PaymentsPage() {
           </button>
           <button
             type="button"
-            onClick={() => setShowForm(true)}
+            onClick={openRecordModal}
             className="inline-flex items-center gap-1.5 rounded-full bg-[#0D7A47] px-4 py-2 text-[13px] font-semibold text-white hover:bg-[#096138] cursor-pointer"
           >
             <Plus className="h-4 w-4" />
             <span>Record Payment</span>
           </button>
-        </>
+        </div>
       }
     >
       {error && (
@@ -199,13 +346,13 @@ export default function PaymentsPage() {
         />
       )}
 
-      {/* Dynamic KPI Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="gsap-bento-card rounded-[22px] bg-gradient-to-br from-[#0A7843] to-[#086336] p-4 sm:p-5 text-white shadow-[0_8px_20px_rgba(13,122,71,0.2)]">
+      {/* Dynamic KPI Strip (4 Cards incl. Cash vs Digital Breakdown) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
+        <div className="gsap-bento-card rounded-[20px] sm:rounded-[22px] bg-gradient-to-br from-[#0A7843] to-[#086336] p-4 sm:p-5 text-white shadow-[0_8px_20px_rgba(13,122,71,0.2)]">
           <p className="text-[11.5px] font-medium text-emerald-100/85">
             Payments Collected
           </p>
-          <div className="mt-1.5 text-[24px] sm:text-[28px] font-bold">
+          <div className="mt-1.5 text-[22px] sm:text-[26px] font-bold">
             <AnimatedNumber
               value={stats.totalCollected}
               decimals={2}
@@ -213,19 +360,22 @@ export default function PaymentsPage() {
             />
           </div>
         </div>
+
         <div className="gsap-bento-card bento-card p-4 sm:p-5">
           <p className="text-[11.5px] font-medium text-zinc-400">
             Transactions
           </p>
-          <div className="mt-1.5 text-[24px] sm:text-[28px] font-bold text-zinc-900">
+          <div className="mt-1.5 text-[22px] sm:text-[26px] font-bold text-zinc-900">
             <AnimatedNumber value={stats.count} />
           </div>
         </div>
+
         <div className="gsap-bento-card bento-card p-4 sm:p-5">
           <p className="text-[11.5px] font-medium text-zinc-400">
-            Pending Customer Due ({stats.dueInvoiceCount} invoices)
+            Pending Customer Due ({stats.dueInvoiceCount}{" "}
+            {stats.dueInvoiceCount === 1 ? "invoice" : "invoices"})
           </p>
-          <div className="mt-1.5 text-[24px] sm:text-[28px] font-bold text-amber-600">
+          <div className="mt-1.5 text-[22px] sm:text-[26px] font-bold text-amber-600">
             <AnimatedNumber
               value={stats.totalDue}
               decimals={2}
@@ -234,9 +384,41 @@ export default function PaymentsPage() {
             />
           </div>
         </div>
+
+        <div className="gsap-bento-card bento-card p-4 sm:p-5 flex flex-col justify-between gap-2">
+          <p className="text-[11.5px] font-medium text-zinc-400">
+            Cash vs Digital Breakdown
+          </p>
+          <div className="space-y-1.5 text-xs tabular-nums">
+            <div className="flex items-center justify-between">
+              <span className="inline-flex items-center gap-1.5 text-zinc-600 font-medium">
+                <Banknote className="h-3.5 w-3.5 text-[#0D7A47]" />
+                <span>Cash</span>
+              </span>
+              <span className="font-semibold text-zinc-900">
+                ৳
+                {stats.cashTotal.toLocaleString("en-US", {
+                  minimumFractionDigits: 2,
+                })}
+              </span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="inline-flex items-center gap-1.5 text-zinc-600 font-medium">
+                <Smartphone className="h-3.5 w-3.5 text-blue-600" />
+                <span>Digital</span>
+              </span>
+              <span className="font-semibold text-zinc-900">
+                ৳
+                {stats.digitalTotal.toLocaleString("en-US", {
+                  minimumFractionDigits: 2,
+                })}
+              </span>
+            </div>
+          </div>
+        </div>
       </div>
 
-      {/* Record Payment Modal (Due Invoices Only) */}
+      {/* Step-by-Step Record Payment Modal (Due Invoices Only) */}
       <AnimatedModal
         open={showForm}
         onClose={() => setShowForm(false)}
@@ -245,9 +427,32 @@ export default function PaymentsPage() {
         icon={<CreditCard className="h-4 w-4" />}
       >
         <form onSubmit={handleCreate} className="space-y-3.5">
+          {/* Step 1: Select Customer */}
           <div>
             <label className="block text-xs font-medium text-zinc-600 mb-1">
-              Due Sale Invoice
+              Step 1 · Customer (with pending dues prioritized)
+            </label>
+            <select
+              value={modalCustomerId}
+              onChange={(e) => handleModalCustomerChange(e.target.value)}
+              className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
+            >
+              <option value="">All Customers with Pending Dues</option>
+              {customersWithDueSummary.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name} ({c.phone})
+                  {c.dueInfo
+                    ? ` — Due: ৳${c.dueInfo.totalDue.toLocaleString("en-US", { minimumFractionDigits: 2 })}`
+                    : " (No Due)"}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* Step 2: Select Unpaid / Partial Invoice */}
+          <div>
+            <label className="block text-xs font-medium text-zinc-600 mb-1">
+              Step 2 · Unpaid / Partial Invoice
             </label>
             <select
               required
@@ -261,22 +466,28 @@ export default function PaymentsPage() {
               className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
             >
               <option value="">
-                {dueSales.length === 0
-                  ? "No pending due invoices"
-                  : "Select due invoice"}
+                {modalDueSales.length === 0
+                  ? "No pending due invoices for selection"
+                  : "Select due invoice..."}
               </option>
-              {dueSales.map((s) => (
+              {modalDueSales.map((s) => (
                 <option key={s.id} value={s.id}>
-                  {s.invoiceNumber} · {s.customer?.name || "Customer"} (Due: ৳
-                  {Number(s.dueAmount).toFixed(2)})
+                  {s.invoiceNumber} — Due: ৳
+                  {Number(s.dueAmount).toLocaleString("en-US", {
+                    minimumFractionDigits: 2,
+                  })}{" "}
+                  ({s.customer?.name || "Customer"})
                 </option>
               ))}
             </select>
           </div>
+
+          {/* Step 3: Amount, Method & Notes */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-medium text-zinc-600 mb-1">
-                Amount{maxDue !== undefined ? ` (Max ৳${maxDue.toFixed(2)})` : ""}
+                Step 3 · Amount (৳)
+                {maxDue !== undefined ? ` (Max ৳${maxDue.toFixed(2)})` : ""}
               </label>
               <input
                 type="number"
@@ -286,12 +497,13 @@ export default function PaymentsPage() {
                 step="0.01"
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
+                placeholder="0.00"
                 className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
               />
             </div>
             <div>
               <label className="block text-xs font-medium text-zinc-600 mb-1">
-                Method
+                Payment Method
               </label>
               <select
                 value={paymentMethod}
@@ -300,26 +512,28 @@ export default function PaymentsPage() {
                 }
                 className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
               >
-                <option value="CASH">CASH</option>
-                <option value="BKASH">BKASH</option>
-                <option value="NAGAD">NAGAD</option>
-                <option value="BANK">BANK</option>
-                <option value="CARD">CARD</option>
+                {PAYMENT_METHODS.map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ))}
               </select>
             </div>
           </div>
+
           <div>
             <label className="block text-xs font-medium text-zinc-600 mb-1">
-              Notes
+              Notes (optional)
             </label>
             <input
               type="text"
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder="Optional note"
+              placeholder="e.g. bKash TrxID or cash counter receipt"
               className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
             />
           </div>
+
           <div className="flex items-center justify-end gap-2.5 pt-2">
             <button
               type="button"
@@ -330,19 +544,126 @@ export default function PaymentsPage() {
             </button>
             <button
               type="submit"
-              disabled={dueSales.length === 0}
+              disabled={dueSales.length === 0 || submitting}
               className="rounded-full bg-[#0D7A47] px-5 py-2 text-xs font-semibold text-white hover:bg-[#096138] disabled:opacity-50 cursor-pointer"
             >
-              Save Payment
+              {submitting ? "Saving..." : "Save Payment"}
             </button>
           </div>
         </form>
       </AnimatedModal>
 
-      {/* Payments List + Server-Side Filters */}
-      <div className="gsap-bento-card bento-card p-5 sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-2.5 pb-4 border-b border-zinc-100">
+      {/* Invoice Detail / Print Modal (GET /sales/:id) */}
+      <AnimatedModal
+        open={Boolean(inspectedSale) || inspectLoading}
+        onClose={() => setInspectedSale(null)}
+        title={inspectedSale?.invoiceNumber || "Invoice Details"}
+        subtitle="Bill breakdown, items & payment history"
+        icon={<ArrowUpRight className="h-4 w-4" />}
+        maxWidthClass="max-w-xl"
+      >
+        {inspectLoading && !inspectedSale ? (
+          <p className="py-8 text-center text-sm text-zinc-400">
+            Loading invoice details...
+          </p>
+        ) : inspectedSale ? (
+          <div className="space-y-4 text-xs">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 rounded-2xl bg-[#F8F9FA] p-3.5">
+              <div>
+                <p className="text-zinc-400 flex items-center gap-1">
+                  <UserCheck className="h-3 w-3" />
+                  <span>Customer</span>
+                </p>
+                <p className="mt-0.5 font-semibold text-zinc-900">
+                  {inspectedSale.customer?.name}
+                </p>
+                {inspectedSale.customer?.phone && (
+                  <p className="text-[11px] text-zinc-500">
+                    {inspectedSale.customer.phone}
+                  </p>
+                )}
+              </div>
+              <div>
+                <p className="text-zinc-400 flex items-center gap-1">
+                  <Calendar className="h-3 w-3" />
+                  <span>Sale Date</span>
+                </p>
+                <p className="mt-0.5 font-semibold text-zinc-900">
+                  {new Date(inspectedSale.saleDate).toLocaleDateString()}
+                </p>
+              </div>
+              <div>
+                <p className="text-zinc-400">Paid / Due</p>
+                <p className="mt-0.5 font-semibold text-[#0D7A47] tabular-nums">
+                  ৳{Number(inspectedSale.paidAmount).toFixed(2)}
+                </p>
+                <p className="text-[11px] font-semibold text-amber-600 tabular-nums">
+                  Due ৳{Number(inspectedSale.dueAmount).toFixed(2)}
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-2 max-h-44 overflow-y-auto thin-scrollbar">
+              <p className="font-semibold text-zinc-700">
+                Sold Units ({inspectedSale.items?.length ?? 0})
+              </p>
+              {(inspectedSale.items || []).map((item) => (
+                <div
+                  key={item.id}
+                  className="flex items-center justify-between rounded-xl bg-[#F8F9FA] px-3 py-2"
+                >
+                  <div>
+                    <p className="font-semibold text-zinc-900">
+                      {item.inventoryItem?.product?.name || "Hardware Unit"}
+                    </p>
+                    <p className="font-mono text-[11px] text-[#0D7A47]">
+                      {item.inventoryItem?.serialNumber}
+                    </p>
+                  </div>
+                  <span className="font-semibold text-zinc-900 tabular-nums">
+                    ৳{Number(item.salePrice).toFixed(2)}
+                  </span>
+                </div>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-zinc-100">
+              <Link
+                href={`/sales/${inspectedSale.id}`}
+                onClick={() => setInspectedSale(null)}
+                className="inline-flex items-center gap-1 font-semibold text-[#0D7A47] hover:underline"
+              >
+                <span>Open Full Invoice Page</span>
+                <ArrowUpRight className="h-3.5 w-3.5" />
+              </Link>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#0D7A47] px-4 py-2 font-semibold text-white hover:bg-[#096138] cursor-pointer"
+              >
+                <Printer className="h-3.5 w-3.5" />
+                <span>Print Invoice</span>
+              </button>
+            </div>
+          </div>
+        ) : null}
+      </AnimatedModal>
+
+      {/* Payments List + Filters */}
+      <div className="gsap-bento-card bento-card p-4 sm:p-6">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 pb-4 border-b border-zinc-100">
           <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-2 rounded-full bg-[#F5F6F8] px-3.5 py-2 border border-zinc-200/60 w-full sm:w-64">
+              <Search className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
+              <input
+                type="text"
+                value={invoiceQuery}
+                onChange={(e) => setInvoiceQuery(e.target.value)}
+                placeholder="Search by Invoice # (e.g. INV-...)"
+                className="flex-1 bg-transparent text-xs text-zinc-800 outline-none min-w-0"
+              />
+            </div>
+
             <select
               value={customerFilter}
               onChange={(e) => setCustomerFilter(e.target.value)}
@@ -356,33 +677,23 @@ export default function PaymentsPage() {
                 </option>
               ))}
             </select>
-
-            <input
-              type="text"
-              value={saleFilter}
-              onChange={(e) => setSaleFilter(e.target.value)}
-              placeholder="Filter by Sale ID..."
-              className="rounded-full border border-zinc-200/80 bg-[#F5F6F8] px-3.5 py-2 text-xs text-zinc-700 outline-none focus:border-[#0D7A47]"
-            />
           </div>
 
           <div className="flex flex-wrap items-center gap-1">
-            {(["ALL", "CASH", "BKASH", "NAGAD", "BANK", "CARD"] as const).map(
-              (m) => (
-                <button
-                  key={m}
-                  type="button"
-                  onClick={() => setMethodFilter(m)}
-                  className={`rounded-full px-3 py-1.5 text-[11px] font-medium cursor-pointer transition-colors ${
-                    methodFilter === m
-                      ? "bg-[#0D7A47] text-white"
-                      : "bg-[#F5F6F8] text-zinc-600 hover:text-zinc-900"
-                  }`}
-                >
-                  {m}
-                </button>
-              )
-            )}
+            {(["ALL", ...PAYMENT_METHODS] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => setMethodFilter(m)}
+                className={`rounded-full px-3 py-1.5 text-[11px] font-medium cursor-pointer transition-colors ${
+                  methodFilter === m
+                    ? "bg-[#0D7A47] text-white"
+                    : "bg-[#F5F6F8] text-zinc-600 hover:text-zinc-900"
+                }`}
+              >
+                {m}
+              </button>
+            ))}
           </div>
         </div>
 
@@ -397,43 +708,67 @@ export default function PaymentsPage() {
               No payments match your filters.
             </p>
           ) : (
-            filteredPayments.map((pay) => (
-              <div
-                key={pay.id}
-                className="flex items-center justify-between rounded-2xl bg-[#F8F9FA] p-3.5 border border-zinc-200/50"
-              >
-                <div className="min-w-0">
-                  <p className="text-[13px] font-semibold text-zinc-900 truncate">
-                    {pay.sale?.invoiceNumber || pay.saleId.slice(0, 8)}
-                  </p>
-                  <p className="text-[11px] text-zinc-500 truncate mt-0.5">
-                    {pay.customer?.name || "Customer"} · {pay.paymentMethod}
-                  </p>
+            filteredPayments.map((pay) => {
+              const typeInfo = getPaymentTypeInfo(pay.notes);
+              return (
+                <div
+                  key={pay.id}
+                  className="rounded-2xl bg-[#F8F9FA] p-3.5 border border-zinc-200/50 space-y-2"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => void handleInspectSale(pay.saleId)}
+                        className="font-mono text-[13px] font-semibold text-[#0D7A47] hover:underline truncate cursor-pointer"
+                      >
+                        {pay.sale?.invoiceNumber || pay.saleId.slice(0, 8)}
+                      </button>
+                      <p className="text-[11px] text-zinc-600 truncate mt-0.5">
+                        {pay.customer?.name || "Customer"}
+                        {pay.customer?.phone ? ` · ${pay.customer.phone}` : ""}
+                      </p>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <p className="text-[13px] font-semibold text-[#0D7A47] tabular-nums">
+                        +৳
+                        {Number(pay.amount).toLocaleString("en-US", {
+                          minimumFractionDigits: 2,
+                        })}
+                      </p>
+                      <p className="text-[11px] text-zinc-400">
+                        {pay.paymentMethod} ·{" "}
+                        {new Date(pay.paymentDate).toLocaleDateString()}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${typeInfo.badgeClass}`}
+                    >
+                      {typeInfo.typeLabel}
+                    </span>
+                    {typeInfo.customNote && (
+                      <span className="text-[11px] text-zinc-500 truncate">
+                        {typeInfo.customNote}
+                      </span>
+                    )}
+                  </div>
                 </div>
-                <div className="text-right shrink-0 ml-2">
-                  <p className="text-[13px] font-semibold text-[#0D7A47] tabular-nums">
-                    +৳
-                    {Number(pay.amount).toLocaleString("en-US", {
-                      minimumFractionDigits: 2,
-                    })}
-                  </p>
-                  <p className="text-[11px] text-zinc-400">
-                    {new Date(pay.paymentDate).toLocaleDateString()}
-                  </p>
-                </div>
-              </div>
-            ))
+              );
+            })
           )}
         </div>
 
         {/* Desktop/Tablet Table (sm+) */}
         <div className="hidden sm:block mt-4 overflow-x-auto thin-scrollbar">
-          <table className="w-full min-w-[580px] text-left border-collapse">
+          <table className="w-full min-w-[740px] text-left border-collapse">
             <thead>
               <tr className="text-[11.5px] font-medium text-zinc-400">
                 <th className="pb-3">Method</th>
                 <th className="pb-3">Customer</th>
                 <th className="pb-3">Invoice</th>
+                <th className="pb-3">Notes / Type</th>
                 <th className="pb-3">Date</th>
                 <th className="pb-3 text-right">Amount</th>
               </tr>
@@ -442,7 +777,7 @@ export default function PaymentsPage() {
               {loading ? (
                 <tr>
                   <td
-                    colSpan={5}
+                    colSpan={6}
                     className="py-8 text-center text-sm text-zinc-400"
                   >
                     Loading payments...
@@ -451,47 +786,83 @@ export default function PaymentsPage() {
               ) : filteredPayments.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={5}
+                    colSpan={6}
                     className="py-8 text-center text-sm text-zinc-400"
                   >
                     No payments match your filters.
                   </td>
                 </tr>
               ) : (
-                filteredPayments.map((pay) => (
-                  <tr key={pay.id} className="hover:bg-zinc-50/70">
-                    <td className="py-3 pr-4">
-                      <div className="flex items-center gap-2.5">
-                        <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#E7F4ED] text-[#0D7A47]">
-                          <CreditCard className="h-4 w-4" />
+                filteredPayments.map((pay) => {
+                  const typeInfo = getPaymentTypeInfo(pay.notes);
+                  return (
+                    <tr key={pay.id} className="hover:bg-zinc-50/70">
+                      <td className="py-3 pr-4">
+                        <div className="flex items-center gap-2.5">
+                          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#E7F4ED] text-[#0D7A47]">
+                            <CreditCard className="h-4 w-4" />
+                          </span>
+                          <span className="text-[13px] font-semibold text-zinc-900">
+                            {pay.paymentMethod}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="py-3 pr-4 text-xs">
+                        <p className="font-medium text-zinc-800">
+                          {pay.customer?.name || "—"}
+                        </p>
+                        {pay.customer?.phone && (
+                          <p className="text-[11px] text-zinc-400">
+                            {pay.customer.phone}
+                          </p>
+                        )}
+                      </td>
+                      <td className="py-3 pr-4 text-xs">
+                        <button
+                          type="button"
+                          onClick={() => void handleInspectSale(pay.saleId)}
+                          className="font-mono font-semibold text-[#0D7A47] hover:underline cursor-pointer"
+                        >
+                          {pay.sale?.invoiceNumber || pay.saleId.slice(0, 8)}
+                        </button>
+                      </td>
+                      <td className="py-3 pr-4 text-xs">
+                        <span
+                          className={`inline-flex rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold ${typeInfo.badgeClass}`}
+                        >
+                          {typeInfo.typeLabel}
                         </span>
-                        <span className="text-[13px] font-semibold text-zinc-900">
-                          {pay.paymentMethod}
-                        </span>
-                      </div>
-                    </td>
-                    <td className="py-3 pr-4 text-xs text-zinc-700">
-                      {pay.customer?.name || "—"}
-                    </td>
-                    <td className="py-3 pr-4 text-xs text-zinc-600">
-                      {pay.sale?.invoiceNumber || pay.saleId.slice(0, 8)}
-                    </td>
-                    <td className="py-3 pr-4 text-xs text-zinc-500">
-                      {new Date(pay.paymentDate).toLocaleDateString()}
-                    </td>
-                    <td className="py-3 text-right text-[13px] font-semibold text-[#0D7A47] tabular-nums">
-                      +৳
-                      {Number(pay.amount).toLocaleString("en-US", {
-                        minimumFractionDigits: 2,
-                      })}
-                    </td>
-                  </tr>
-                ))
+                        {typeInfo.customNote && (
+                          <p className="text-[11px] text-zinc-500 mt-0.5 max-w-xs truncate">
+                            {typeInfo.customNote}
+                          </p>
+                        )}
+                      </td>
+                      <td className="py-3 pr-4 text-xs text-zinc-500">
+                        {new Date(pay.paymentDate).toLocaleDateString()}
+                      </td>
+                      <td className="py-3 text-right text-[13px] font-semibold text-[#0D7A47] tabular-nums">
+                        +৳
+                        {Number(pay.amount).toLocaleString("en-US", {
+                          minimumFractionDigits: 2,
+                        })}
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
         </div>
       </div>
     </AppShell>
+  );
+}
+
+export default function PaymentsPage() {
+  return (
+    <Suspense fallback={<div className="min-h-screen bg-[#F5F6F8]" />}>
+      <PaymentsPageContent />
+    </Suspense>
   );
 }

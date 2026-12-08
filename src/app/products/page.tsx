@@ -1,17 +1,23 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import {
+  AlertTriangle,
+  ArrowUpRight,
+  Boxes,
+  Eye,
+  LayoutGrid,
+  List,
   PackagePlus,
+  Pencil,
+  RefreshCw,
   Search,
   Tag,
   Trash2,
-  Pencil,
-  RefreshCw,
-  Boxes,
-  Eye,
 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
+import { useAuth } from "@/components/auth/AuthGuard";
 import { AnimatedModal } from "@/components/ui/AnimatedModal";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { BackendNotice } from "@/components/ui/BackendNotice";
@@ -19,11 +25,38 @@ import { useToast } from "@/components/ui/ToastProvider";
 import { ApiError } from "@/lib/api";
 import { InventoryUnit, Product, productService } from "@/services/backend";
 
+const PART_CATEGORIES = [
+  "CPU",
+  "GPU",
+  "RAM",
+  "SSD",
+  "MOTHERBOARD",
+  "PSU",
+  "MONITOR",
+] as const;
+
+function normalizeCategory(raw: string): string {
+  return raw.trim().toUpperCase();
+}
+
+function dedupeCategories(list: Product[]): string[] {
+  const seen = new Set<string>();
+  for (const p of list) {
+    if (!p.category) continue;
+    const norm = normalizeCategory(p.category);
+    if (norm) seen.add(norm);
+  }
+  return Array.from(seen).sort((a, b) => a.localeCompare(b));
+}
+
 export default function ProductsPage() {
   const toast = useToast();
+  const { isOwner } = useAuth();
+
   const [products, setProducts] = useState<Product[]>([]);
   const [allCategories, setAllCategories] = useState<string[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<string>("ALL");
+  const [viewMode, setViewMode] = useState<"grid" | "table">("grid");
   const [query, setQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
 
@@ -35,6 +68,7 @@ export default function ProductsPage() {
 
   // Create / Edit Product Modal
   const [modalOpen, setModalOpen] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [name, setName] = useState("");
   const [category, setCategory] = useState("");
@@ -42,13 +76,16 @@ export default function ProductsPage() {
   const [model, setModel] = useState("");
   const [description, setDescription] = useState("");
 
-  // Product Detail Modal (GET /products/:id)
+  // Delete confirmation modal (OWNER only)
+  const [deleteTarget, setDeleteTarget] = useState<Product | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  // Product Available Units Modal (GET /products/:id)
   const [inspectedProduct, setInspectedProduct] = useState<
     (Product & { inventoryItems?: InventoryUnit[] }) | null
   >(null);
   const [inspectLoading, setInspectLoading] = useState(false);
 
-  // Debounce search input for backend query
   useEffect(() => {
     const timer = setTimeout(() => {
       setDebouncedQuery(query.trim());
@@ -68,10 +105,7 @@ export default function ProductsPage() {
         setError(null);
         setProducts(list);
         if (selectedCategory === "ALL" && !debouncedQuery) {
-          const cats = Array.from(
-            new Set(list.map((p) => p.category).filter(Boolean))
-          );
-          setAllCategories(cats);
+          setAllCategories(dedupeCategories(list));
         }
       } catch (err) {
         const isAuth = err instanceof ApiError && err.status === 401;
@@ -100,10 +134,7 @@ export default function ProductsPage() {
         setError(null);
         setProducts(list);
         if (selectedCategory === "ALL" && !debouncedQuery) {
-          const cats = Array.from(
-            new Set(list.map((p) => p.category).filter(Boolean))
-          );
-          setAllCategories(cats);
+          setAllCategories(dedupeCategories(list));
         }
       })
       .catch((err) => {
@@ -125,7 +156,7 @@ export default function ProductsPage() {
   const openCreateModal = () => {
     setEditingProduct(null);
     setName("");
-    setCategory("");
+    setCategory(selectedCategory !== "ALL" ? selectedCategory : "RAM");
     setBrand("");
     setModel("");
     setDescription("");
@@ -135,7 +166,7 @@ export default function ProductsPage() {
   const openEditModal = (prod: Product) => {
     setEditingProduct(prod);
     setName(prod.name);
-    setCategory(prod.category);
+    setCategory(normalizeCategory(prod.category));
     setBrand(prod.brand || "");
     setModel(prod.model || "");
     setDescription(prod.description || "");
@@ -144,36 +175,50 @@ export default function ProductsPage() {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    const normalizedCat = normalizeCategory(category);
+    if (normalizedCat.length < 2) {
+      toast.error("Category must be at least 2 characters.");
+      return;
+    }
+
+    setSubmitting(true);
     try {
       if (editingProduct) {
         const res = await productService.update(editingProduct.id, {
-          name,
-          category,
-          brand: brand || undefined,
-          model: model || undefined,
-          description: description || undefined,
+          name: name.trim(),
+          category: normalizedCat,
+          brand: brand.trim() || undefined,
+          model: model.trim() || undefined,
+          description: description.trim() || undefined,
         });
         setProducts((prev) =>
           prev.map((p) =>
             p.id === editingProduct.id ? { ...p, ...res.data } : p
           )
         );
+        setAllCategories((prev) =>
+          Array.from(new Set([...prev, normalizedCat])).sort((a, b) =>
+            a.localeCompare(b)
+          )
+        );
         toast.success(`Updated product "${res.data.name}".`);
       } else {
         const res = await productService.create({
-          name,
-          category,
-          brand: brand || undefined,
-          model: model || undefined,
-          description: description || undefined,
+          name: name.trim(),
+          category: normalizedCat,
+          brand: brand.trim() || undefined,
+          model: model.trim() || undefined,
+          description: description.trim() || undefined,
         });
         setProducts((prev) => [
           { ...res.data, stock: { totalAvailable: 0, new: 0, used: 0 } },
           ...prev,
         ]);
-        if (res.data.category && !allCategories.includes(res.data.category)) {
-          setAllCategories((prev) => [...prev, res.data.category]);
-        }
+        setAllCategories((prev) =>
+          Array.from(new Set([...prev, normalizedCat])).sort((a, b) =>
+            a.localeCompare(b)
+          )
+        );
         toast.success(`Added product "${res.data.name}".`);
       }
       setModalOpen(false);
@@ -181,18 +226,31 @@ export default function ProductsPage() {
       toast.error(
         err instanceof Error ? err.message : "Failed to save product."
       );
+    } finally {
+      setSubmitting(false);
     }
   };
 
-  const handleDelete = async (id: string) => {
+  const confirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
     try {
-      await productService.remove(id);
-      setProducts((prev) => prev.filter((p) => p.id !== id));
-      toast.success("Product deleted successfully.");
+      await productService.remove(deleteTarget.id);
+      setProducts((prev) => prev.filter((p) => p.id !== deleteTarget.id));
+      toast.success(`Deleted product "${deleteTarget.name}".`);
+      setDeleteTarget(null);
     } catch (err) {
+      const raw = err instanceof Error ? err.message : "";
+      const isConstraint =
+        /foreign key|constraint|referenced|inventory|purchase/i.test(raw) ||
+        (err instanceof ApiError && (err.status === 409 || err.status === 500));
       toast.error(
-        err instanceof Error ? err.message : "Delete requires OWNER role."
+        isConstraint
+          ? "Cannot delete this product because it already has serialized inventory or purchase history."
+          : raw || "Delete requires OWNER role."
       );
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -203,7 +261,7 @@ export default function ProductsPage() {
       setInspectedProduct(res.data);
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Could not load product details."
+        err instanceof Error ? err.message : "Could not load product units."
       );
     } finally {
       setInspectLoading(false);
@@ -232,24 +290,25 @@ export default function ProductsPage() {
     <AppShell
       title="Products"
       titleMuted="Catalog"
-      subtitle="Master hardware & SKU catalog (/api/v1/products)"
+      subtitle="Manage computer parts catalog, models, and available stock levels"
       actions={
-        <>
-          <div className="flex items-center gap-2 rounded-full bg-white px-3.5 py-2 border border-zinc-200/80">
-            <Search className="h-4 w-4 text-zinc-400" />
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          <div className="flex items-center gap-2 rounded-full bg-white px-3.5 py-2 border border-zinc-200/80 flex-1 sm:flex-initial">
+            <Search className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
             <input
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search name, brand, model..."
-              className="w-40 sm:w-48 bg-transparent text-xs text-zinc-800 outline-none"
+              className="w-full sm:w-44 bg-transparent text-xs text-zinc-800 outline-none"
             />
           </div>
           <button
             type="button"
             onClick={() => void fetchProducts(false)}
             aria-label="Refresh products"
-            className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-white text-zinc-600 border border-zinc-200/80 hover:bg-zinc-50 cursor-pointer"
+            title="Refresh products"
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-zinc-600 border border-zinc-200/80 hover:bg-zinc-50 cursor-pointer"
           >
             <RefreshCw
               className={`h-4 w-4 ${refreshing ? "animate-spin text-[#0D7A47]" : ""}`}
@@ -258,12 +317,14 @@ export default function ProductsPage() {
           <button
             type="button"
             onClick={openCreateModal}
-            className="inline-flex items-center gap-1.5 rounded-full bg-[#0D7A47] px-4 py-2 text-[13px] font-semibold text-white hover:bg-[#096138] cursor-pointer"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#0D7A47] h-9 w-9 sm:h-auto sm:w-auto justify-center sm:px-4 sm:py-2 text-[13px] font-semibold text-white hover:bg-[#096138] cursor-pointer"
+            aria-label="Add Product"
+            title="Add Product"
           >
             <PackagePlus className="h-4 w-4" />
-            <span>Add Product</span>
+            <span className="hidden sm:inline">Add Product</span>
           </button>
-        </>
+        </div>
       }
     >
       {error && (
@@ -275,56 +336,90 @@ export default function ProductsPage() {
       )}
 
       {/* Dynamic KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="gsap-bento-card rounded-[22px] bg-gradient-to-br from-[#0A7843] to-[#086336] p-4 sm:p-5 text-white shadow-[0_8px_20px_rgba(13,122,71,0.2)]">
-          <p className="text-[11.5px] font-medium text-emerald-100/85">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <div className="gsap-bento-card rounded-[20px] sm:rounded-[22px] bg-gradient-to-br from-[#0A7843] to-[#086336] p-3.5 sm:p-5 text-white shadow-[0_8px_20px_rgba(13,122,71,0.2)]">
+          <p className="text-[11px] sm:text-[11.5px] font-medium text-emerald-100/85">
             Total Products
           </p>
-          <div className="mt-1.5 text-[22px] sm:text-[26px] font-bold">
+          <div className="mt-1 sm:mt-1.5 text-[20px] sm:text-[26px] font-bold">
             <AnimatedNumber value={stats.totalProducts} />
           </div>
         </div>
-        <div className="gsap-bento-card bento-card p-4 sm:p-5">
-          <p className="text-[11.5px] font-medium text-zinc-400">
+        <div className="gsap-bento-card bento-card p-3.5 sm:p-5">
+          <p className="text-[11px] sm:text-[11.5px] font-medium text-zinc-400">
             Available Stock
           </p>
-          <div className="mt-1.5 text-[22px] sm:text-[26px] font-bold text-zinc-900">
+          <div className="mt-1 sm:mt-1.5 text-[20px] sm:text-[26px] font-bold text-zinc-900">
             <AnimatedNumber value={stats.totalAvailable} />
           </div>
         </div>
-        <div className="gsap-bento-card bento-card p-4 sm:p-5">
-          <p className="text-[11.5px] font-medium text-zinc-400">NEW Units</p>
-          <div className="mt-1.5 text-[22px] sm:text-[26px] font-bold text-[#0D7A47]">
+        <div className="gsap-bento-card bento-card p-3.5 sm:p-5">
+          <p className="text-[11px] sm:text-[11.5px] font-medium text-zinc-400">
+            NEW Units
+          </p>
+          <div className="mt-1 sm:mt-1.5 text-[20px] sm:text-[26px] font-bold text-[#0D7A47]">
             <AnimatedNumber value={stats.totalNew} />
           </div>
         </div>
-        <div className="gsap-bento-card bento-card p-4 sm:p-5">
-          <p className="text-[11.5px] font-medium text-zinc-400">USED Units</p>
-          <div className="mt-1.5 text-[22px] sm:text-[26px] font-bold text-zinc-700">
+        <div className="gsap-bento-card bento-card p-3.5 sm:p-5">
+          <p className="text-[11px] sm:text-[11.5px] font-medium text-zinc-400">
+            USED Units
+          </p>
+          <div className="mt-1 sm:mt-1.5 text-[20px] sm:text-[26px] font-bold text-zinc-700">
             <AnimatedNumber value={stats.totalUsed} />
           </div>
         </div>
       </div>
 
-      {/* Category Filter Pills */}
-      {allCategories.length > 0 && (
+      {/* Category Pills & View Toggle */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-1.5">
-          {(["ALL", ...allCategories] as const).map((cat) => (
-            <button
-              key={cat}
-              type="button"
-              onClick={() => setSelectedCategory(cat)}
-              className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
-                selectedCategory === cat
-                  ? "bg-[#0D7A47] text-white shadow-xs"
-                  : "bg-white text-zinc-600 border border-zinc-200/70 hover:text-zinc-900"
-              }`}
-            >
-              {cat}
-            </button>
-          ))}
+          {allCategories.length > 0 &&
+            (["ALL", ...allCategories] as const).map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setSelectedCategory(cat)}
+                className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                  selectedCategory === cat
+                    ? "bg-[#0D7A47] text-white shadow-xs"
+                    : "bg-white text-zinc-600 border border-zinc-200/70 hover:text-zinc-900"
+                }`}
+              >
+                {cat === "ALL" ? "All Parts" : cat}
+              </button>
+            ))}
         </div>
-      )}
+
+        <div className="flex items-center gap-1 rounded-full bg-white p-1 border border-zinc-200/80 ml-auto">
+          <button
+            type="button"
+            onClick={() => setViewMode("grid")}
+            aria-label="Grid cards view"
+            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-colors cursor-pointer ${
+              viewMode === "grid"
+                ? "bg-[#0D7A47] text-white"
+                : "text-zinc-500 hover:text-zinc-900"
+            }`}
+          >
+            <LayoutGrid className="h-3.5 w-3.5" />
+            <span>Grid</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode("table")}
+            aria-label="Compact table view"
+            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-colors cursor-pointer ${
+              viewMode === "table"
+                ? "bg-[#0D7A47] text-white"
+                : "text-zinc-500 hover:text-zinc-900"
+            }`}
+          >
+            <List className="h-3.5 w-3.5" />
+            <span>Table</span>
+          </button>
+        </div>
+      </div>
 
       {/* Create / Edit Product Modal */}
       <AnimatedModal
@@ -334,7 +429,7 @@ export default function ProductsPage() {
         subtitle={
           editingProduct
             ? `Updating ${editingProduct.name}`
-            : "Register a hardware item in the master catalog"
+            : "Register a computer part or hardware SKU in the catalog"
         }
         icon={<PackagePlus className="h-4 w-4" />}
       >
@@ -363,12 +458,30 @@ export default function ProductsPage() {
                 required
                 minLength={2}
                 value={category}
-                onChange={(e) => setCategory(e.target.value)}
-                placeholder="SSD"
-                className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
+                onChange={(e) => setCategory(e.target.value.toUpperCase())}
+                placeholder="SSD / RAM / GPU / CPU"
+                className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm uppercase outline-none focus:border-[#0D7A47] focus:bg-white"
               />
             </div>
           </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            {PART_CATEGORIES.map((preset) => (
+              <button
+                key={preset}
+                type="button"
+                onClick={() => setCategory(preset)}
+                className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors cursor-pointer ${
+                  normalizeCategory(category) === preset
+                    ? "bg-[#0D7A47] text-white"
+                    : "bg-zinc-100 text-zinc-600 hover:bg-zinc-200"
+                }`}
+              >
+                {preset}
+              </button>
+            ))}
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-medium text-zinc-600 mb-1">
@@ -397,13 +510,13 @@ export default function ProductsPage() {
           </div>
           <div>
             <label className="block text-xs font-medium text-zinc-600 mb-1">
-              Notes
+              Description
             </label>
             <input
               type="text"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="NVMe Gen4"
+              placeholder="NVMe Gen4 PCIe M.2"
               className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
             />
           </div>
@@ -417,24 +530,69 @@ export default function ProductsPage() {
             </button>
             <button
               type="submit"
-              className="rounded-full bg-[#0D7A47] px-5 py-2 text-xs font-semibold text-white hover:bg-[#096138] cursor-pointer"
+              disabled={submitting}
+              className="rounded-full bg-[#0D7A47] px-5 py-2 text-xs font-semibold text-white hover:bg-[#096138] disabled:opacity-60 cursor-pointer"
             >
-              {editingProduct ? "Update Product" : "Save Product"}
+              {submitting
+                ? "Saving..."
+                : editingProduct
+                  ? "Update Product"
+                  : "Save Product"}
             </button>
           </div>
         </form>
+      </AnimatedModal>
+
+      {/* Delete Confirmation Modal (OWNER Only) */}
+      <AnimatedModal
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        title="Delete Product"
+        subtitle="Confirm catalog item removal"
+        icon={<AlertTriangle className="h-4 w-4 text-red-600" />}
+        maxWidthClass="max-w-md"
+      >
+        {deleteTarget && (
+          <div className="space-y-4">
+            <p className="text-xs leading-relaxed text-zinc-600">
+              Are you sure you want to delete{" "}
+              <strong className="font-semibold text-zinc-900">
+                {deleteTarget.name}
+              </strong>
+              ? Products with existing serialized units or purchase history
+              cannot be deleted.
+            </p>
+            <div className="flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                className="rounded-full px-4 py-2 text-xs font-medium text-zinc-600 hover:bg-zinc-100 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => void confirmDelete()}
+                className="rounded-full bg-red-600 px-5 py-2 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-60 cursor-pointer"
+              >
+                {deleting ? "Deleting..." : "Delete Product"}
+              </button>
+            </div>
+          </div>
+        )}
       </AnimatedModal>
 
       {/* Product Available Units Inspector Modal */}
       <AnimatedModal
         open={Boolean(inspectedProduct) || inspectLoading}
         onClose={() => setInspectedProduct(null)}
-        title={inspectedProduct?.name || "Product Details"}
+        title={inspectedProduct?.name || "Available Serialized Units"}
         subtitle={
           inspectedProduct
-            ? `${inspectedProduct.category}${
+            ? `${normalizeCategory(inspectedProduct.category)}${
                 inspectedProduct.brand ? ` · ${inspectedProduct.brand}` : ""
-              }`
+              }${inspectedProduct.model ? ` (${inspectedProduct.model})` : ""}`
             : "Loading available serialized units..."
         }
         icon={<Boxes className="h-4 w-4" />}
@@ -444,43 +602,76 @@ export default function ProductsPage() {
             Loading available units...
           </p>
         ) : inspectedProduct ? (
-          <div className="space-y-3">
+          <div className="space-y-3.5">
             {inspectedProduct.description && (
               <p className="text-xs text-zinc-500">
                 {inspectedProduct.description}
               </p>
             )}
-            <p className="text-xs font-semibold text-zinc-700">
-              Available Serialized Units (
-              {inspectedProduct.inventoryItems?.length ?? 0})
-            </p>
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-semibold text-zinc-700">
+                Available Serialized Units (
+                {inspectedProduct.inventoryItems?.length ?? 0})
+              </p>
+              <Link
+                href={`/inventory?productId=${inspectedProduct.id}`}
+                onClick={() => setInspectedProduct(null)}
+                className="inline-flex items-center gap-1 rounded-full bg-[#E7F4ED] px-3 py-1 text-[11px] font-semibold text-[#0D7A47] hover:bg-[#d7eee2]"
+              >
+                <span>View All in Inventory</span>
+                <ArrowUpRight className="h-3 w-3" />
+              </Link>
+            </div>
             <div className="max-h-60 overflow-y-auto space-y-2 thin-scrollbar">
               {!inspectedProduct.inventoryItems ||
               inspectedProduct.inventoryItems.length === 0 ? (
-                <p className="rounded-xl bg-[#F8F9FA] py-5 text-center text-xs text-zinc-400">
-                  No available units in stock. Record a purchase to add units.
-                </p>
+                <div className="rounded-xl bg-[#F8F9FA] py-6 px-4 text-center space-y-2">
+                  <p className="text-xs text-zinc-500">
+                    No available units in stock right now.
+                  </p>
+                  <Link
+                    href="/purchases/new"
+                    onClick={() => setInspectedProduct(null)}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#0D7A47] hover:underline"
+                  >
+                    <span>Record a Purchase to restock →</span>
+                  </Link>
+                </div>
               ) : (
                 inspectedProduct.inventoryItems.map((unit) => (
                   <div
                     key={unit.id}
-                    className="flex items-center justify-between rounded-xl bg-[#F8F9FA] px-3.5 py-2.5 text-xs"
+                    className="flex items-center justify-between gap-3 rounded-xl bg-[#F8F9FA] px-3.5 py-2.5 text-xs"
                   >
-                    <div>
-                      <p className="font-mono font-semibold text-[#0D7A47]">
+                    <div className="min-w-0">
+                      <p className="font-mono font-semibold text-[#0D7A47] truncate">
                         {unit.serialNumber}
                       </p>
-                      <p className="text-[11px] text-zinc-400">
-                        {unit.condition} ·{" "}
-                        {new Date(unit.createdAt).toLocaleDateString()}
-                      </p>
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-500">
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                            unit.condition === "NEW"
+                              ? "bg-[#E7F4ED] text-[#0D7A47]"
+                              : "bg-zinc-200/70 text-zinc-700"
+                          }`}
+                        >
+                          {unit.condition}
+                        </span>
+                        <span>
+                          {unit.warrantyDays && unit.warrantyDays > 0
+                            ? `${unit.warrantyDays} Days Warranty`
+                            : "No Warranty"}
+                        </span>
+                      </div>
                     </div>
-                    <span className="font-semibold text-zinc-900 tabular-nums">
-                      ৳
-                      {Number(unit.purchasePrice).toLocaleString("en-US", {
-                        minimumFractionDigits: 2,
-                      })}
-                    </span>
+                    {isOwner && (
+                      <span className="font-semibold text-zinc-900 tabular-nums shrink-0">
+                        ৳
+                        {Number(unit.purchasePrice).toLocaleString("en-US", {
+                          minimumFractionDigits: 2,
+                        })}
+                      </span>
+                    )}
                   </div>
                 ))
               )}
@@ -489,82 +680,231 @@ export default function ProductsPage() {
         ) : null}
       </AnimatedModal>
 
-      {/* Dynamic Product Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-        {products.length === 0 ? (
-          <div className="gsap-bento-card bento-card p-8 col-span-full text-center text-sm text-zinc-400">
-            {loading ? "Loading products..." : "No products match your filter."}
-          </div>
-        ) : (
-          products.map((prod) => (
-            <div
-              key={prod.id}
-              className="gsap-bento-card bento-card p-5 flex flex-col justify-between gap-4"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-start gap-3">
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#E7F4ED] text-[#0D7A47]">
-                    <Tag className="h-4 w-4" />
-                  </span>
-                  <div>
-                    <h3 className="text-[15px] font-semibold text-zinc-900">
-                      {prod.name}
-                    </h3>
-                    <p className="text-xs text-zinc-500 mt-0.5">
-                      {prod.category}
-                      {prod.brand ? ` · ${prod.brand}` : ""}
-                      {prod.model ? ` (${prod.model})` : ""}
-                    </p>
-                    {prod.description && (
-                      <p className="text-[11.5px] text-zinc-400 mt-1">
-                        {prod.description}
-                      </p>
-                    )}
+      {/* Catalog Display (Grid Cards or Compact Table) */}
+      {viewMode === "grid" ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+          {products.length === 0 ? (
+            <div className="gsap-bento-card bento-card p-8 col-span-full text-center text-sm text-zinc-400">
+              {loading
+                ? "Loading products..."
+                : "No products match your filter."}
+            </div>
+          ) : (
+            products.map((prod) => {
+              const totalAvail = prod.stock?.totalAvailable ?? 0;
+              const isOutOfStock = totalAvail === 0;
+              return (
+                <div
+                  key={prod.id}
+                  className={`gsap-bento-card bento-card p-5 flex flex-col justify-between gap-4 ${
+                    isOutOfStock ? "border-amber-200/80" : ""
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-start gap-3 min-w-0">
+                      <span
+                        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
+                          isOutOfStock
+                            ? "bg-amber-50 text-amber-600"
+                            : "bg-[#E7F4ED] text-[#0D7A47]"
+                        }`}
+                      >
+                        <Tag className="h-4 w-4" />
+                      </span>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <h3 className="text-[15px] font-semibold text-zinc-900 truncate">
+                            {prod.name}
+                          </h3>
+                          {isOutOfStock && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200/80 px-2 py-0.5 text-[10px] font-semibold text-amber-700">
+                              <AlertTriangle className="h-2.5 w-2.5" />
+                              Out of Stock
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-zinc-500 mt-0.5 truncate">
+                          {normalizeCategory(prod.category)}
+                          {prod.brand ? ` · ${prod.brand}` : ""}
+                          {prod.model ? ` (${prod.model})` : ""}
+                        </p>
+                        {prod.description && (
+                          <p className="text-[11.5px] text-zinc-400 mt-1 line-clamp-2">
+                            {prod.description}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => openEditModal(prod)}
+                        aria-label={`Edit ${prod.name}`}
+                        className="rounded-full p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-800 transition-colors cursor-pointer"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                      {isOwner && (
+                        <button
+                          type="button"
+                          onClick={() => setDeleteTarget(prod)}
+                          aria-label={`Delete ${prod.name}`}
+                          className="rounded-full p-1.5 text-zinc-400 hover:bg-red-50 hover:text-red-600 transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 border-t border-zinc-100 pt-3 text-xs">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span
+                        className={`font-semibold tabular-nums ${
+                          isOutOfStock ? "text-amber-700" : "text-zinc-900"
+                        }`}
+                      >
+                        Available: {totalAvail}
+                      </span>
+                      <span className="rounded-full bg-[#E7F4ED] px-2 py-0.5 text-[10.5px] font-semibold text-[#0D7A47] tabular-nums">
+                        NEW {prod.stock?.new ?? 0}
+                      </span>
+                      <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-[10.5px] font-semibold text-zinc-700 tabular-nums">
+                        USED {prod.stock?.used ?? 0}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void handleInspectProduct(prod.id)}
+                      className="inline-flex shrink-0 items-center gap-1 font-semibold text-[#0D7A47] hover:underline cursor-pointer"
+                    >
+                      <Eye className="h-3.5 w-3.5" />
+                      <span>Units</span>
+                    </button>
                   </div>
                 </div>
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => openEditModal(prod)}
-                    aria-label={`Edit ${prod.name}`}
-                    className="rounded-full p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-800 transition-colors cursor-pointer"
+              );
+            })
+          )}
+        </div>
+      ) : (
+        <div className="gsap-bento-card bento-card p-4 sm:p-6 overflow-x-auto thin-scrollbar">
+          <table className="w-full min-w-[680px] text-left border-collapse">
+            <thead>
+              <tr className="text-[11.5px] font-medium text-zinc-400 border-b border-zinc-100">
+                <th className="pb-3">Product</th>
+                <th className="pb-3">Category</th>
+                <th className="pb-3">Brand / Model</th>
+                <th className="pb-3">Stock Split</th>
+                <th className="pb-3">Status</th>
+                <th className="pb-3 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-zinc-100">
+              {loading ? (
+                <tr>
+                  <td
+                    colSpan={6}
+                    className="py-8 text-center text-sm text-zinc-400"
                   >
-                    <Pencil className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleDelete(prod.id)}
-                    aria-label={`Delete ${prod.name}`}
-                    className="rounded-full p-1.5 text-zinc-400 hover:bg-red-50 hover:text-red-600 transition-colors cursor-pointer"
+                    Loading products...
+                  </td>
+                </tr>
+              ) : products.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={6}
+                    className="py-8 text-center text-sm text-zinc-400"
                   >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between border-t border-zinc-100 pt-3 text-xs">
-                <span className="text-zinc-500">
-                  Available:{" "}
-                  <strong className="text-zinc-900">
-                    {prod.stock?.totalAvailable ?? 0}
-                  </strong>{" "}
-                  <span className="text-zinc-400">
-                    (NEW {prod.stock?.new ?? 0} · USED {prod.stock?.used ?? 0})
-                  </span>
-                </span>
-                <button
-                  type="button"
-                  onClick={() => void handleInspectProduct(prod.id)}
-                  className="inline-flex items-center gap-1 font-semibold text-[#0D7A47] hover:underline cursor-pointer"
-                >
-                  <Eye className="h-3.5 w-3.5" />
-                  <span>Units</span>
-                </button>
-              </div>
-            </div>
-          ))
-        )}
-      </div>
+                    No products match your filter.
+                  </td>
+                </tr>
+              ) : (
+                products.map((prod) => {
+                  const totalAvail = prod.stock?.totalAvailable ?? 0;
+                  const isOutOfStock = totalAvail === 0;
+                  return (
+                    <tr key={prod.id} className="hover:bg-zinc-50/70">
+                      <td className="py-3 pr-4">
+                        <p className="text-[13px] font-semibold text-zinc-900">
+                          {prod.name}
+                        </p>
+                        {prod.description && (
+                          <p className="text-[11px] text-zinc-400 truncate max-w-xs">
+                            {prod.description}
+                          </p>
+                        )}
+                      </td>
+                      <td className="py-3 pr-4">
+                        <span className="rounded-full bg-[#F5F6F8] px-2.5 py-0.5 text-[11px] font-semibold text-zinc-700">
+                          {normalizeCategory(prod.category)}
+                        </span>
+                      </td>
+                      <td className="py-3 pr-4 text-xs text-zinc-600">
+                        {prod.brand || "—"}
+                        {prod.model ? ` · ${prod.model}` : ""}
+                      </td>
+                      <td className="py-3 pr-4">
+                        <div className="flex items-center gap-1.5 text-[11px]">
+                          <span className="rounded-full bg-[#E7F4ED] px-2 py-0.5 font-semibold text-[#0D7A47] tabular-nums">
+                            NEW {prod.stock?.new ?? 0}
+                          </span>
+                          <span className="rounded-full bg-zinc-100 px-2 py-0.5 font-semibold text-zinc-700 tabular-nums">
+                            USED {prod.stock?.used ?? 0}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="py-3 pr-4">
+                        {isOutOfStock ? (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200/80 px-2.5 py-0.5 text-[11px] font-semibold text-amber-700">
+                            <AlertTriangle className="h-3 w-3" />
+                            Out of Stock
+                          </span>
+                        ) : (
+                          <span className="rounded-full bg-[#E7F4ED] px-2.5 py-0.5 text-[11px] font-semibold text-[#0D7A47] tabular-nums">
+                            {totalAvail} Available
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-3 text-right">
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => void handleInspectProduct(prod.id)}
+                            className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold text-[#0D7A47] hover:bg-[#E7F4ED] cursor-pointer"
+                          >
+                            <Eye className="h-3.5 w-3.5" />
+                            <span>Units</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(prod)}
+                            aria-label={`Edit ${prod.name}`}
+                            className="rounded-full p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-800 cursor-pointer"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
+                          {isOwner && (
+                            <button
+                              type="button"
+                              onClick={() => setDeleteTarget(prod)}
+                              aria-label={`Delete ${prod.name}`}
+                              className="rounded-full p-1.5 text-zinc-400 hover:bg-red-50 hover:text-red-600 cursor-pointer"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
     </AppShell>
   );
 }

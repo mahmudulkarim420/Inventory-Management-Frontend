@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import gsap from "gsap";
-import { Calendar, ChevronDown, Plus, Check } from "lucide-react";
+import { ArrowDownLeft, Calendar, Check, ChevronDown, Plus } from "lucide-react";
 import { DateRangePresetId } from "@/types/inventory";
 
 export const DASHBOARD_PERIOD_LABELS: Record<DateRangePresetId, string> = {
@@ -14,10 +15,8 @@ export const DASHBOARD_PERIOD_LABELS: Record<DateRangePresetId, string> = {
 
 interface DashboardHeaderProps {
   userName?: string;
-  isLiveBackend?: boolean;
   selectedRange: DateRangePresetId;
   onChangeRange: (range: DateRangePresetId) => void;
-  onOpenAddModal: () => void;
 }
 
 const PRESET_ORDER: DateRangePresetId[] = [
@@ -29,14 +28,11 @@ const PRESET_ORDER: DateRangePresetId[] = [
 
 export function DashboardHeader({
   userName = "Owner",
-  isLiveBackend = false,
   selectedRange,
   onChangeRange,
-  onOpenAddModal,
 }: DashboardHeaderProps) {
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
-  const plusIconRef = useRef<SVGSVGElement>(null);
 
   useEffect(() => {
     if (!dropdownOpen || !dropdownRef.current) return;
@@ -64,40 +60,16 @@ export function DashboardHeader({
     return () => ctx.revert();
   }, [dropdownOpen]);
 
-  const handleAddHover = (enter: boolean) => {
-    if (!plusIconRef.current) return;
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    gsap.to(plusIconRef.current, {
-      rotate: enter ? 90 : 0,
-      duration: 0.28,
-      ease: "power2.out",
-    });
-  };
-
   return (
     <div className="gsap-header relative z-20 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-      <div className="flex flex-wrap items-center gap-2.5">
+      <div>
         <h1 className="text-[24px] sm:text-[31px] font-medium tracking-[-0.02em] text-zinc-900">
           Welcome Back,{" "}
           <span className="font-normal text-zinc-400">{userName}</span>
         </h1>
-        <span
-          className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold ${
-            isLiveBackend
-              ? "bg-[#E7F4ED] text-[#0D7A47]"
-              : "bg-zinc-200/70 text-zinc-600"
-          }`}
-        >
-          <span
-            className={`h-1.5 w-1.5 rounded-full ${
-              isLiveBackend ? "bg-[#0D7A47]" : "bg-zinc-400"
-            }`}
-          />
-          {isLiveBackend ? "Live API" : "Connecting"}
-        </span>
       </div>
 
-      <div className="flex flex-nowrap items-center gap-2 sm:gap-2.5 w-full sm:w-auto">
+      <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 w-full sm:w-auto">
         {/* Date Range Pill */}
         <div className="relative min-w-0 flex-1 sm:flex-initial">
           <button
@@ -105,8 +77,13 @@ export function DashboardHeader({
             onClick={() => setDropdownOpen((prev) => !prev)}
             className="flex w-full sm:w-auto items-center justify-between sm:justify-start gap-1.5 sm:gap-2.5 rounded-full bg-white px-3 py-2 sm:px-4 sm:py-2.5 text-[11.5px] sm:text-[13px] font-medium text-zinc-700 border border-zinc-200/80 shadow-[0_1px_6px_rgba(15,23,42,0.03)] transition-all duration-200 hover:bg-zinc-50 active:scale-[0.98] cursor-pointer"
           >
-            <Calendar className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0 text-zinc-500" strokeWidth={1.8} />
-            <span className="truncate">{DASHBOARD_PERIOD_LABELS[selectedRange]}</span>
+            <Calendar
+              className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0 text-zinc-500"
+              strokeWidth={1.8}
+            />
+            <span className="truncate">
+              {DASHBOARD_PERIOD_LABELS[selectedRange]}
+            </span>
             <ChevronDown
               className={`h-3.5 w-3.5 shrink-0 text-zinc-400 transition-transform duration-200 ${
                 dropdownOpen ? "rotate-180" : ""
@@ -145,17 +122,22 @@ export function DashboardHeader({
           )}
         </div>
 
-        {/* + Add New Item Pill */}
-        <button
-          type="button"
-          onClick={onOpenAddModal}
-          onMouseEnter={() => handleAddHover(true)}
-          onMouseLeave={() => handleAddHover(false)}
-          className="flex shrink-0 items-center gap-1.5 sm:gap-2 rounded-full bg-white px-3 py-2 sm:px-4 sm:py-2.5 text-[11.5px] sm:text-[13px] font-medium text-zinc-800 border border-zinc-200/80 shadow-[0_1px_6px_rgba(15,23,42,0.03)] transition-all duration-200 hover:border-[#0D7A47]/40 hover:bg-[#F7FBF9] hover:text-[#0D7A47] active:scale-[0.98] whitespace-nowrap cursor-pointer"
+        {/* Direct Shop Actions */}
+        <Link
+          href="/purchases"
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-white px-3.5 py-2 sm:px-4 sm:py-2.5 text-[11.5px] sm:text-[13px] font-medium text-zinc-800 border border-zinc-200/80 shadow-[0_1px_6px_rgba(15,23,42,0.03)] transition-all duration-200 hover:border-[#0D7A47]/40 hover:bg-[#F7FBF9] hover:text-[#0D7A47] whitespace-nowrap"
         >
-          <Plus ref={plusIconRef} className="h-3.5 w-3.5 sm:h-4 sm:w-4" strokeWidth={2} />
-          <span>Add New Item</span>
-        </button>
+          <ArrowDownLeft className="h-3.5 w-3.5 sm:h-4 sm:w-4" strokeWidth={2} />
+          <span>+ Record Purchase</span>
+        </Link>
+
+        <Link
+          href="/sales"
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#0D7A47] px-3.5 py-2 sm:px-4 sm:py-2.5 text-[11.5px] sm:text-[13px] font-semibold text-white shadow-[0_4px_14px_rgba(13,122,71,0.25)] transition-all duration-200 hover:bg-[#096138] whitespace-nowrap"
+        >
+          <Plus className="h-3.5 w-3.5 sm:h-4 sm:w-4" strokeWidth={2.2} />
+          <span>New Sale</span>
+        </Link>
       </div>
     </div>
   );

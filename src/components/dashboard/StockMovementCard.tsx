@@ -23,7 +23,7 @@ export function StockMovementCard({
   onInspect,
 }: StockMovementCardProps) {
   const [granularity, setGranularity] =
-    useState<MovementGranularity>("Annually");
+    useState<MovementGranularity>("Monthly");
   const activeData = granularity === "Monthly" ? monthlyData : annualData;
 
   const maxScale = activeData[0]?.maxScale ?? 10;

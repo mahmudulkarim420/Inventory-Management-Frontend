@@ -1,16 +1,28 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { useSearchParams } from "next/navigation";
 import {
   ArrowDownLeft,
-  Plus,
-  RefreshCw,
-  Trash2,
-  Eye,
   Building2,
   Calendar,
+  Copy,
+  Eye,
+  Plus,
+  RefreshCw,
+  ShieldCheck,
+  Trash2,
+  UserCheck,
 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
+import { useAuth } from "@/components/auth/AuthGuard";
 import { AnimatedModal } from "@/components/ui/AnimatedModal";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { BackendNotice } from "@/components/ui/BackendNotice";
@@ -42,14 +54,18 @@ const EMPTY_ITEM: DraftPurchaseItem = {
   warrantyDays: "365",
 };
 
-export default function PurchasesPage() {
+function PurchasesPageContent() {
   const toast = useToast();
+  const searchParams = useSearchParams();
+  const initialSupplierId = searchParams.get("supplierId") ?? "";
+  const { isOwner } = useAuth();
+
   const [purchases, setPurchases] = useState<PurchaseOrder[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
 
   // Live backend filter state
-  const [supplierFilter, setSupplierFilter] = useState("");
+  const [supplierFilter, setSupplierFilter] = useState(initialSupplierId);
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
 
@@ -59,19 +75,36 @@ export default function PurchasesPage() {
     null
   );
 
-  // Create Purchase Modal (multi-item)
-  const [showForm, setShowForm] = useState(false);
-  const [supplierId, setSupplierId] = useState("");
+  // Create Purchase Modal (auto-opens if navigated with ?supplierId=)
+  const [showForm, setShowForm] = useState(Boolean(initialSupplierId));
+  const [submitting, setSubmitting] = useState(false);
+  const [supplierId, setSupplierId] = useState(initialSupplierId);
   const [invoiceNumber, setInvoiceNumber] = useState("");
+  const [purchaseDate, setPurchaseDate] = useState(() =>
+    new Date().toISOString().slice(0, 10)
+  );
   const [notes, setNotes] = useState("");
   const [draftItems, setDraftItems] = useState<DraftPurchaseItem[]>([
     { ...EMPTY_ITEM },
   ]);
 
-  // Purchase Inspector Modal (GET /purchases/:id)
+  const serialInputRefs = useRef<Record<number, HTMLInputElement | null>>({});
+
+  // Purchase Voucher Detail Modal (GET /purchases/:id)
   const [inspectedPurchase, setInspectedPurchase] =
     useState<PurchaseOrder | null>(null);
   const [inspectLoading, setInspectLoading] = useState(false);
+
+  const dateBounds = useMemo(() => {
+    return {
+      startIso: startDate
+        ? new Date(`${startDate}T00:00:00.000Z`).toISOString()
+        : undefined,
+      endIso: endDate
+        ? new Date(`${endDate}T23:59:59.999Z`).toISOString()
+        : undefined,
+    };
+  }, [startDate, endDate]);
 
   const fetchAll = useCallback(
     async (silent = false) => {
@@ -80,8 +113,8 @@ export default function PurchasesPage() {
         const [pur, sup, prod] = await Promise.all([
           purchaseService.getAll({
             supplierId: supplierFilter || undefined,
-            startDate: startDate || undefined,
-            endDate: endDate || undefined,
+            startDate: dateBounds.startIso,
+            endDate: dateBounds.endIso,
           }),
           supplierService.getAll(),
           productService.getAll(),
@@ -101,7 +134,7 @@ export default function PurchasesPage() {
         setRefreshing(false);
       }
     },
-    [supplierFilter, startDate, endDate]
+    [supplierFilter, dateBounds]
   );
 
   useEffect(() => {
@@ -109,8 +142,8 @@ export default function PurchasesPage() {
     Promise.all([
       purchaseService.getAll({
         supplierId: supplierFilter || undefined,
-        startDate: startDate || undefined,
-        endDate: endDate || undefined,
+        startDate: dateBounds.startIso,
+        endDate: dateBounds.endIso,
       }),
       supplierService.getAll(),
       productService.getAll(),
@@ -136,7 +169,7 @@ export default function PurchasesPage() {
     return () => {
       active = false;
     };
-  }, [supplierFilter, startDate, endDate]);
+  }, [supplierFilter, dateBounds]);
 
   const handleInspect = async (id: string) => {
     setInspectLoading(true);
@@ -161,12 +194,53 @@ export default function PurchasesPage() {
     );
   };
 
+  const handleDuplicateRow = (idx: number) => {
+    const source = draftItems[idx];
+    if (!source) return;
+    const nextIdx = idx + 1;
+    const cloned: DraftPurchaseItem = {
+      productId: source.productId,
+      serialNumber: "",
+      condition: source.condition,
+      purchasePrice: source.purchasePrice,
+      warrantyDays: source.warrantyDays,
+    };
+    setDraftItems((prev) => [
+      ...prev.slice(0, nextIdx),
+      cloned,
+      ...prev.slice(nextIdx),
+    ]);
+    requestAnimationFrame(() => {
+      serialInputRefs.current[nextIdx]?.focus();
+    });
+  };
+
+  const openCreateModal = () => {
+    if (!supplierId && supplierFilter) {
+      setSupplierId(supplierFilter);
+    }
+    setInvoiceNumber("");
+    setPurchaseDate(new Date().toISOString().slice(0, 10));
+    setNotes("");
+    setDraftItems([{ ...EMPTY_ITEM, productId: products[0]?.id || "" }]);
+    setShowForm(true);
+  };
+
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!supplierId) {
+      toast.error("Select a supplier first.");
+      return;
+    }
+
+    setSubmitting(true);
     try {
       const res = await purchaseService.create({
         supplierId,
         invoiceNumber: invoiceNumber.trim() || undefined,
+        purchaseDate: purchaseDate
+          ? new Date(`${purchaseDate}T12:00:00.000Z`).toISOString()
+          : undefined,
         notes: notes.trim() || undefined,
         items: draftItems.map((item) => ({
           productId: item.productId,
@@ -178,26 +252,22 @@ export default function PurchasesPage() {
             : undefined,
         })),
       });
-      setPurchases((prev) => [
-        {
-          ...res.data,
-          _count: { items: res.data.items?.length ?? draftItems.length },
-        },
-        ...prev,
-      ]);
       setInvoiceNumber("");
       setNotes("");
       setDraftItems([{ ...EMPTY_ITEM }]);
       setShowForm(false);
       toast.success(
-        `Purchase recorded (${draftItems.length} serialized unit${
-          draftItems.length > 1 ? "s" : ""
+        `Purchase recorded (${res.data.items?.length ?? draftItems.length} serialized unit${
+          (res.data.items?.length ?? draftItems.length) === 1 ? "" : "s"
         } added to stock).`
       );
+      await fetchAll(true);
     } catch (err) {
       toast.error(
         err instanceof Error ? err.message : "Failed to save purchase."
       );
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -230,13 +300,14 @@ export default function PurchasesPage() {
     <AppShell
       title="Purchases"
       titleMuted="Inbound"
-      subtitle="Supplier purchase orders & serialized stock intake (/api/v1/purchases)"
+      subtitle="Record supplier purchases, unit costs, and serialized stock intake"
       actions={
-        <>
+        <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={() => void fetchAll(false)}
             aria-label="Refresh purchases"
+            title="Refresh purchases"
             className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-white text-zinc-600 border border-zinc-200/80 hover:bg-zinc-50 cursor-pointer"
           >
             <RefreshCw
@@ -245,13 +316,13 @@ export default function PurchasesPage() {
           </button>
           <button
             type="button"
-            onClick={() => setShowForm(true)}
+            onClick={openCreateModal}
             className="inline-flex items-center gap-1.5 rounded-full bg-[#0D7A47] px-4 py-2 text-[13px] font-semibold text-white hover:bg-[#096138] cursor-pointer"
           >
             <Plus className="h-4 w-4" />
             <span>New Purchase</span>
           </button>
-        </>
+        </div>
       }
     >
       {error && (
@@ -262,21 +333,31 @@ export default function PurchasesPage() {
         />
       )}
 
-      {/* Dynamic KPI Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="gsap-bento-card rounded-[22px] bg-gradient-to-br from-[#0A7843] to-[#086336] p-4 sm:p-5 text-white shadow-[0_8px_20px_rgba(13,122,71,0.2)]">
-          <p className="text-[11.5px] font-medium text-emerald-100/85">
-            Total Purchase Spend
-          </p>
-          <div className="mt-1.5 text-[24px] sm:text-[28px] font-bold">
-            <AnimatedNumber value={stats.totalSpend} decimals={2} prefix="৳" />
+      {/* Dynamic KPI Strip (Total Purchase Spend restricted to OWNER) */}
+      <div
+        className={`grid gap-3 sm:gap-4 ${
+          isOwner ? "grid-cols-1 sm:grid-cols-3" : "grid-cols-2"
+        }`}
+      >
+        {isOwner && (
+          <div className="gsap-bento-card rounded-[20px] sm:rounded-[22px] bg-gradient-to-br from-[#0A7843] to-[#086336] p-4 sm:p-5 text-white shadow-[0_8px_20px_rgba(13,122,71,0.2)]">
+            <p className="text-[11.5px] font-medium text-emerald-100/85">
+              Total Purchase Spend
+            </p>
+            <div className="mt-1.5 text-[22px] sm:text-[26px] font-bold">
+              <AnimatedNumber
+                value={stats.totalSpend}
+                decimals={2}
+                prefix="৳"
+              />
+            </div>
           </div>
-        </div>
+        )}
         <div className="gsap-bento-card bento-card p-4 sm:p-5">
           <p className="text-[11.5px] font-medium text-zinc-400">
             Purchase Orders
           </p>
-          <div className="mt-1.5 text-[24px] sm:text-[28px] font-bold text-zinc-900">
+          <div className="mt-1.5 text-[22px] sm:text-[26px] font-bold text-zinc-900">
             <AnimatedNumber value={stats.orderCount} />
           </div>
         </div>
@@ -284,7 +365,7 @@ export default function PurchasesPage() {
           <p className="text-[11.5px] font-medium text-zinc-400">
             Units Purchased
           </p>
-          <div className="mt-1.5 text-[24px] sm:text-[28px] font-bold text-[#0D7A47]">
+          <div className="mt-1.5 text-[22px] sm:text-[26px] font-bold text-[#0D7A47]">
             <AnimatedNumber value={stats.totalUnits} />
           </div>
         </div>
@@ -300,7 +381,7 @@ export default function PurchasesPage() {
         maxWidthClass="max-w-2xl"
       >
         <form onSubmit={handleCreate} className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-medium text-zinc-600 mb-1">
                 Supplier
@@ -321,14 +402,28 @@ export default function PurchasesPage() {
             </div>
             <div>
               <label className="block text-xs font-medium text-zinc-600 mb-1">
-                Invoice # (optional)
+                Supplier Invoice # (optional)
               </label>
               <input
                 type="text"
                 value={invoiceNumber}
                 onChange={(e) => setInvoiceNumber(e.target.value)}
                 placeholder="PUR-2026-01"
-                className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
+                className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-zinc-600 mb-1">
+                Purchase Date
+              </label>
+              <input
+                type="date"
+                value={purchaseDate}
+                onChange={(e) => setPurchaseDate(e.target.value)}
+                className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
               />
             </div>
             <div>
@@ -340,7 +435,7 @@ export default function PurchasesPage() {
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 placeholder="Batch intake"
-                className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
+                className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
               />
             </div>
           </div>
@@ -353,7 +448,10 @@ export default function PurchasesPage() {
               <button
                 type="button"
                 onClick={() =>
-                  setDraftItems((prev) => [...prev, { ...EMPTY_ITEM }])
+                  setDraftItems((prev) => [
+                    ...prev,
+                    { ...EMPTY_ITEM, productId: products[0]?.id || "" },
+                  ])
                 }
                 className="inline-flex items-center gap-1 rounded-full bg-[#E7F4ED] px-3 py-1 text-[11px] font-semibold text-[#0D7A47] hover:bg-[#d5ecdf] cursor-pointer"
               >
@@ -386,6 +484,9 @@ export default function PurchasesPage() {
                       ))}
                     </select>
                     <input
+                      ref={(el) => {
+                        serialInputRefs.current[idx] = el;
+                      }}
                       type="text"
                       required
                       minLength={2}
@@ -394,10 +495,10 @@ export default function PurchasesPage() {
                         updateDraftItem(idx, { serialNumber: e.target.value })
                       }
                       placeholder="Serial Number (e.g. SN-1001)"
-                      className="w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs outline-none focus:border-[#0D7A47]"
+                      className="w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 font-mono text-xs outline-none focus:border-[#0D7A47]"
                     />
                   </div>
-                  <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 items-center">
+                  <div className="grid grid-cols-[1fr_1fr_1fr_auto] gap-2 items-center">
                     <select
                       value={item.condition}
                       onChange={(e) =>
@@ -420,7 +521,7 @@ export default function PurchasesPage() {
                       onChange={(e) =>
                         updateDraftItem(idx, { purchasePrice: e.target.value })
                       }
-                      placeholder="Cost BDT"
+                      placeholder="Cost (৳)"
                       className="rounded-xl border border-zinc-200 bg-white px-2.5 py-2 text-xs outline-none focus:border-[#0D7A47]"
                     />
                     <input
@@ -433,20 +534,32 @@ export default function PurchasesPage() {
                       placeholder="Warranty days"
                       className="rounded-xl border border-zinc-200 bg-white px-2.5 py-2 text-xs outline-none focus:border-[#0D7A47]"
                     />
-                    {draftItems.length > 1 && (
+                    <div className="flex items-center justify-end gap-1">
                       <button
                         type="button"
-                        onClick={() =>
-                          setDraftItems((prev) =>
-                            prev.filter((_, i) => i !== idx)
-                          )
-                        }
-                        aria-label="Remove item row"
-                        className="justify-self-end rounded-full p-1.5 text-zinc-400 hover:bg-red-50 hover:text-red-600 cursor-pointer"
+                        onClick={() => handleDuplicateRow(idx)}
+                        title="Duplicate Row"
+                        aria-label="Duplicate Row"
+                        className="inline-flex items-center gap-1 rounded-full bg-[#E7F4ED] px-2.5 py-1.5 text-[11px] font-semibold text-[#0D7A47] hover:bg-[#d5ecdf] cursor-pointer"
                       >
-                        <Trash2 className="h-3.5 w-3.5" />
+                        <Copy className="h-3 w-3" />
+                        <span className="hidden sm:inline">Duplicate</span>
                       </button>
-                    )}
+                      {draftItems.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDraftItems((prev) =>
+                              prev.filter((_, i) => i !== idx)
+                            )
+                          }
+                          aria-label="Remove item row"
+                          className="rounded-full p-1.5 text-zinc-400 hover:bg-red-50 hover:text-red-600 cursor-pointer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
               ))}
@@ -457,7 +570,10 @@ export default function PurchasesPage() {
             <p className="text-xs text-zinc-500">
               Order Total:{" "}
               <strong className="text-sm text-zinc-900 tabular-nums">
-                ৳{draftTotal.toLocaleString("en-US", { minimumFractionDigits: 2 })}
+                ৳
+                {draftTotal.toLocaleString("en-US", {
+                  minimumFractionDigits: 2,
+                })}
               </strong>
             </p>
             <div className="flex items-center gap-2">
@@ -470,95 +586,157 @@ export default function PurchasesPage() {
               </button>
               <button
                 type="submit"
-                className="rounded-full bg-[#0D7A47] px-5 py-2 text-xs font-semibold text-white hover:bg-[#096138] cursor-pointer"
+                disabled={submitting}
+                className="rounded-full bg-[#0D7A47] px-5 py-2 text-xs font-semibold text-white hover:bg-[#096138] disabled:opacity-60 cursor-pointer"
               >
-                Save Purchase
+                {submitting ? "Saving..." : "Save Purchase"}
               </button>
             </div>
           </div>
         </form>
       </AnimatedModal>
 
-      {/* Purchase Details Inspector Modal (GET /purchases/:id) */}
+      {/* Purchase Voucher Detail Modal (GET /purchases/:id) */}
       <AnimatedModal
         open={Boolean(inspectedPurchase) || inspectLoading}
         onClose={() => setInspectedPurchase(null)}
         title={
-          inspectedPurchase?.invoiceNumber ||
-          (inspectedPurchase
-            ? `Order #${inspectedPurchase.id.slice(0, 8)}`
-            : "Purchase Order")
+          inspectedPurchase?.invoiceNumber?.trim() || "Internal / No Ref"
         }
         subtitle={
-          inspectedPurchase?.supplier?.name || "Loading purchase details..."
+          inspectedPurchase?.supplier?.name || "Loading purchase voucher..."
         }
         icon={<ArrowDownLeft className="h-4 w-4" />}
+        maxWidthClass="max-w-xl"
       >
         {inspectLoading && !inspectedPurchase ? (
-          <p className="py-6 text-center text-sm text-zinc-400">
-            Loading purchase order items...
+          <p className="py-8 text-center text-sm text-zinc-400">
+            Loading purchase voucher details...
           </p>
         ) : inspectedPurchase ? (
           <div className="space-y-4 text-xs">
-            <div className="grid grid-cols-2 gap-3 rounded-2xl bg-[#F7F8FA] p-3.5">
-              <div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-2xl bg-[#F7F8FA] p-4">
+              <div className="space-y-1">
                 <p className="text-zinc-400 flex items-center gap-1">
                   <Building2 className="h-3 w-3" />
-                  <span>Supplier</span>
+                  <span>Supplier Details</span>
                 </p>
-                <p className="mt-0.5 font-semibold text-zinc-900">
+                <p className="font-semibold text-zinc-900 text-[13px]">
                   {inspectedPurchase.supplier?.name || "—"}
                 </p>
+                {inspectedPurchase.supplier?.phone && (
+                  <p className="text-zinc-500">
+                    {inspectedPurchase.supplier.phone}
+                  </p>
+                )}
+                {inspectedPurchase.supplier?.address && (
+                  <p className="text-zinc-400">
+                    {inspectedPurchase.supplier.address}
+                  </p>
+                )}
               </div>
-              <div>
+
+              <div className="space-y-1">
                 <p className="text-zinc-400 flex items-center gap-1">
                   <Calendar className="h-3 w-3" />
-                  <span>Date &amp; Total</span>
+                  <span>Voucher Info</span>
                 </p>
-                <p className="mt-0.5 font-semibold text-[#0D7A47] tabular-nums">
-                  {new Date(inspectedPurchase.purchaseDate).toLocaleDateString()}{" "}
-                  · ৳
-                  {Number(inspectedPurchase.totalAmount).toLocaleString(
-                    "en-US",
-                    { minimumFractionDigits: 2 }
-                  )}
+                <p className="text-zinc-700">
+                  Invoice:{" "}
+                  <strong className="font-semibold text-zinc-900">
+                    {inspectedPurchase.invoiceNumber?.trim() ||
+                      "Internal / No Ref"}
+                  </strong>
                 </p>
+                <p className="text-zinc-700">
+                  Date:{" "}
+                  <strong className="font-semibold text-zinc-900">
+                    {new Date(
+                      inspectedPurchase.purchaseDate
+                    ).toLocaleDateString()}
+                  </strong>
+                </p>
+                {inspectedPurchase.createdBy?.name && (
+                  <p className="text-zinc-500 flex items-center gap-1">
+                    <UserCheck className="h-3 w-3" />
+                    <span>Recorded By: {inspectedPurchase.createdBy.name}</span>
+                  </p>
+                )}
+                {isOwner && (
+                  <p className="font-bold text-[#0D7A47] text-sm pt-0.5 tabular-nums">
+                    Total: ৳
+                    {Number(inspectedPurchase.totalAmount).toLocaleString(
+                      "en-US",
+                      { minimumFractionDigits: 2 }
+                    )}
+                  </p>
+                )}
               </div>
             </div>
 
             {inspectedPurchase.notes && (
-              <p className="text-zinc-500">Notes: {inspectedPurchase.notes}</p>
+              <p className="rounded-xl bg-[#F8F9FA] px-3.5 py-2.5 text-zinc-600">
+                <strong className="font-semibold text-zinc-800">Notes:</strong>{" "}
+                {inspectedPurchase.notes}
+              </p>
             )}
 
-            <div className="space-y-2 max-h-56 overflow-y-auto thin-scrollbar">
-              <p className="font-semibold text-zinc-700">
-                Purchased Units ({inspectedPurchase.items?.length ?? 0})
+            <div className="space-y-2">
+              <p className="font-semibold text-zinc-700 flex items-center gap-1.5">
+                <ShieldCheck className="h-3.5 w-3.5 text-[#0D7A47]" />
+                <span>
+                  Serialized Units Received (
+                  {inspectedPurchase.items?.length ?? 0})
+                </span>
               </p>
-              {(inspectedPurchase.items || []).map((unit) => (
-                <div
-                  key={unit.id}
-                  className="flex items-center justify-between rounded-xl bg-[#F8F9FA] px-3 py-2.5"
-                >
-                  <div>
-                    <p className="font-semibold text-zinc-900">
-                      {unit.product?.name || "Hardware Unit"}
-                    </p>
-                    <p className="font-mono text-[11px] text-[#0D7A47]">
-                      {unit.serialNumber} · {unit.condition} ({unit.status})
-                    </p>
+              <div className="space-y-2 max-h-56 overflow-y-auto thin-scrollbar pr-1">
+                {(inspectedPurchase.items || []).map((unit) => (
+                  <div
+                    key={unit.id}
+                    className="flex items-center justify-between gap-2 rounded-xl bg-[#F8F9FA] px-3.5 py-2.5"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-semibold text-zinc-900 truncate">
+                        {unit.product?.name || "Hardware Unit"}
+                      </p>
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                        <span className="font-mono text-[11px] font-semibold text-[#0D7A47]">
+                          {unit.serialNumber}
+                        </span>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                            unit.condition === "NEW"
+                              ? "bg-[#E7F4ED] text-[#0D7A47]"
+                              : "bg-zinc-200/80 text-zinc-700"
+                          }`}
+                        >
+                          {unit.condition}
+                        </span>
+                        <span className="text-[11px] text-zinc-500">
+                          {unit.warrantyDays && unit.warrantyDays > 0
+                            ? `${unit.warrantyDays}d warranty`
+                            : "No Warranty"}
+                        </span>
+                      </div>
+                    </div>
+                    {isOwner && (
+                      <span className="font-semibold text-zinc-900 tabular-nums shrink-0">
+                        ৳
+                        {Number(unit.purchasePrice).toLocaleString("en-US", {
+                          minimumFractionDigits: 2,
+                        })}
+                      </span>
+                    )}
                   </div>
-                  <span className="font-semibold text-zinc-900 tabular-nums">
-                    ৳{Number(unit.purchasePrice).toFixed(2)}
-                  </span>
-                </div>
-              ))}
+                ))}
+              </div>
             </div>
           </div>
         ) : null}
       </AnimatedModal>
 
       {/* Purchases List + Server-Side Filters */}
-      <div className="gsap-bento-card bento-card p-5 sm:p-6">
+      <div className="gsap-bento-card bento-card p-4 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-2.5 pb-4 border-b border-zinc-100">
           <select
             value={supplierFilter}
@@ -603,54 +781,60 @@ export default function PurchasesPage() {
               No purchase orders match your filters.
             </p>
           ) : (
-            purchases.map((p) => (
-              <div
-                key={p.id}
-                onClick={() => void handleInspect(p.id)}
-                className="flex items-center justify-between rounded-2xl bg-[#F8F9FA] p-3.5 border border-zinc-200/50 cursor-pointer"
-              >
-                <div className="min-w-0">
-                  <p className="text-[13px] font-semibold text-zinc-900 truncate">
-                    {p.invoiceNumber || `Order #${p.id.slice(0, 8)}`}
-                  </p>
-                  <p className="text-[11px] text-zinc-500 truncate mt-0.5">
-                    {p.supplier?.name || p.supplierId} ·{" "}
-                    {p._count?.items ?? p.items?.length ?? 0} units
-                  </p>
+            purchases.map((p) => {
+              const unitCount = p._count?.items ?? p.items?.length ?? 0;
+              return (
+                <div
+                  key={p.id}
+                  onClick={() => void handleInspect(p.id)}
+                  className="flex items-center justify-between rounded-2xl bg-[#F8F9FA] p-3.5 border border-zinc-200/50 cursor-pointer"
+                >
+                  <div className="min-w-0">
+                    <p className="text-[13px] font-semibold text-zinc-900 truncate">
+                      {p.invoiceNumber?.trim() || "Internal / No Ref"}
+                    </p>
+                    <p className="text-[11px] text-zinc-500 truncate mt-0.5">
+                      {p.supplier?.name || p.supplierId} · {unitCount}{" "}
+                      {unitCount === 1 ? "unit" : "units"}
+                    </p>
+                  </div>
+                  <div className="text-right shrink-0 ml-2">
+                    {isOwner && (
+                      <p className="text-[13px] font-semibold text-zinc-900 tabular-nums">
+                        ৳
+                        {Number(p.totalAmount).toLocaleString("en-US", {
+                          minimumFractionDigits: 2,
+                        })}
+                      </p>
+                    )}
+                    <p className="text-[11px] text-zinc-400">
+                      {new Date(p.purchaseDate).toLocaleDateString()}
+                    </p>
+                  </div>
                 </div>
-                <div className="text-right shrink-0 ml-2">
-                  <p className="text-[13px] font-semibold text-zinc-900 tabular-nums">
-                    ৳
-                    {Number(p.totalAmount).toLocaleString("en-US", {
-                      minimumFractionDigits: 2,
-                    })}
-                  </p>
-                  <p className="text-[11px] text-zinc-400">
-                    {new Date(p.purchaseDate).toLocaleDateString()}
-                  </p>
-                </div>
-              </div>
-            ))
+              );
+            })
           )}
         </div>
 
         {/* Desktop/Tablet Table (sm+) */}
         <div className="hidden sm:block mt-4 overflow-x-auto thin-scrollbar">
-          <table className="w-full min-w-[580px] text-left border-collapse">
+          <table className="w-full min-w-[600px] text-left border-collapse">
             <thead>
               <tr className="text-[11.5px] font-medium text-zinc-400">
                 <th className="pb-3">Invoice</th>
                 <th className="pb-3">Supplier</th>
                 <th className="pb-3">Units</th>
                 <th className="pb-3">Date</th>
-                <th className="pb-3 text-right">Total Cost</th>
+                {isOwner && <th className="pb-3 text-right">Total Cost</th>}
+                <th className="pb-3 text-right">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-100">
               {loading ? (
                 <tr>
                   <td
-                    colSpan={5}
+                    colSpan={isOwner ? 6 : 5}
                     className="py-8 text-center text-sm text-zinc-400"
                   >
                     Loading purchases...
@@ -659,52 +843,78 @@ export default function PurchasesPage() {
               ) : purchases.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={5}
+                    colSpan={isOwner ? 6 : 5}
                     className="py-8 text-center text-sm text-zinc-400"
                   >
                     No purchase orders match your filters.
                   </td>
                 </tr>
               ) : (
-                purchases.map((p) => (
-                  <tr
-                    key={p.id}
-                    onClick={() => void handleInspect(p.id)}
-                    className="hover:bg-zinc-50/70 cursor-pointer"
-                  >
-                    <td className="py-3 pr-4">
-                      <div className="flex items-center gap-2.5">
-                        <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#E7F4ED] text-[#0D7A47]">
-                          <ArrowDownLeft className="h-4 w-4" />
-                        </span>
-                        <span className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-zinc-900">
-                          <span>{p.invoiceNumber || p.id.slice(0, 8)}</span>
-                          <Eye className="h-3.5 w-3.5 text-zinc-400" />
-                        </span>
-                      </div>
-                    </td>
-                    <td className="py-3 pr-4 text-xs text-zinc-600">
-                      {p.supplier?.name || p.supplierId}
-                    </td>
-                    <td className="py-3 pr-4 text-xs font-medium text-zinc-700">
-                      {p._count?.items ?? p.items?.length ?? 0} units
-                    </td>
-                    <td className="py-3 pr-4 text-xs text-zinc-500">
-                      {new Date(p.purchaseDate).toLocaleDateString()}
-                    </td>
-                    <td className="py-3 text-right text-[13px] font-semibold text-zinc-900 tabular-nums">
-                      ৳
-                      {Number(p.totalAmount).toLocaleString("en-US", {
-                        minimumFractionDigits: 2,
-                      })}
-                    </td>
-                  </tr>
-                ))
+                purchases.map((p) => {
+                  const unitCount = p._count?.items ?? p.items?.length ?? 0;
+                  return (
+                    <tr
+                      key={p.id}
+                      onClick={() => void handleInspect(p.id)}
+                      className="hover:bg-zinc-50/70 cursor-pointer"
+                    >
+                      <td className="py-3 pr-4">
+                        <div className="flex items-center gap-2.5">
+                          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#E7F4ED] text-[#0D7A47]">
+                            <ArrowDownLeft className="h-4 w-4" />
+                          </span>
+                          <span className="text-[13px] font-semibold text-zinc-900">
+                            {p.invoiceNumber?.trim() || "Internal / No Ref"}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="py-3 pr-4 text-xs text-zinc-600">
+                        {p.supplier?.name || p.supplierId}
+                      </td>
+                      <td className="py-3 pr-4 text-xs font-medium text-zinc-700">
+                        {unitCount} {unitCount === 1 ? "unit" : "units"}
+                      </td>
+                      <td className="py-3 pr-4 text-xs text-zinc-500">
+                        {new Date(p.purchaseDate).toLocaleDateString()}
+                      </td>
+                      {isOwner && (
+                        <td className="py-3 pr-4 text-right text-[13px] font-semibold text-zinc-900 tabular-nums">
+                          ৳
+                          {Number(p.totalAmount).toLocaleString("en-US", {
+                            minimumFractionDigits: 2,
+                          })}
+                        </td>
+                      )}
+                      <td
+                        className="py-3 text-right"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => void handleInspect(p.id)}
+                          aria-label={`Inspect purchase ${p.invoiceNumber || p.id}`}
+                          title="View purchase voucher"
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-full text-zinc-500 hover:bg-[#E7F4ED] hover:text-[#0D7A47] transition-colors cursor-pointer"
+                        >
+                          <Eye className="h-4 w-4" />
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
         </div>
       </div>
     </AppShell>
+  );
+}
+
+export default function PurchasesPage() {
+  return (
+    <Suspense fallback={<div className="min-h-screen bg-[#F5F6F8]" />}>
+      <PurchasesPageContent />
+    </Suspense>
   );
 }

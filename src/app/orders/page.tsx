@@ -8,6 +8,7 @@ import {
   Plus,
 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
+import { AnimatedModal } from "@/components/ui/AnimatedModal";
 import { BackendNotice } from "@/components/ui/BackendNotice";
 import { useToast } from "@/components/ui/ToastProvider";
 import { ApiError } from "@/lib/api";
@@ -241,192 +242,227 @@ export default function OrdersPage() {
         />
       )}
 
-      {showForm && tab === "purchases" && (
-        <form
-          onSubmit={handleCreatePurchase}
-          className="gsap-bento-card bento-card p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end"
-        >
-          <div>
-            <label className="block text-xs font-medium text-zinc-600 mb-1">
-              Supplier
-            </label>
-            <select
-              required
-              value={supplierId}
-              onChange={(e) => setSupplierId(e.target.value)}
-              className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3 py-2 text-sm outline-none focus:border-[#0D7A47]"
+      <AnimatedModal
+        open={showForm && tab === "purchases"}
+        onClose={() => setShowForm(false)}
+        title="New Purchase Order"
+        subtitle="Record inbound serialized stock from a supplier"
+        icon={<ArrowDownLeft className="h-4 w-4" />}
+      >
+        <form onSubmit={handleCreatePurchase} className="space-y-3.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-zinc-600 mb-1">
+                Supplier
+              </label>
+              <select
+                required
+                value={supplierId}
+                onChange={(e) => setSupplierId(e.target.value)}
+                className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
+              >
+                <option value="">Select supplier</option>
+                {suppliers.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-zinc-600 mb-1">
+                Product
+              </label>
+              <select
+                required
+                value={productId}
+                onChange={(e) => setProductId(e.target.value)}
+                className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
+              >
+                <option value="">Select product</option>
+                {products.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-zinc-600 mb-1">
+                Serial Number
+              </label>
+              <input
+                type="text"
+                required
+                minLength={2}
+                value={serialNumber}
+                onChange={(e) => setSerialNumber(e.target.value)}
+                placeholder="SN-9001"
+                className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-zinc-600 mb-1">
+                Condition
+              </label>
+              <select
+                value={condition}
+                onChange={(e) => setCondition(e.target.value as ProductCondition)}
+                className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
+              >
+                <option value="NEW">NEW</option>
+                <option value="USED">USED</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-zinc-600 mb-1">
+                Unit Cost
+              </label>
+              <input
+                type="number"
+                required
+                min={1}
+                step="0.01"
+                value={purchasePrice}
+                onChange={(e) => setPurchasePrice(e.target.value)}
+                className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
+              />
+            </div>
+          </div>
+          <div className="flex items-center justify-end gap-2.5 pt-2">
+            <button
+              type="button"
+              onClick={() => setShowForm(false)}
+              className="rounded-full px-4 py-2 text-xs font-medium text-zinc-600 hover:bg-zinc-100 cursor-pointer"
             >
-              <option value="">Select supplier</option>
-              {suppliers.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-zinc-600 mb-1">
-              Product
-            </label>
-            <select
-              required
-              value={productId}
-              onChange={(e) => setProductId(e.target.value)}
-              className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3 py-2 text-sm outline-none focus:border-[#0D7A47]"
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="rounded-full bg-[#0D7A47] px-5 py-2 text-xs font-semibold text-white hover:bg-[#096138] cursor-pointer"
             >
-              <option value="">Select product</option>
-              {products.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
+              Save Purchase
+            </button>
           </div>
-          <div>
-            <label className="block text-xs font-medium text-zinc-600 mb-1">
-              Serial Number
-            </label>
-            <input
-              type="text"
-              required
-              minLength={2}
-              value={serialNumber}
-              onChange={(e) => setSerialNumber(e.target.value)}
-              placeholder="SN-9001"
-              className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3 py-2 text-sm outline-none focus:border-[#0D7A47]"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-zinc-600 mb-1">
-              Condition
-            </label>
-            <select
-              value={condition}
-              onChange={(e) => setCondition(e.target.value as ProductCondition)}
-              className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3 py-2 text-sm outline-none focus:border-[#0D7A47]"
-            >
-              <option value="NEW">NEW</option>
-              <option value="USED">USED</option>
-            </select>
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-zinc-600 mb-1">
-              Unit Cost
-            </label>
-            <input
-              type="number"
-              required
-              min={1}
-              step="0.01"
-              value={purchasePrice}
-              onChange={(e) => setPurchasePrice(e.target.value)}
-              className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3 py-2 text-sm outline-none focus:border-[#0D7A47]"
-            />
-          </div>
-          <button
-            type="submit"
-            className="rounded-full bg-[#0D7A47] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#096138] cursor-pointer"
-          >
-            Save Purchase
-          </button>
         </form>
-      )}
+      </AnimatedModal>
 
-      {showForm && tab === "sales" && (
-        <form
-          onSubmit={handleCreateSale}
-          className="gsap-bento-card bento-card p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end"
-        >
-          <div>
-            <label className="block text-xs font-medium text-zinc-600 mb-1">
-              Customer
-            </label>
-            <select
-              required
-              value={customerId}
-              onChange={(e) => setCustomerId(e.target.value)}
-              className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3 py-2 text-sm outline-none focus:border-[#0D7A47]"
+      <AnimatedModal
+        open={showForm && tab === "sales"}
+        onClose={() => setShowForm(false)}
+        title="New Sale Invoice"
+        subtitle="Bill a serialized unit to a customer"
+        icon={<ArrowUpRight className="h-4 w-4" />}
+      >
+        <form onSubmit={handleCreateSale} className="space-y-3.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-zinc-600 mb-1">
+                Customer
+              </label>
+              <select
+                required
+                value={customerId}
+                onChange={(e) => setCustomerId(e.target.value)}
+                className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
+              >
+                <option value="">Select customer</option>
+                {customers.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-zinc-600 mb-1">
+                Serial Number
+              </label>
+              <input
+                type="text"
+                required
+                minLength={2}
+                value={saleSerial}
+                onChange={(e) => setSaleSerial(e.target.value)}
+                placeholder="SN-9001"
+                className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
+              />
+            </div>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-zinc-600 mb-1">
+                Sale Price
+              </label>
+              <input
+                type="number"
+                required
+                min={1}
+                step="0.01"
+                value={salePrice}
+                onChange={(e) => setSalePrice(e.target.value)}
+                className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-zinc-600 mb-1">
+                Paid Amount
+              </label>
+              <input
+                type="number"
+                required
+                min={0}
+                step="0.01"
+                value={paidAmount}
+                onChange={(e) => setPaidAmount(e.target.value)}
+                className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-zinc-600 mb-1">
+                Method
+              </label>
+              <select
+                value={paymentMethod}
+                onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod)}
+                className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
+              >
+                <option value="CASH">CASH</option>
+                <option value="BKASH">BKASH</option>
+                <option value="NAGAD">NAGAD</option>
+                <option value="BANK">BANK</option>
+                <option value="CARD">CARD</option>
+              </select>
+            </div>
+          </div>
+          <div className="flex items-center justify-end gap-2.5 pt-2">
+            <button
+              type="button"
+              onClick={() => setShowForm(false)}
+              className="rounded-full px-4 py-2 text-xs font-medium text-zinc-600 hover:bg-zinc-100 cursor-pointer"
             >
-              <option value="">Select customer</option>
-              {customers.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-zinc-600 mb-1">
-              Serial Number
-            </label>
-            <input
-              type="text"
-              required
-              minLength={2}
-              value={saleSerial}
-              onChange={(e) => setSaleSerial(e.target.value)}
-              placeholder="SN-9001"
-              className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3 py-2 text-sm outline-none focus:border-[#0D7A47]"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-zinc-600 mb-1">
-              Sale Price
-            </label>
-            <input
-              type="number"
-              required
-              min={1}
-              step="0.01"
-              value={salePrice}
-              onChange={(e) => setSalePrice(e.target.value)}
-              className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3 py-2 text-sm outline-none focus:border-[#0D7A47]"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-zinc-600 mb-1">
-              Paid Amount
-            </label>
-            <input
-              type="number"
-              required
-              min={0}
-              step="0.01"
-              value={paidAmount}
-              onChange={(e) => setPaidAmount(e.target.value)}
-              className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3 py-2 text-sm outline-none focus:border-[#0D7A47]"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-zinc-600 mb-1">
-              Method
-            </label>
-            <select
-              value={paymentMethod}
-              onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod)}
-              className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3 py-2 text-sm outline-none focus:border-[#0D7A47]"
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="rounded-full bg-[#0D7A47] px-5 py-2 text-xs font-semibold text-white hover:bg-[#096138] cursor-pointer"
             >
-              <option value="CASH">CASH</option>
-              <option value="BKASH">BKASH</option>
-              <option value="NAGAD">NAGAD</option>
-              <option value="BANK">BANK</option>
-              <option value="CARD">CARD</option>
-            </select>
+              Create Invoice
+            </button>
           </div>
-          <button
-            type="submit"
-            className="rounded-full bg-[#0D7A47] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#096138] cursor-pointer"
-          >
-            Create Invoice
-          </button>
         </form>
-      )}
+      </AnimatedModal>
 
-      {showForm && tab === "payments" && (
-        <form
-          onSubmit={handleCreatePayment}
-          className="gsap-bento-card bento-card p-5 grid grid-cols-1 sm:grid-cols-4 gap-3 items-end"
-        >
+      <AnimatedModal
+        open={showForm && tab === "payments"}
+        onClose={() => setShowForm(false)}
+        title="Record Customer Payment"
+        subtitle="Settle due balance on a sale invoice"
+        icon={<CreditCard className="h-4 w-4" />}
+      >
+        <form onSubmit={handleCreatePayment} className="space-y-3.5">
           <div>
             <label className="block text-xs font-medium text-zinc-600 mb-1">
               Sale Invoice
@@ -435,7 +471,7 @@ export default function OrdersPage() {
               required
               value={paymentSaleId}
               onChange={(e) => setPaymentSaleId(e.target.value)}
-              className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3 py-2 text-sm outline-none focus:border-[#0D7A47]"
+              className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
             >
               <option value="">Select invoice</option>
               {sales.map((s) => (
@@ -445,44 +481,55 @@ export default function OrdersPage() {
               ))}
             </select>
           </div>
-          <div>
-            <label className="block text-xs font-medium text-zinc-600 mb-1">
-              Amount
-            </label>
-            <input
-              type="number"
-              required
-              min={1}
-              step="0.01"
-              value={paymentAmount}
-              onChange={(e) => setPaymentAmount(e.target.value)}
-              className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3 py-2 text-sm outline-none focus:border-[#0D7A47]"
-            />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-zinc-600 mb-1">
+                Amount
+              </label>
+              <input
+                type="number"
+                required
+                min={1}
+                step="0.01"
+                value={paymentAmount}
+                onChange={(e) => setPaymentAmount(e.target.value)}
+                className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-zinc-600 mb-1">
+                Method
+              </label>
+              <select
+                value={paymentMethod}
+                onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod)}
+                className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
+              >
+                <option value="CASH">CASH</option>
+                <option value="BKASH">BKASH</option>
+                <option value="NAGAD">NAGAD</option>
+                <option value="BANK">BANK</option>
+                <option value="CARD">CARD</option>
+              </select>
+            </div>
           </div>
-          <div>
-            <label className="block text-xs font-medium text-zinc-600 mb-1">
-              Method
-            </label>
-            <select
-              value={paymentMethod}
-              onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod)}
-              className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3 py-2 text-sm outline-none focus:border-[#0D7A47]"
+          <div className="flex items-center justify-end gap-2.5 pt-2">
+            <button
+              type="button"
+              onClick={() => setShowForm(false)}
+              className="rounded-full px-4 py-2 text-xs font-medium text-zinc-600 hover:bg-zinc-100 cursor-pointer"
             >
-              <option value="CASH">CASH</option>
-              <option value="BKASH">BKASH</option>
-              <option value="NAGAD">NAGAD</option>
-              <option value="BANK">BANK</option>
-              <option value="CARD">CARD</option>
-            </select>
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="rounded-full bg-[#0D7A47] px-5 py-2 text-xs font-semibold text-white hover:bg-[#096138] cursor-pointer"
+            >
+              Record Payment
+            </button>
           </div>
-          <button
-            type="submit"
-            className="rounded-full bg-[#0D7A47] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#096138] cursor-pointer"
-          >
-            Record Payment
-          </button>
         </form>
-      )}
+      </AnimatedModal>
 
       {/* List Card */}
       <div className="gsap-bento-card bento-card p-5 sm:p-6">

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Building2, Users, Plus, Trash2, Phone, Mail, MapPin } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
+import { AnimatedModal } from "@/components/ui/AnimatedModal";
 import { BackendNotice } from "@/components/ui/BackendNotice";
 import { useToast } from "@/components/ui/ToastProvider";
 import { ApiError } from "@/lib/api";
@@ -175,71 +176,93 @@ export default function SuppliersPage() {
         />
       )}
 
-      {showForm && (
-        <form
-          onSubmit={handleCreate}
-          className="gsap-bento-card bento-card p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end"
-        >
-          <div>
-            <label className="block text-xs font-medium text-zinc-600 mb-1">
-              Name
-            </label>
-            <input
-              type="text"
-              required
-              minLength={2}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Global Tech Supply"
-              className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3 py-2 text-sm outline-none focus:border-[#0D7A47]"
-            />
+      <AnimatedModal
+        open={showForm}
+        onClose={() => setShowForm(false)}
+        title={tab === "suppliers" ? "Add Supplier" : "Add Customer"}
+        subtitle="Save contact details to the directory"
+        icon={
+          tab === "suppliers" ? (
+            <Building2 className="h-4 w-4" />
+          ) : (
+            <Users className="h-4 w-4" />
+          )
+        }
+      >
+        <form onSubmit={handleCreate} className="space-y-3.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-zinc-600 mb-1">
+                Name
+              </label>
+              <input
+                type="text"
+                required
+                minLength={2}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Global Tech Supply"
+                className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-zinc-600 mb-1">
+                Phone
+              </label>
+              <input
+                type="text"
+                required
+                minLength={6}
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                placeholder="+8801711000000"
+                className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
+              />
+            </div>
           </div>
-          <div>
-            <label className="block text-xs font-medium text-zinc-600 mb-1">
-              Phone
-            </label>
-            <input
-              type="text"
-              required
-              minLength={6}
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              placeholder="+8801711000000"
-              className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3 py-2 text-sm outline-none focus:border-[#0D7A47]"
-            />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-zinc-600 mb-1">
+                Email
+              </label>
+              <input
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="contact@vendor.com"
+                className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-zinc-600 mb-1">
+                Address
+              </label>
+              <input
+                type="text"
+                value={address}
+                onChange={(e) => setAddress(e.target.value)}
+                placeholder="Dhaka, BD"
+                className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
+              />
+            </div>
           </div>
-          <div>
-            <label className="block text-xs font-medium text-zinc-600 mb-1">
-              Email
-            </label>
-            <input
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="contact@vendor.com"
-              className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3 py-2 text-sm outline-none focus:border-[#0D7A47]"
-            />
+          <div className="flex items-center justify-end gap-2.5 pt-2">
+            <button
+              type="button"
+              onClick={() => setShowForm(false)}
+              className="rounded-full px-4 py-2 text-xs font-medium text-zinc-600 hover:bg-zinc-100 cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="rounded-full bg-[#0D7A47] px-5 py-2 text-xs font-semibold text-white hover:bg-[#096138] cursor-pointer"
+            >
+              Save Contact
+            </button>
           </div>
-          <div>
-            <label className="block text-xs font-medium text-zinc-600 mb-1">
-              Address
-            </label>
-            <input
-              type="text"
-              value={address}
-              onChange={(e) => setAddress(e.target.value)}
-              placeholder="Dhaka, BD"
-              className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3 py-2 text-sm outline-none focus:border-[#0D7A47]"
-            />
-          </div>
-          <button
-            type="submit"
-            className="rounded-full bg-[#0D7A47] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#096138] cursor-pointer"
-          >
-            Save Contact
-          </button>
         </form>
-      )}
+      </AnimatedModal>
 
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
         {activeList.length === 0 ? (

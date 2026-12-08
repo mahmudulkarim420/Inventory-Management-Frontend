@@ -14,6 +14,18 @@ import {
   LogOut,
   Settings,
   UserPlus,
+  Menu,
+  X,
+  LayoutGrid,
+  Warehouse,
+  Tag,
+  Truck,
+  Receipt,
+  CreditCard,
+  Building2,
+  Users,
+  Wallet,
+  BarChart3,
 } from "lucide-react";
 import { NavTabId } from "@/types/inventory";
 import {
@@ -30,17 +42,22 @@ interface TopNavProps {
   onOpenSearch?: () => void;
 }
 
-const NAV_ITEMS: { id: NavTabId; label: string; href: string }[] = [
-  { id: "dashboard", label: "Dashboard", href: "/" },
-  { id: "inventory", label: "Inventory", href: "/inventory" },
-  { id: "products", label: "Products", href: "/products" },
-  { id: "purchases", label: "Purchases", href: "/purchases" },
-  { id: "sales", label: "Sales", href: "/sales" },
-  { id: "payments", label: "Payments", href: "/payments" },
-  { id: "suppliers", label: "Suppliers", href: "/suppliers" },
-  { id: "customers", label: "Customers", href: "/customers" },
-  { id: "expenses", label: "Expenses", href: "/expenses" },
-  { id: "analytics", label: "Analytics", href: "/analytics" },
+const NAV_ITEMS: {
+  id: NavTabId;
+  label: string;
+  href: string;
+  icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
+}[] = [
+  { id: "dashboard", label: "Dashboard", href: "/", icon: LayoutGrid },
+  { id: "inventory", label: "Inventory", href: "/inventory", icon: Warehouse },
+  { id: "products", label: "Products", href: "/products", icon: Tag },
+  { id: "purchases", label: "Purchases", href: "/purchases", icon: Truck },
+  { id: "sales", label: "Sales", href: "/sales", icon: Receipt },
+  { id: "payments", label: "Payments", href: "/payments", icon: CreditCard },
+  { id: "suppliers", label: "Suppliers", href: "/suppliers", icon: Building2 },
+  { id: "customers", label: "Customers", href: "/customers", icon: Users },
+  { id: "expenses", label: "Expenses", href: "/expenses", icon: Wallet },
+  { id: "analytics", label: "Analytics", href: "/analytics", icon: BarChart3 },
 ];
 
 function resolveActiveTab(pathname: string, fallback?: NavTabId): NavTabId {
@@ -81,6 +98,7 @@ export function TopNav({
 
   const [alertsOpen, setAlertsOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [internalSearchOpen, setInternalSearchOpen] = useState(false);
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
 
@@ -89,6 +107,7 @@ export function TopNav({
 
   const alertsPopoverRef = useRef<HTMLDivElement>(null);
   const accountPopoverRef = useRef<HTMLDivElement>(null);
+  const mobileDrawerRef = useRef<HTMLDivElement>(null);
   const navContainerRef = useRef<HTMLElement>(null);
   const pillIndicatorRef = useRef<HTMLSpanElement>(null);
   const tabRefs = useRef<Record<string, HTMLAnchorElement | null>>({});
@@ -206,6 +225,33 @@ export function TopNav({
     return () => ctx.revert();
   }, [accountOpen]);
 
+  // Mobile drawer animation
+  useEffect(() => {
+    if (!mobileMenuOpen || !mobileDrawerRef.current) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+
+    const ctx = gsap.context(() => {
+      gsap.fromTo(
+        mobileDrawerRef.current,
+        { opacity: 0, y: -10, scale: 0.98 },
+        { opacity: 1, y: 0, scale: 1, duration: 0.28, ease: "power3.out" }
+      );
+      gsap.fromTo(
+        ".gsap-mobile-nav-item",
+        { opacity: 0, y: 8 },
+        {
+          opacity: 1,
+          y: 0,
+          duration: 0.24,
+          stagger: 0.03,
+          delay: 0.04,
+          ease: "power2.out",
+        }
+      );
+    }, mobileDrawerRef);
+    return () => ctx.revert();
+  }, [mobileMenuOpen]);
+
   const openAlertsHover = () => {
     if (alertsCloseTimer.current) clearTimeout(alertsCloseTimer.current);
     setAccountOpen(false);
@@ -232,6 +278,7 @@ export function TopNav({
 
   const handleLogout = async () => {
     setAccountOpen(false);
+    setMobileMenuOpen(false);
     try {
       await authService.logout();
       setAuthUser(null);
@@ -266,39 +313,58 @@ export function TopNav({
 
   return (
     <>
-      <header className="gsap-nav relative z-30 flex items-center justify-between gap-3 rounded-full bg-white px-4 py-2 sm:px-5 shadow-[0_2px_16px_rgba(15,23,42,0.04)] border border-zinc-200/70">
-        {/* Brand mark */}
-        <Link
-          href="/"
-          onClick={() => onSelectTab?.("dashboard")}
-          onMouseEnter={handleLogoEnter}
-          onMouseLeave={handleLogoLeave}
-          className="flex shrink-0 items-center gap-2.5 focus:outline-none"
-        >
-          <span
-            ref={logoIconRef}
-            className="relative flex h-9 w-9 items-center justify-center rounded-full bg-[#0D7A47] text-white shadow-sm"
+      <header className="gsap-nav relative z-30 flex items-center justify-between gap-2 sm:gap-3 rounded-full bg-white px-3 py-2 sm:px-5 shadow-[0_2px_16px_rgba(15,23,42,0.04)] border border-zinc-200/70">
+        {/* Left: Mobile Menu Button + Brand mark */}
+        <div className="flex shrink-0 items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setMobileMenuOpen((prev) => !prev);
+              setAlertsOpen(false);
+              setAccountOpen(false);
+            }}
+            aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
+            className="flex md:hidden h-9 w-9 items-center justify-center rounded-full bg-[#F6F7F9] text-zinc-700 hover:bg-zinc-200/70 transition-colors cursor-pointer"
           >
-            <svg
-              viewBox="0 0 24 24"
-              className="h-5 w-5"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.3"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M12 3a9 9 0 1 0 6.36 15.36" />
-              <path d="M15 15l4.5 4.5" />
-              <rect x="9" y="9" width="6" height="6" rx="1.2" />
-            </svg>
-          </span>
-          <span className="text-[18px] font-bold tracking-tight text-zinc-900">
-            Stockora
-          </span>
-        </Link>
+            {mobileMenuOpen ? (
+              <X className="h-[17px] w-[17px]" />
+            ) : (
+              <Menu className="h-[17px] w-[17px]" />
+            )}
+          </button>
 
-        {/* Center Segmented Nav with GSAP Sliding Pill */}
+          <Link
+            href="/"
+            onClick={() => onSelectTab?.("dashboard")}
+            onMouseEnter={handleLogoEnter}
+            onMouseLeave={handleLogoLeave}
+            className="flex shrink-0 items-center gap-2 focus:outline-none"
+          >
+            <span
+              ref={logoIconRef}
+              className="relative flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-full bg-[#0D7A47] text-white shadow-sm"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                className="h-4 w-4 sm:h-5 sm:w-5"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.3"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M12 3a9 9 0 1 0 6.36 15.36" />
+                <path d="M15 15l4.5 4.5" />
+                <rect x="9" y="9" width="6" height="6" rx="1.2" />
+              </svg>
+            </span>
+            <span className="text-[16px] sm:text-[18px] font-bold tracking-tight text-zinc-900">
+              Stockora
+            </span>
+          </Link>
+        </div>
+
+        {/* Center Segmented Nav with GSAP Sliding Pill (md+) */}
         <nav
           ref={navContainerRef}
           aria-label="Primary Navigation"
@@ -333,7 +399,7 @@ export function TopNav({
         </nav>
 
         {/* Right Utility Controls */}
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           <button
             type="button"
             onClick={() => {
@@ -360,6 +426,7 @@ export function TopNav({
               onClick={() => {
                 setAlertsOpen((prev) => !prev);
                 setAccountOpen(false);
+                setMobileMenuOpen(false);
               }}
               aria-label="Stock alerts"
               className="relative flex h-9 w-9 items-center justify-center rounded-full bg-[#F6F7F9] text-zinc-600 transition-all duration-200 hover:bg-zinc-200/70 hover:text-zinc-900 hover:scale-105 active:scale-95 cursor-pointer"
@@ -374,7 +441,7 @@ export function TopNav({
             {alertsOpen && (
               <div
                 ref={alertsPopoverRef}
-                className="absolute right-0 mt-2.5 w-80 rounded-2xl bg-white p-4 shadow-[0_14px_40px_rgba(15,23,42,0.12)] border border-zinc-200/80 z-50"
+                className="fixed sm:absolute right-3 sm:right-0 top-16 sm:top-auto sm:mt-2.5 w-[calc(100vw-1.5rem)] max-w-[320px] sm:w-80 rounded-2xl bg-white p-4 shadow-[0_14px_40px_rgba(15,23,42,0.14)] border border-zinc-200/80 z-50"
               >
                 <div className="flex items-center justify-between pb-2.5 border-b border-zinc-100">
                   <div className="flex items-center gap-2">
@@ -393,20 +460,20 @@ export function TopNav({
                       key={alert.id}
                       className="gsap-alert-row flex items-center justify-between rounded-xl bg-[#F8F9FA] px-3 py-2 text-xs transition-colors hover:bg-[#F1F5F3]"
                     >
-                      <div className="flex items-center gap-2.5">
-                        <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-white text-[#0D7A47] border border-zinc-200/60">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white text-[#0D7A47] border border-zinc-200/60">
                           <Package className="h-3.5 w-3.5" />
                         </span>
-                        <div>
-                          <p className="font-semibold text-zinc-800">
+                        <div className="min-w-0">
+                          <p className="font-semibold text-zinc-800 truncate">
                             {alert.item}
                           </p>
-                          <p className="text-[11px] text-zinc-400">
+                          <p className="text-[11px] text-zinc-400 truncate">
                             {alert.sku} · {alert.warehouse}
                           </p>
                         </div>
                       </div>
-                      <span className="font-semibold text-amber-600 tabular-nums">
+                      <span className="font-semibold text-amber-600 tabular-nums shrink-0 ml-2">
                         {alert.remaining} left
                       </span>
                     </div>
@@ -427,8 +494,9 @@ export function TopNav({
               onClick={() => {
                 setAccountOpen((prev) => !prev);
                 setAlertsOpen(false);
+                setMobileMenuOpen(false);
               }}
-              className="flex items-center gap-1.5 rounded-full pl-1 pr-2 py-1 hover:bg-[#F6F7F9] transition-all duration-200 active:scale-95 cursor-pointer"
+              className="flex items-center gap-1 rounded-full pl-1 pr-1.5 py-1 hover:bg-[#F6F7F9] transition-all duration-200 active:scale-95 cursor-pointer"
               title={
                 authUser
                   ? `${authUser.name || authUser.email} (${authUser.role})`
@@ -448,7 +516,7 @@ export function TopNav({
             {accountOpen && (
               <div
                 ref={accountPopoverRef}
-                className="absolute right-0 mt-2.5 w-64 rounded-2xl bg-white p-3 shadow-[0_14px_40px_rgba(15,23,42,0.12)] border border-zinc-200/80 z-50"
+                className="fixed sm:absolute right-3 sm:right-0 top-16 sm:top-auto sm:mt-2.5 w-[calc(100vw-1.5rem)] max-w-[260px] sm:w-64 rounded-2xl bg-white p-3 shadow-[0_14px_40px_rgba(15,23,42,0.14)] border border-zinc-200/80 z-50"
               >
                 {authUser ? (
                   <>
@@ -504,6 +572,59 @@ export function TopNav({
           </div>
         </div>
       </header>
+
+      {/* Mobile Navigation Drawer (< md) */}
+      {mobileMenuOpen && (
+        <div
+          ref={mobileDrawerRef}
+          className="md:hidden relative z-30 mt-2.5 rounded-[24px] bg-white p-3.5 shadow-[0_14px_36px_rgba(15,23,42,0.12)] border border-zinc-200/80"
+        >
+          <div className="grid grid-cols-2 gap-1.5">
+            {NAV_ITEMS.map((item) => {
+              const Icon = item.icon;
+              const isActive = currentTab === item.id;
+              return (
+                <Link
+                  key={item.id}
+                  href={item.href}
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    onSelectTab?.(item.id);
+                  }}
+                  className={`gsap-mobile-nav-item flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-[13px] font-medium transition-colors ${
+                    isActive
+                      ? "bg-[#0D7A47] text-white font-semibold"
+                      : "bg-[#F6F7F9] text-zinc-700 hover:bg-zinc-100"
+                  }`}
+                >
+                  <Icon className="h-4 w-4 shrink-0" strokeWidth={1.9} />
+                  <span className="truncate">{item.label}</span>
+                </Link>
+              );
+            })}
+            <Link
+              href="/settings"
+              onClick={() => setMobileMenuOpen(false)}
+              className={`gsap-mobile-nav-item flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-[13px] font-medium transition-colors ${
+                currentTab === "settings"
+                  ? "bg-[#0D7A47] text-white font-semibold"
+                  : "bg-[#F6F7F9] text-zinc-700 hover:bg-zinc-100"
+              }`}
+            >
+              <Settings className="h-4 w-4 shrink-0" strokeWidth={1.9} />
+              <span>Settings</span>
+            </Link>
+            <button
+              type="button"
+              onClick={() => void handleLogout()}
+              className="gsap-mobile-nav-item flex items-center gap-2.5 rounded-xl bg-red-50 px-3 py-2.5 text-[13px] font-medium text-red-600 cursor-pointer"
+            >
+              <LogOut className="h-4 w-4 shrink-0" strokeWidth={1.9} />
+              <span>Sign Out</span>
+            </button>
+          </div>
+        </div>
+      )}
 
       {!onOpenSearch && (
         <QuickSearchModal

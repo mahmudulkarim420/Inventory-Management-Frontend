@@ -133,8 +133,48 @@ export function InventoryHistoryCard({
         />
       </div>
 
-      {/* Table */}
-      <div className="mt-4 overflow-x-auto thin-scrollbar">
+      {/* Mobile Card List (< sm) */}
+      <div className="mt-4 space-y-2.5 sm:hidden">
+        {items.slice(0, 4).map((item) => {
+          const isHighlighted = item.id === selectedRowId;
+          const isPositive = !item.deltaPercent.startsWith("-");
+          return (
+            <div
+              key={item.id}
+              onClick={() => setSelectedRowId(item.id)}
+              className="gsap-history-row flex items-center justify-between gap-3 rounded-2xl bg-[#F8F9FA] p-3 border border-zinc-200/50 cursor-pointer"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <CategoryIcon category={item.category} />
+                <div className="min-w-0">
+                  <p className="text-[13px] font-medium text-zinc-900 truncate">
+                    {item.name}
+                  </p>
+                  <p
+                    className={`text-[11px] font-medium truncate tabular-nums ${
+                      isPositive ? "text-zinc-400" : "text-amber-600"
+                    }`}
+                  >
+                    {item.sku} · {item.date}
+                  </p>
+                </div>
+              </div>
+              <div className="text-right shrink-0 space-y-1">
+                <p className="text-[13px] font-semibold text-zinc-900 tabular-nums">
+                  ${item.valueUsd.toLocaleString("en-US", {
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2,
+                  })}
+                </p>
+                <StatusBadge status={item.status} highlighted={isHighlighted} />
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Desktop/Tablet Table (sm+) */}
+      <div className="hidden sm:block mt-4 overflow-x-auto thin-scrollbar">
         <table className="w-full min-w-[540px] border-collapse text-left">
           <thead>
             <tr className="text-[11.5px] font-medium text-zinc-400">

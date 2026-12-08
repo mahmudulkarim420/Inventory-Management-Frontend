@@ -25,6 +25,7 @@ import {
 } from "@/types/inventory";
 import { TopNav } from "@/components/layout/TopNav";
 import { SideRail } from "@/components/layout/SideRail";
+import { MobileBottomNav } from "@/components/layout/MobileBottomNav";
 import { AuthGuard } from "@/components/auth/AuthGuard";
 import { DashboardHeader } from "@/components/layout/DashboardHeader";
 import { StockValuationCard } from "@/components/dashboard/StockValuationCard";
@@ -284,10 +285,10 @@ export function InventoryDashboard() {
 
   return (
     <AuthGuard>
-      <div className="min-h-screen w-full bg-[#F5F6F8]">
+    <div className="min-h-screen w-full overflow-x-hidden bg-[#F5F6F8]">
       <div
         ref={rootRef}
-        className="min-h-screen w-full flex flex-col px-4 py-4 sm:px-6 sm:py-5 lg:px-8 lg:py-6"
+        className="min-h-screen w-full flex flex-col px-3 pt-3 pb-24 sm:px-6 sm:py-5 lg:px-8 lg:py-6"
       >
         {/* Top Navigation Pill Bar */}
         <TopNav
@@ -389,6 +390,7 @@ export function InventoryDashboard() {
         items={historyItems}
         onClose={() => setSearchOpen(false)}
       />
+      <MobileBottomNav />
     </div>
     </AuthGuard>
   );

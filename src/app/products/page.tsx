@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { PackagePlus, Search, Tag, Trash2 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
+import { AnimatedModal } from "@/components/ui/AnimatedModal";
 import { BackendNotice } from "@/components/ui/BackendNotice";
 import { useToast } from "@/components/ui/ToastProvider";
 import { ApiError } from "@/lib/api";
@@ -141,62 +142,69 @@ export default function ProductsPage() {
         />
       )}
 
-      {showForm && (
-        <form
-          onSubmit={handleCreate}
-          className="gsap-bento-card bento-card p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end"
-        >
-          <div>
-            <label className="block text-xs font-medium text-zinc-600 mb-1">
-              Name
-            </label>
-            <input
-              type="text"
-              required
-              minLength={2}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Samsung 990 Pro 1TB"
-              className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3 py-2 text-sm outline-none focus:border-[#0D7A47]"
-            />
+      <AnimatedModal
+        open={showForm}
+        onClose={() => setShowForm(false)}
+        title="Add New Product"
+        subtitle="Register a hardware item in the master catalog"
+        icon={<PackagePlus className="h-4 w-4" />}
+      >
+        <form onSubmit={handleCreate} className="space-y-3.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-zinc-600 mb-1">
+                Name
+              </label>
+              <input
+                type="text"
+                required
+                minLength={2}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Samsung 990 Pro 1TB"
+                className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-zinc-600 mb-1">
+                Category
+              </label>
+              <input
+                type="text"
+                required
+                minLength={2}
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+                placeholder="SSD"
+                className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
+              />
+            </div>
           </div>
-          <div>
-            <label className="block text-xs font-medium text-zinc-600 mb-1">
-              Category
-            </label>
-            <input
-              type="text"
-              required
-              minLength={2}
-              value={category}
-              onChange={(e) => setCategory(e.target.value)}
-              placeholder="SSD"
-              className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3 py-2 text-sm outline-none focus:border-[#0D7A47]"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-zinc-600 mb-1">
-              Brand
-            </label>
-            <input
-              type="text"
-              value={brand}
-              onChange={(e) => setBrand(e.target.value)}
-              placeholder="Samsung"
-              className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3 py-2 text-sm outline-none focus:border-[#0D7A47]"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-zinc-600 mb-1">
-              Model
-            </label>
-            <input
-              type="text"
-              value={model}
-              onChange={(e) => setModel(e.target.value)}
-              placeholder="MZ-V9P1T0"
-              className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3 py-2 text-sm outline-none focus:border-[#0D7A47]"
-            />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-zinc-600 mb-1">
+                Brand
+              </label>
+              <input
+                type="text"
+                value={brand}
+                onChange={(e) => setBrand(e.target.value)}
+                placeholder="Samsung"
+                className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-zinc-600 mb-1">
+                Model
+              </label>
+              <input
+                type="text"
+                value={model}
+                onChange={(e) => setModel(e.target.value)}
+                placeholder="MZ-V9P1T0"
+                className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
+              />
+            </div>
           </div>
           <div>
             <label className="block text-xs font-medium text-zinc-600 mb-1">
@@ -207,17 +215,26 @@ export default function ProductsPage() {
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="NVMe Gen4"
-              className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3 py-2 text-sm outline-none focus:border-[#0D7A47]"
+              className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
             />
           </div>
-          <button
-            type="submit"
-            className="rounded-full bg-[#0D7A47] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#096138] cursor-pointer"
-          >
-            Save
-          </button>
+          <div className="flex items-center justify-end gap-2.5 pt-2">
+            <button
+              type="button"
+              onClick={() => setShowForm(false)}
+              className="rounded-full px-4 py-2 text-xs font-medium text-zinc-600 hover:bg-zinc-100 cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="rounded-full bg-[#0D7A47] px-5 py-2 text-xs font-semibold text-white hover:bg-[#096138] cursor-pointer"
+            >
+              Save Product
+            </button>
+          </div>
         </form>
-      )}
+      </AnimatedModal>
 
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
         {filtered.length === 0 ? (

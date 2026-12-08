@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { authService } from "@/services/backend";
+import { PremiumPreloader } from "@/components/ui/PremiumPreloader";
 
 interface AuthGuardProps {
   children: React.ReactNode;
@@ -36,16 +37,7 @@ export function AuthGuard({ children }: AuthGuardProps) {
   }, [pathname, router]);
 
   if (!authorized) {
-    return (
-      <div className="min-h-screen w-full flex items-center justify-center bg-[#F5F6F8]">
-        <div className="flex flex-col items-center gap-3">
-          <span className="h-9 w-9 animate-spin rounded-full border-[3px] border-[#0D7A47]/20 border-t-[#0D7A47]" />
-          <p className="text-xs font-medium text-zinc-500">
-            Verifying session...
-          </p>
-        </div>
-      </div>
-    );
+    return <PremiumPreloader label="Verifying secure session..." />;
   }
 
   return <>{children}</>;

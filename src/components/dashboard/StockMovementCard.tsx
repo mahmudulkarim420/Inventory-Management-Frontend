@@ -165,7 +165,7 @@ export function StockMovementCard({
         ref={chartRef}
         className="relative mt-6 pt-8 pb-1 flex-1 flex flex-col justify-end"
       >
-        <div className="relative flex h-[230px] items-end gap-3 sm:gap-4">
+        <div className="relative flex h-[195px] sm:h-[230px] items-end gap-2 sm:gap-4">
           {/* Y-Axis Labels */}
           <div className="flex h-full flex-col justify-between pr-2 text-[11px] font-medium text-zinc-400 select-none pb-7">
             {["5k", "4k", "3k", "2k", "1k", "0"].map((tick) => (
@@ -188,7 +188,7 @@ export function StockMovementCard({
             </div>
 
             {/* Rectangular Bars Row */}
-            <div className="relative z-10 grid grid-cols-6 gap-2.5 sm:gap-4 h-full items-end pt-2">
+            <div className="relative z-10 grid grid-cols-6 gap-2 sm:gap-4 h-full items-end pt-2">
               {activeData.map((datum, idx) => {
                 const isActive = idx === selectedIdx;
                 const heightPercent = Math.max(
@@ -227,7 +227,7 @@ export function StockMovementCard({
                         {isActive && (
                           <>
                             <span className="gsap-bar-dot absolute -top-1.5 left-1/2 h-3.5 w-3.5 -translate-x-1/2 rounded-full border-[2.5px] border-[#0D7A47] bg-white shadow-xs" />
-                            <div className="gsap-bar-tooltip absolute -top-10 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-[#0D7A47] px-2.5 py-1 text-[11px] font-semibold text-white shadow-[0_4px_12px_rgba(13,122,71,0.28)]">
+                            <div className="gsap-bar-tooltip absolute -top-9 sm:-top-10 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-[#0D7A47] px-2 sm:px-2.5 py-0.5 sm:py-1 text-[10px] sm:text-[11px] font-semibold text-white shadow-[0_4px_12px_rgba(13,122,71,0.28)]">
                               {datum.deltaPercent}
                               <span className="absolute -bottom-1 left-1/2 h-2 w-2 -translate-x-1/2 rotate-45 bg-[#0D7A47]" />
                             </div>

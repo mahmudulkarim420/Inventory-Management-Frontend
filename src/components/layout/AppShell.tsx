@@ -1,10 +1,10 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useRef } from "react";
 import gsap from "gsap";
 import { TopNav } from "@/components/layout/TopNav";
 import { SideRail } from "@/components/layout/SideRail";
+import { MobileBottomNav } from "@/components/layout/MobileBottomNav";
 import { AuthGuard } from "@/components/auth/AuthGuard";
 
 interface AppShellProps {
@@ -56,38 +56,12 @@ export function AppShell({
 
   return (
     <AuthGuard>
-      <div className="min-h-screen w-full bg-[#F5F6F8]">
+      <div className="min-h-screen w-full overflow-x-hidden bg-[#F5F6F8]">
       <div
         ref={rootRef}
-        className="min-h-screen w-full flex flex-col px-4 py-4 sm:px-6 sm:py-5 lg:px-8 lg:py-6"
+        className="min-h-screen w-full flex flex-col px-3 pt-3 pb-24 sm:px-6 sm:py-5 lg:px-8 lg:py-6"
       >
         <TopNav />
-
-        {/* Mobile Quick Nav */}
-        <div className="mt-3 flex md:hidden items-center gap-2 overflow-x-auto pb-1 thin-scrollbar">
-          {[
-            { label: "Dashboard", href: "/" },
-            { label: "Inventory", href: "/inventory" },
-            { label: "Products", href: "/products" },
-            { label: "Purchases", href: "/purchases" },
-            { label: "Sales", href: "/sales" },
-            { label: "Payments", href: "/payments" },
-            { label: "Suppliers", href: "/suppliers" },
-            { label: "Customers", href: "/customers" },
-            { label: "Expenses", href: "/expenses" },
-            { label: "Analytics", href: "/analytics" },
-            { label: "Settings", href: "/settings" },
-            { label: "Sign In", href: "/login" },
-          ].map((link) => (
-            <Link
-              key={link.href}
-              href={link.href}
-              className="whitespace-nowrap rounded-full bg-white px-3.5 py-1.5 text-xs font-medium text-zinc-700 border border-zinc-200/70"
-            >
-              {link.label}
-            </Link>
-          ))}
-        </div>
 
         <div className="mt-5 flex items-center gap-5">
           <div className="hidden lg:block w-[52px] shrink-0" aria-hidden="true" />
@@ -114,6 +88,7 @@ export function AppShell({
           <main className="flex-1 min-w-0 flex flex-col gap-5">{children}</main>
         </div>
       </div>
+      <MobileBottomNav />
     </div>
     </AuthGuard>
   );

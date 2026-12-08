@@ -9,6 +9,7 @@ import {
   Tag,
 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
+import { AnimatedModal } from "@/components/ui/AnimatedModal";
 import { BackendNotice } from "@/components/ui/BackendNotice";
 import { useToast } from "@/components/ui/ToastProvider";
 import { ApiError } from "@/lib/api";
@@ -189,10 +190,7 @@ export default function InventoryPage() {
           </div>
           <button
             type="button"
-            onClick={() => {
-              setTab("products");
-              setShowProductForm((prev) => !prev);
-            }}
+            onClick={() => setShowProductForm(true)}
             className="inline-flex items-center gap-1.5 rounded-full bg-[#0D7A47] px-4 py-2 text-[13px] font-semibold text-white shadow-xs hover:bg-[#096138] transition-colors cursor-pointer"
           >
             <PackagePlus className="h-4 w-4" />
@@ -209,11 +207,14 @@ export default function InventoryPage() {
         />
       )}
 
-      {showProductForm && tab === "products" && (
-        <form
-          onSubmit={handleCreateProduct}
-          className="gsap-bento-card bento-card p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end"
-        >
+      <AnimatedModal
+        open={showProductForm}
+        onClose={() => setShowProductForm(false)}
+        title="Add New Product"
+        subtitle="Create a hardware SKU in the product catalog"
+        icon={<PackagePlus className="h-4 w-4" />}
+      >
+        <form onSubmit={handleCreateProduct} className="space-y-3.5">
           <div>
             <label className="block text-xs font-medium text-zinc-600 mb-1">
               Product Name
@@ -225,34 +226,36 @@ export default function InventoryPage() {
               value={prodName}
               onChange={(e) => setProdName(e.target.value)}
               placeholder="Kingston Fury 16GB"
-              className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3 py-2 text-sm outline-none focus:border-[#0D7A47]"
+              className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
             />
           </div>
-          <div>
-            <label className="block text-xs font-medium text-zinc-600 mb-1">
-              Category
-            </label>
-            <input
-              type="text"
-              required
-              minLength={2}
-              value={prodCategory}
-              onChange={(e) => setProdCategory(e.target.value)}
-              placeholder="RAM / SSD / CPU"
-              className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3 py-2 text-sm outline-none focus:border-[#0D7A47]"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-zinc-600 mb-1">
-              Brand
-            </label>
-            <input
-              type="text"
-              value={prodBrand}
-              onChange={(e) => setProdBrand(e.target.value)}
-              placeholder="Kingston"
-              className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3 py-2 text-sm outline-none focus:border-[#0D7A47]"
-            />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-zinc-600 mb-1">
+                Category
+              </label>
+              <input
+                type="text"
+                required
+                minLength={2}
+                value={prodCategory}
+                onChange={(e) => setProdCategory(e.target.value)}
+                placeholder="RAM / SSD / CPU"
+                className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-zinc-600 mb-1">
+                Brand
+              </label>
+              <input
+                type="text"
+                value={prodBrand}
+                onChange={(e) => setProdBrand(e.target.value)}
+                placeholder="Kingston"
+                className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
+              />
+            </div>
           </div>
           <div>
             <label className="block text-xs font-medium text-zinc-600 mb-1">
@@ -263,17 +266,26 @@ export default function InventoryPage() {
               value={prodModel}
               onChange={(e) => setProdModel(e.target.value)}
               placeholder="KF432C16BB/16"
-              className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3 py-2 text-sm outline-none focus:border-[#0D7A47]"
+              className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
             />
           </div>
-          <button
-            type="submit"
-            className="rounded-full bg-[#0D7A47] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#096138] cursor-pointer"
-          >
-            Save Product
-          </button>
+          <div className="flex items-center justify-end gap-2.5 pt-2">
+            <button
+              type="button"
+              onClick={() => setShowProductForm(false)}
+              className="rounded-full px-4 py-2 text-xs font-medium text-zinc-600 hover:bg-zinc-100 cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="rounded-full bg-[#0D7A47] px-5 py-2 text-xs font-semibold text-white hover:bg-[#096138] cursor-pointer"
+            >
+              Save Product
+            </button>
+          </div>
         </form>
-      )}
+      </AnimatedModal>
 
       {tab === "units" ? (
         <div className="gsap-bento-card bento-card p-5 sm:p-6">

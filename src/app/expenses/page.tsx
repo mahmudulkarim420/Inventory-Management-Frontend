@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Plus, Trash2, Wallet } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
+import { AnimatedModal } from "@/components/ui/AnimatedModal";
 import { BackendNotice } from "@/components/ui/BackendNotice";
 import { useToast } from "@/components/ui/ToastProvider";
 import { ApiError } from "@/lib/api";
@@ -143,11 +144,14 @@ export default function ExpensesPage() {
         </div>
       </div>
 
-      {showForm && (
-        <form
-          onSubmit={handleCreate}
-          className="gsap-bento-card bento-card p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end"
-        >
+      <AnimatedModal
+        open={showForm}
+        onClose={() => setShowForm(false)}
+        title="Add Operating Expense"
+        subtitle="Record rent, utility, salary, or miscellaneous costs"
+        icon={<Wallet className="h-4 w-4" />}
+      >
+        <form onSubmit={handleCreate} className="space-y-3.5">
           <div>
             <label className="block text-xs font-medium text-zinc-600 mb-1">
               Title
@@ -159,35 +163,37 @@ export default function ExpensesPage() {
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="Warehouse Rent"
-              className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3 py-2 text-sm outline-none focus:border-[#0D7A47]"
+              className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
             />
           </div>
-          <div>
-            <label className="block text-xs font-medium text-zinc-600 mb-1">
-              Category
-            </label>
-            <input
-              type="text"
-              required
-              value={category}
-              onChange={(e) => setCategory(e.target.value)}
-              placeholder="RENT / UTILITY / SALARY"
-              className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3 py-2 text-sm outline-none focus:border-[#0D7A47]"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-zinc-600 mb-1">
-              Amount
-            </label>
-            <input
-              type="number"
-              required
-              min={1}
-              step="0.01"
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3 py-2 text-sm outline-none focus:border-[#0D7A47]"
-            />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-zinc-600 mb-1">
+                Category
+              </label>
+              <input
+                type="text"
+                required
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+                placeholder="RENT / UTILITY / SALARY"
+                className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-zinc-600 mb-1">
+                Amount
+              </label>
+              <input
+                type="number"
+                required
+                min={1}
+                step="0.01"
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+                className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
+              />
+            </div>
           </div>
           <div>
             <label className="block text-xs font-medium text-zinc-600 mb-1">
@@ -198,17 +204,26 @@ export default function ExpensesPage() {
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="Optional note"
-              className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3 py-2 text-sm outline-none focus:border-[#0D7A47]"
+              className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
             />
           </div>
-          <button
-            type="submit"
-            className="rounded-full bg-[#0D7A47] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#096138] cursor-pointer"
-          >
-            Save Expense
-          </button>
+          <div className="flex items-center justify-end gap-2.5 pt-2">
+            <button
+              type="button"
+              onClick={() => setShowForm(false)}
+              className="rounded-full px-4 py-2 text-xs font-medium text-zinc-600 hover:bg-zinc-100 cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="rounded-full bg-[#0D7A47] px-5 py-2 text-xs font-semibold text-white hover:bg-[#096138] cursor-pointer"
+            >
+              Save Expense
+            </button>
+          </div>
         </form>
-      )}
+      </AnimatedModal>
 
       <div className="gsap-bento-card bento-card p-5 sm:p-6">
         <div className="space-y-2.5">

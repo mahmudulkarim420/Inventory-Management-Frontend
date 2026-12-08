@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Plus, Trash2, TrendingUp, Wallet } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
+import { AnimatedModal } from "@/components/ui/AnimatedModal";
 import { BackendNotice } from "@/components/ui/BackendNotice";
 import { useToast } from "@/components/ui/ToastProvider";
 import { ApiError } from "@/lib/api";
@@ -220,11 +221,14 @@ export default function AnalyticsPage() {
         </div>
       </div>
 
-      {showExpForm && (
-        <form
-          onSubmit={handleCreateExpense}
-          className="gsap-bento-card bento-card p-5 grid grid-cols-1 sm:grid-cols-4 gap-3 items-end"
-        >
+      <AnimatedModal
+        open={showExpForm}
+        onClose={() => setShowExpForm(false)}
+        title="Add Operating Expense"
+        subtitle="Record an expense entry to update Profit & Loss"
+        icon={<Wallet className="h-4 w-4" />}
+      >
+        <form onSubmit={handleCreateExpense} className="space-y-3.5">
           <div>
             <label className="block text-xs font-medium text-zinc-600 mb-1">
               Expense Title
@@ -236,44 +240,55 @@ export default function AnalyticsPage() {
               value={expTitle}
               onChange={(e) => setExpTitle(e.target.value)}
               placeholder="Warehouse Rent"
-              className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3 py-2 text-sm outline-none focus:border-[#0D7A47]"
+              className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
             />
           </div>
-          <div>
-            <label className="block text-xs font-medium text-zinc-600 mb-1">
-              Category
-            </label>
-            <input
-              type="text"
-              required
-              value={expCategory}
-              onChange={(e) => setExpCategory(e.target.value)}
-              placeholder="RENT / UTILITY / SALARY"
-              className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3 py-2 text-sm outline-none focus:border-[#0D7A47]"
-            />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-zinc-600 mb-1">
+                Category
+              </label>
+              <input
+                type="text"
+                required
+                value={expCategory}
+                onChange={(e) => setExpCategory(e.target.value)}
+                placeholder="RENT / UTILITY / SALARY"
+                className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-zinc-600 mb-1">
+                Amount (USD)
+              </label>
+              <input
+                type="number"
+                required
+                min={1}
+                step="0.01"
+                value={expAmount}
+                onChange={(e) => setExpAmount(e.target.value)}
+                className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
+              />
+            </div>
           </div>
-          <div>
-            <label className="block text-xs font-medium text-zinc-600 mb-1">
-              Amount (USD)
-            </label>
-            <input
-              type="number"
-              required
-              min={1}
-              step="0.01"
-              value={expAmount}
-              onChange={(e) => setExpAmount(e.target.value)}
-              className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3 py-2 text-sm outline-none focus:border-[#0D7A47]"
-            />
+          <div className="flex items-center justify-end gap-2.5 pt-2">
+            <button
+              type="button"
+              onClick={() => setShowExpForm(false)}
+              className="rounded-full px-4 py-2 text-xs font-medium text-zinc-600 hover:bg-zinc-100 cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="rounded-full bg-[#0D7A47] px-5 py-2 text-xs font-semibold text-white hover:bg-[#096138] cursor-pointer"
+            >
+              Save Expense
+            </button>
           </div>
-          <button
-            type="submit"
-            className="rounded-full bg-[#0D7A47] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#096138] cursor-pointer"
-          >
-            Save Expense
-          </button>
         </form>
-      )}
+      </AnimatedModal>
 
       {/* P&L Breakdown + Expenses */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">

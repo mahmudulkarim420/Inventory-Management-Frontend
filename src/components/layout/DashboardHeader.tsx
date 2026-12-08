@@ -70,13 +70,13 @@ export function DashboardHeader({
 
   return (
     <div className="gsap-header relative z-20 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-      <div className="flex items-center gap-3">
-        <h1 className="text-[26px] sm:text-[31px] font-medium tracking-[-0.02em] text-zinc-900">
+      <div className="flex flex-wrap items-center gap-2.5">
+        <h1 className="text-[24px] sm:text-[31px] font-medium tracking-[-0.02em] text-zinc-900">
           Welcome Back,{" "}
           <span className="font-normal text-zinc-400">{userName}</span>
         </h1>
         <span
-          className={`hidden sm:inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold ${
+          className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold ${
             isLiveBackend
               ? "bg-[#E7F4ED] text-[#0D7A47]"
               : "bg-zinc-200/70 text-zinc-600"
@@ -91,18 +91,18 @@ export function DashboardHeader({
         </span>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2.5">
+      <div className="flex flex-nowrap items-center gap-2 sm:gap-2.5 w-full sm:w-auto">
         {/* Date Range Pill */}
-        <div className="relative">
+        <div className="relative min-w-0 flex-1 sm:flex-initial">
           <button
             type="button"
             onClick={() => setDropdownOpen((prev) => !prev)}
-            className="flex items-center gap-2.5 rounded-full bg-white px-4 py-2.5 text-[13px] font-medium text-zinc-700 border border-zinc-200/80 shadow-[0_1px_6px_rgba(15,23,42,0.03)] transition-all duration-200 hover:bg-zinc-50 active:scale-[0.98] cursor-pointer"
+            className="flex w-full sm:w-auto items-center justify-between sm:justify-start gap-1.5 sm:gap-2.5 rounded-full bg-white px-3 py-2 sm:px-4 sm:py-2.5 text-[11.5px] sm:text-[13px] font-medium text-zinc-700 border border-zinc-200/80 shadow-[0_1px_6px_rgba(15,23,42,0.03)] transition-all duration-200 hover:bg-zinc-50 active:scale-[0.98] cursor-pointer"
           >
-            <Calendar className="h-4 w-4 text-zinc-500" strokeWidth={1.8} />
-            <span>{DATE_RANGE_SNAPSHOTS[selectedRange].label}</span>
+            <Calendar className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0 text-zinc-500" strokeWidth={1.8} />
+            <span className="truncate">{DATE_RANGE_SNAPSHOTS[selectedRange].label}</span>
             <ChevronDown
-              className={`h-3.5 w-3.5 text-zinc-400 transition-transform duration-200 ${
+              className={`h-3.5 w-3.5 shrink-0 text-zinc-400 transition-transform duration-200 ${
                 dropdownOpen ? "rotate-180" : ""
               }`}
             />
@@ -111,7 +111,7 @@ export function DashboardHeader({
           {dropdownOpen && (
             <div
               ref={dropdownRef}
-              className="absolute right-0 mt-2 w-72 rounded-2xl bg-white p-1.5 shadow-[0_14px_36px_rgba(15,23,42,0.12)] border border-zinc-200/80 z-40"
+              className="absolute left-0 sm:left-auto sm:right-0 mt-2 w-[calc(100vw-2rem)] max-w-[290px] sm:w-72 rounded-2xl bg-white p-1.5 shadow-[0_14px_36px_rgba(15,23,42,0.12)] border border-zinc-200/80 z-40"
             >
               {PRESET_ORDER.map((presetId) => {
                 const preset = DATE_RANGE_SNAPSHOTS[presetId];
@@ -145,9 +145,9 @@ export function DashboardHeader({
           onClick={onOpenAddModal}
           onMouseEnter={() => handleAddHover(true)}
           onMouseLeave={() => handleAddHover(false)}
-          className="flex items-center gap-2 rounded-full bg-white px-4 py-2.5 text-[13px] font-medium text-zinc-800 border border-zinc-200/80 shadow-[0_1px_6px_rgba(15,23,42,0.03)] transition-all duration-200 hover:border-[#0D7A47]/40 hover:bg-[#F7FBF9] hover:text-[#0D7A47] active:scale-[0.98] cursor-pointer"
+          className="flex shrink-0 items-center gap-1.5 sm:gap-2 rounded-full bg-white px-3 py-2 sm:px-4 sm:py-2.5 text-[11.5px] sm:text-[13px] font-medium text-zinc-800 border border-zinc-200/80 shadow-[0_1px_6px_rgba(15,23,42,0.03)] transition-all duration-200 hover:border-[#0D7A47]/40 hover:bg-[#F7FBF9] hover:text-[#0D7A47] active:scale-[0.98] whitespace-nowrap cursor-pointer"
         >
-          <Plus ref={plusIconRef} className="h-4 w-4" strokeWidth={2} />
+          <Plus ref={plusIconRef} className="h-3.5 w-3.5 sm:h-4 sm:w-4" strokeWidth={2} />
           <span>Add New Item</span>
         </button>
       </div>

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { ArrowUpRight, Plus } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
+import { AnimatedModal } from "@/components/ui/AnimatedModal";
 import { BackendNotice } from "@/components/ui/BackendNotice";
 import { useToast } from "@/components/ui/ToastProvider";
 import { ApiError } from "@/lib/api";
@@ -115,104 +116,121 @@ export default function SalesPage() {
         />
       )}
 
-      {showForm && (
-        <form
-          onSubmit={handleCreate}
-          className="gsap-bento-card bento-card p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end"
-        >
-          <div>
-            <label className="block text-xs font-medium text-zinc-600 mb-1">
-              Customer
-            </label>
-            <select
-              required
-              value={customerId}
-              onChange={(e) => setCustomerId(e.target.value)}
-              className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3 py-2 text-sm outline-none focus:border-[#0D7A47]"
-            >
-              <option value="">Select customer</option>
-              {customers.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
+      <AnimatedModal
+        open={showForm}
+        onClose={() => setShowForm(false)}
+        title="New Sale Invoice"
+        subtitle="Bill a serialized unit to a customer"
+        icon={<ArrowUpRight className="h-4 w-4" />}
+      >
+        <form onSubmit={handleCreate} className="space-y-3.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-zinc-600 mb-1">
+                Customer
+              </label>
+              <select
+                required
+                value={customerId}
+                onChange={(e) => setCustomerId(e.target.value)}
+                className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
+              >
+                <option value="">Select customer</option>
+                {customers.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-zinc-600 mb-1">
+                Serial Number
+              </label>
+              <input
+                type="text"
+                required
+                minLength={2}
+                value={serialNumber}
+                onChange={(e) => setSerialNumber(e.target.value)}
+                placeholder="SN-1001"
+                className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
+              />
+            </div>
           </div>
-          <div>
-            <label className="block text-xs font-medium text-zinc-600 mb-1">
-              Serial Number
-            </label>
-            <input
-              type="text"
-              required
-              minLength={2}
-              value={serialNumber}
-              onChange={(e) => setSerialNumber(e.target.value)}
-              placeholder="SN-1001"
-              className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3 py-2 text-sm outline-none focus:border-[#0D7A47]"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-zinc-600 mb-1">
-              Sale Price
-            </label>
-            <input
-              type="number"
-              required
-              min={1}
-              step="0.01"
-              value={salePrice}
-              onChange={(e) => setSalePrice(e.target.value)}
-              className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3 py-2 text-sm outline-none focus:border-[#0D7A47]"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-zinc-600 mb-1">
-              Discount / Paid
-            </label>
-            <div className="grid grid-cols-2 gap-1.5">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-zinc-600 mb-1">
+                Sale Price
+              </label>
+              <input
+                type="number"
+                required
+                min={1}
+                step="0.01"
+                value={salePrice}
+                onChange={(e) => setSalePrice(e.target.value)}
+                className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-zinc-600 mb-1">
+                Discount
+              </label>
               <input
                 type="number"
                 min={0}
                 value={discount}
                 onChange={(e) => setDiscount(e.target.value)}
-                title="Discount"
-                className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-2.5 py-2 text-sm outline-none focus:border-[#0D7A47]"
+                className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
               />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-zinc-600 mb-1">
+                Paid Amount
+              </label>
               <input
                 type="number"
                 min={0}
                 value={paidAmount}
                 onChange={(e) => setPaidAmount(e.target.value)}
-                title="Paid Amount"
-                className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-2.5 py-2 text-sm outline-none focus:border-[#0D7A47]"
+                className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
               />
             </div>
+            <div>
+              <label className="block text-xs font-medium text-zinc-600 mb-1">
+                Method
+              </label>
+              <select
+                value={paymentMethod}
+                onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod)}
+                className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-2.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
+              >
+                <option value="CASH">CASH</option>
+                <option value="BKASH">BKASH</option>
+                <option value="NAGAD">NAGAD</option>
+                <option value="BANK">BANK</option>
+                <option value="CARD">CARD</option>
+              </select>
+            </div>
           </div>
-          <div>
-            <label className="block text-xs font-medium text-zinc-600 mb-1">
-              Method
-            </label>
-            <select
-              value={paymentMethod}
-              onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod)}
-              className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3 py-2 text-sm outline-none focus:border-[#0D7A47]"
+          <div className="flex items-center justify-end gap-2.5 pt-2">
+            <button
+              type="button"
+              onClick={() => setShowForm(false)}
+              className="rounded-full px-4 py-2 text-xs font-medium text-zinc-600 hover:bg-zinc-100 cursor-pointer"
             >
-              <option value="CASH">CASH</option>
-              <option value="BKASH">BKASH</option>
-              <option value="NAGAD">NAGAD</option>
-              <option value="BANK">BANK</option>
-              <option value="CARD">CARD</option>
-            </select>
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="rounded-full bg-[#0D7A47] px-5 py-2 text-xs font-semibold text-white hover:bg-[#096138] cursor-pointer"
+            >
+              Create Sale
+            </button>
           </div>
-          <button
-            type="submit"
-            className="rounded-full bg-[#0D7A47] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#096138] cursor-pointer"
-          >
-            Create Sale
-          </button>
         </form>
-      )}
+      </AnimatedModal>
 
       <div className="gsap-bento-card bento-card p-5 sm:p-6">
         <div className="overflow-x-auto thin-scrollbar">

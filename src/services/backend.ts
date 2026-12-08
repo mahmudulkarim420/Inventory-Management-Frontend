@@ -1,8 +1,10 @@
 import {
   apiFetch,
   ApiResponse,
+  getCachedSessionUser,
   getStoredUserProfile,
   setAccessToken,
+  setCachedSessionUser,
   setStoredUserProfile,
 } from "@/lib/api";
 
@@ -200,6 +202,7 @@ export const authService = {
       setAccessToken(res.data.accessToken);
     }
     if (res.data?.user) {
+      setCachedSessionUser(res.data.user);
       setStoredUserProfile(res.data.user);
     }
     return res;
@@ -215,16 +218,17 @@ export const authService = {
       body: JSON.stringify(payload),
     });
   },
-  async getMe() {
-    if (lastMeResult && Date.now() - lastMeResult.ts < 5000) {
+  async getMe(force = false) {
+    if (!force && lastMeResult) {
       return lastMeResult.data;
     }
-    if (inFlightMePromise) {
+    if (!force && inFlightMePromise) {
       return inFlightMePromise;
     }
     inFlightMePromise = apiFetch<AuthUser>("/auth/me")
       .then((res) => {
-        const cached = getStoredUserProfile();
+        const cached =
+          getCachedSessionUser<AuthUser>() || getStoredUserProfile();
         if (
           res.data &&
           !res.data.name &&
@@ -232,6 +236,10 @@ export const authService = {
           cached.name
         ) {
           res.data.name = cached.name;
+        }
+        if (res.data) {
+          setCachedSessionUser(res.data);
+          setStoredUserProfile(res.data);
         }
         lastMeResult = { data: res, ts: Date.now() };
         return res;
@@ -248,6 +256,7 @@ export const authService = {
       return await apiFetch<null>("/auth/logout", { method: "POST" });
     } finally {
       setAccessToken(null);
+      setCachedSessionUser(null);
       setStoredUserProfile(null);
     }
   },
@@ -258,6 +267,7 @@ export const authService = {
       return await apiFetch<null>("/auth/logout-all", { method: "POST" });
     } finally {
       setAccessToken(null);
+      setCachedSessionUser(null);
       setStoredUserProfile(null);
     }
   },

@@ -16,8 +16,10 @@ export interface ApiResponse<T> {
 
 const ACCESS_TOKEN_KEY = "stockora_access_token";
 const USER_PROFILE_KEY = "stockora_user_profile";
+const SESSION_USER_KEY = "stockora_session_user";
 
 let inMemoryAccessToken: string | null = null;
+let inMemorySessionUser: unknown = null;
 
 export function setAccessToken(token: string | null) {
   inMemoryAccessToken = token;
@@ -59,6 +61,33 @@ export function getStoredUserProfile(): {
   try {
     const raw = window.localStorage.getItem(USER_PROFILE_KEY);
     return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setCachedSessionUser<T>(user: T | null) {
+  inMemorySessionUser = user;
+  if (typeof window === "undefined") return;
+  try {
+    if (user) {
+      window.sessionStorage.setItem(SESSION_USER_KEY, JSON.stringify(user));
+    } else {
+      window.sessionStorage.removeItem(SESSION_USER_KEY);
+    }
+  } catch {
+    // Ignore sessionStorage quota/security errors
+  }
+}
+
+export function getCachedSessionUser<T>(): T | null {
+  if (inMemorySessionUser) return inMemorySessionUser as T;
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.sessionStorage.getItem(SESSION_USER_KEY);
+    if (!raw) return null;
+    inMemorySessionUser = JSON.parse(raw);
+    return inMemorySessionUser as T;
   } catch {
     return null;
   }
@@ -107,11 +136,12 @@ async function performRequest<T>(
           setAccessToken(refreshJson.data.accessToken);
         }
         return performRequest<T>(path, options, false);
-      } else {
+      } else if (refreshRes.status === 401 || refreshRes.status === 403) {
         setAccessToken(null);
+        setCachedSessionUser(null);
       }
     } catch {
-      setAccessToken(null);
+      // Do not clear accessToken on network errors or transient failures
     }
   }
 

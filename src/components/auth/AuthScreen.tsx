@@ -14,6 +14,7 @@ import {
   ArrowRight,
 } from "lucide-react";
 import { authService, AuthUser } from "@/services/backend";
+import { useAuth } from "@/components/auth/AuthContext";
 import { useToast } from "@/components/ui/ToastProvider";
 
 interface AuthScreenProps {
@@ -23,6 +24,7 @@ interface AuthScreenProps {
 export function AuthScreen({ initialMode = "login" }: AuthScreenProps) {
   const router = useRouter();
   const toast = useToast();
+  const { setAuthUser } = useAuth();
   const [mode, setMode] = useState<"login" | "register">(initialMode);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -135,6 +137,7 @@ export function AuthScreen({ initialMode = "login" }: AuthScreenProps) {
       if (mode === "login") {
         const res = await authService.login({ email, password });
         setCurrentUser(res.data.user);
+        setAuthUser(res.data.user);
         toast.success(
           `Signed in as ${res.data.user.name || res.data.user.email}`
         );
@@ -165,6 +168,7 @@ export function AuthScreen({ initialMode = "login" }: AuthScreenProps) {
     try {
       await authService.logout();
       setCurrentUser(null);
+      setAuthUser(null);
       setEmail("");
       setPassword("");
       setName("");

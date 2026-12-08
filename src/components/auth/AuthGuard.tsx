@@ -1,9 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { authService } from "@/services/backend";
+import { useAuth } from "@/components/auth/AuthContext";
 import { PremiumPreloader } from "@/components/ui/PremiumPreloader";
+
+export { useAuth };
 
 interface AuthGuardProps {
   children: React.ReactNode;
@@ -12,31 +14,15 @@ interface AuthGuardProps {
 export function AuthGuard({ children }: AuthGuardProps) {
   const router = useRouter();
   const pathname = usePathname();
-  const [authorized, setAuthorized] = useState(false);
+  const { user, loading } = useAuth();
 
   useEffect(() => {
-    let active = true;
-    authService
-      .getMe()
-      .then((res) => {
-        if (!active) return;
-        if (res.data) {
-          setAuthorized(true);
-        } else {
-          router.replace(`/login?next=${encodeURIComponent(pathname || "/")}`);
-        }
-      })
-      .catch(() => {
-        if (!active) return;
-        router.replace(`/login?next=${encodeURIComponent(pathname || "/")}`);
-      });
+    if (!loading && !user) {
+      router.replace(`/login?next=${encodeURIComponent(pathname || "/")}`);
+    }
+  }, [loading, user, pathname, router]);
 
-    return () => {
-      active = false;
-    };
-  }, [pathname, router]);
-
-  if (!authorized) {
+  if (loading || !user) {
     return <PremiumPreloader label="Verifying secure session..." />;
   }
 

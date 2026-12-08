@@ -26,6 +26,11 @@ export function AnimatedModal({
   const overlayRef = useRef<HTMLDivElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const isClosingRef = useRef(false);
+  const onCloseRef = useRef(onClose);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   const handleAnimatedClose = useCallback(() => {
     if (isClosingRef.current) return;
@@ -34,7 +39,7 @@ export function AnimatedModal({
       !dialogRef.current ||
       window.matchMedia("(prefers-reduced-motion: reduce)").matches
     ) {
-      onClose();
+      onCloseRef.current();
       return;
     }
 
@@ -52,10 +57,10 @@ export function AnimatedModal({
       ease: "power2.in",
       onComplete: () => {
         isClosingRef.current = false;
-        onClose();
+        onCloseRef.current();
       },
     });
-  }, [onClose]);
+  }, []);
 
   useEffect(() => {
     if (!open) return;

@@ -64,10 +64,10 @@ function StatusBadge({
   highlighted: boolean;
 }) {
   const dotColor =
-    status === "Low Stock"
+    status === "Low Stock" || status === "Damaged"
       ? "bg-amber-500"
-      : status === "Restocked"
-        ? "bg-[#109255]"
+      : status === "Sold" || status === "Restocked"
+        ? "bg-blue-500"
         : "bg-[#22C55E]";
 
   return (

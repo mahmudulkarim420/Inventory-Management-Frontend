@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState } from "react";
 import gsap from "gsap";
 import { PackagePlus } from "lucide-react";
-import { KEY_SUPPLIERS } from "@/constants/inventoryData";
 import { SupplierProfile } from "@/types/inventory";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { CardExpandButton } from "@/components/ui/CardExpandButton";
@@ -19,7 +18,7 @@ interface PendingRestockCardProps {
 export function PendingRestockCard({
   customerDueValue,
   expenseCountBadge,
-  suppliers = KEY_SUPPLIERS,
+  suppliers = [],
   totalSupplierCount,
   onInspectSuppliers,
 }: PendingRestockCardProps) {
@@ -165,26 +164,40 @@ export function PendingRestockCard({
           className="mt-4 flex items-center"
         >
           <div className="flex items-center -space-x-2.5">
-            {visibleSuppliers.map((supplier) => (
+            {visibleSuppliers.length === 0 ? (
               <button
-                key={supplier.id}
                 type="button"
-                onMouseEnter={() => setHoveredSupplierId(supplier.id)}
-                title={`${supplier.name} (${supplier.category})`}
-                className={`gsap-avatar relative flex h-10 w-10 items-center justify-center rounded-full bg-gradient-to-br ${supplier.bgGradient} text-[11.5px] font-bold ring-2 ring-white shadow-xs transition-transform duration-200 hover:-translate-y-1.5 hover:z-20 cursor-pointer`}
-                style={{ color: supplier.accentColor }}
+                onClick={onInspectSuppliers}
+                className="rounded-full bg-[#E7F4ED] px-3.5 py-2 text-[12px] font-medium text-[#0D7A47] hover:bg-[#d7eee2] transition-colors cursor-pointer"
               >
-                {supplier.initials}
+                + Add Supplier
               </button>
-            ))}
-            <button
-              type="button"
-              onClick={onInspectSuppliers}
-              title="Open Suppliers directory"
-              className="gsap-avatar relative z-10 flex h-10 w-10 items-center justify-center rounded-full bg-[#0D7A47] text-[12px] font-bold text-white ring-2 ring-white shadow-xs transition-transform duration-200 hover:scale-105 cursor-pointer"
-            >
-              +{extraCount > 0 ? extraCount : 2}
-            </button>
+            ) : (
+              <>
+                {visibleSuppliers.map((supplier) => (
+                  <button
+                    key={supplier.id}
+                    type="button"
+                    onMouseEnter={() => setHoveredSupplierId(supplier.id)}
+                    title={`${supplier.name} (${supplier.category})`}
+                    className={`gsap-avatar relative flex h-10 w-10 items-center justify-center rounded-full bg-gradient-to-br ${supplier.bgGradient} text-[11.5px] font-bold ring-2 ring-white shadow-xs transition-transform duration-200 hover:-translate-y-1.5 hover:z-20 cursor-pointer`}
+                    style={{ color: supplier.accentColor }}
+                  >
+                    {supplier.initials}
+                  </button>
+                ))}
+                {extraCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={onInspectSuppliers}
+                    title="Open Suppliers directory"
+                    className="gsap-avatar relative z-10 flex h-10 w-10 items-center justify-center rounded-full bg-[#0D7A47] text-[12px] font-bold text-white ring-2 ring-white shadow-xs transition-transform duration-200 hover:scale-105 cursor-pointer"
+                  >
+                    +{extraCount}
+                  </button>
+                )}
+              </>
+            )}
           </div>
         </div>
       </div>

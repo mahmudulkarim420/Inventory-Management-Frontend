@@ -1,12 +1,11 @@
 import {
   DashboardSnapshot,
-  DateRangePresetId,
   InventoryHistoryItem,
   SupplierProfile,
 } from "@/types/inventory";
 
 export const DATE_RANGE_SNAPSHOTS: Record<
-  DateRangePresetId,
+  string,
   DashboardSnapshot
 > = {
   "jun-aug": {

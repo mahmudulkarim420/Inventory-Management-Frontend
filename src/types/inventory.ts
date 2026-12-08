@@ -26,13 +26,19 @@ export type SideSectionId =
   | "settings"
   | "login";
 
-export type DateRangePresetId = "jun-aug" | "apr-jun" | "last-30" | "q2-2025";
+export type DateRangePresetId = "all" | "last-30" | "this-month" | "this-year";
 
 export type MovementGranularity = "Monthly" | "Annually";
 
 export type StockFlowDirection = "inbound" | "outbound";
 
-export type StockMovementStatus = "In Stock" | "Restocked" | "Low Stock";
+export type StockMovementStatus =
+  | "In Stock"
+  | "Restocked"
+  | "Low Stock"
+  | "Available"
+  | "Sold"
+  | "Damaged";
 
 export interface MonthlyBarDatum {
   label: string;
@@ -72,7 +78,7 @@ export interface InventoryHistoryItem {
 }
 
 export interface DashboardSnapshot {
-  id: DateRangePresetId;
+  id: string;
   label: string;
   totalStockValuation: number;
   skuCountLabel: string;

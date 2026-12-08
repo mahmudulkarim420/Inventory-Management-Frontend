@@ -26,10 +26,15 @@ export function StockMovementCard({
     useState<MovementGranularity>("Annually");
   const activeData = granularity === "Monthly" ? monthlyData : annualData;
 
-  const defaultIdx = Math.max(
-    0,
-    activeData.findIndex((d) => d.highlighted)
-  );
+  const maxScale = activeData[0]?.maxScale ?? 10;
+  const yTicks = [5, 4, 3, 2, 1, 0].map((step) => {
+    const val = Math.round((maxScale * step) / 5);
+    return val >= 1000 ? `${(val / 1000).toFixed(val % 1000 === 0 ? 0 : 1)}k` : String(val);
+  });
+
+  const highlightedIdx = activeData.findIndex((d) => d.highlighted);
+  const defaultIdx =
+    highlightedIdx >= 0 ? highlightedIdx : Math.max(0, activeData.length - 1);
   const [hoveredOrClickedIdx, setHoveredOrClickedIdx] = useState<number | null>(
     null
   );
@@ -168,8 +173,8 @@ export function StockMovementCard({
         <div className="relative flex h-[195px] sm:h-[230px] items-end gap-2 sm:gap-4">
           {/* Y-Axis Labels */}
           <div className="flex h-full flex-col justify-between pr-2 text-[11px] font-medium text-zinc-400 select-none pb-7">
-            {["5k", "4k", "3k", "2k", "1k", "0"].map((tick) => (
-              <span key={tick} className="leading-none tabular-nums">
+            {yTicks.map((tick, idx) => (
+              <span key={`${tick}-${idx}`} className="leading-none tabular-nums">
                 {tick}
               </span>
             ))}
@@ -188,7 +193,12 @@ export function StockMovementCard({
             </div>
 
             {/* Rectangular Bars Row */}
-            <div className="relative z-10 grid grid-cols-6 gap-2 sm:gap-4 h-full items-end pt-2">
+            <div
+              className="relative z-10 grid gap-2 sm:gap-4 h-full items-end pt-2"
+              style={{
+                gridTemplateColumns: `repeat(${Math.max(1, activeData.length)}, minmax(0, 1fr))`,
+              }}
+            >
               {activeData.map((datum, idx) => {
                 const isActive = idx === selectedIdx;
                 const heightPercent = Math.max(

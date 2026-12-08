@@ -1,20 +1,23 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import {
   Boxes,
-  PackagePlus,
-  Search,
-  Trash2,
-  Tag,
-  Pencil,
-  Eye,
-  RefreshCw,
   Building2,
-  UserCheck,
   Calendar,
+  ChevronLeft,
+  ChevronRight,
+  Eye,
+  Plus,
+  RefreshCw,
+  Search,
+  ShieldCheck,
+  SlidersHorizontal,
+  UserCheck,
 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
+import { useAuth } from "@/components/auth/AuthGuard";
 import { AnimatedModal } from "@/components/ui/AnimatedModal";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { BackendNotice } from "@/components/ui/BackendNotice";
@@ -29,9 +32,65 @@ import {
   productService,
 } from "@/services/backend";
 
+function getWarrantyInfo(unit: InventoryUnit) {
+  const days = unit.warrantyDays;
+  if (!days || days <= 0) {
+    return { label: "No Warranty", expiryLabel: null, expired: false };
+  }
+
+  const baseDateStr =
+    unit.status === "SOLD" && unit.saleItem?.sale?.saleDate
+      ? unit.saleItem.sale.saleDate
+      : unit.purchase?.purchaseDate || unit.createdAt;
+  const baseDate = new Date(baseDateStr);
+  if (Number.isNaN(baseDate.getTime())) {
+    return { label: `${days} Days`, expiryLabel: null, expired: false };
+  }
+
+  const expiry = new Date(baseDate.getTime() + days * 86400000);
+  return {
+    label: `${days} Days`,
+    expiryLabel: expiry.toLocaleDateString(),
+    expired: expiry.getTime() < Date.now(),
+    basisLabel: unit.status === "SOLD" ? "from sale date" : "from purchase date",
+  };
+}
+
+function StatusBadge({ status }: { status: ItemStatus }) {
+  const styles =
+    status === "SOLD"
+      ? "bg-blue-50 text-blue-700"
+      : status === "DAMAGED"
+        ? "bg-amber-50 text-amber-700"
+        : "bg-[#E7F4ED] text-[#0D7A47]";
+
+  return (
+    <span
+      className={`inline-flex shrink-0 items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${styles}`}
+    >
+      {status}
+    </span>
+  );
+}
+
+function ConditionBadge({ condition }: { condition: ProductCondition }) {
+  return (
+    <span
+      className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+        condition === "NEW"
+          ? "bg-[#E7F4ED] text-[#0D7A47]"
+          : "bg-zinc-100 text-zinc-700"
+      }`}
+    >
+      {condition}
+    </span>
+  );
+}
+
 export default function InventoryPage() {
   const toast = useToast();
-  const [tab, setTab] = useState<"units" | "products">("units");
+  const { isOwner } = useAuth();
+
   const [units, setUnits] = useState<InventoryUnit[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
 
@@ -43,6 +102,14 @@ export default function InventoryPage() {
   const [productFilter, setProductFilter] = useState<string>("");
   const [searchQuery, setSearchQuery] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+
+  const activeFilterCount =
+    (statusFilter !== "ALL" ? 1 : 0) +
+    (conditionFilter !== "ALL" ? 1 : 0) +
+    (productFilter ? 1 : 0);
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -50,22 +117,12 @@ export default function InventoryPage() {
     null
   );
 
-  // Create / Edit Product Modal
-  const [productModalOpen, setProductModalOpen] = useState(false);
-  const [editingProduct, setEditingProduct] = useState<Product | null>(null);
-  const [prodName, setProdName] = useState("");
-  const [prodCategory, setProdCategory] = useState("");
-  const [prodBrand, setProdBrand] = useState("");
-  const [prodModel, setProdModel] = useState("");
-  const [prodDescription, setProdDescription] = useState("");
-
-  // Unit Serial Inspector Modal
+  // Unit Serial Lookup Modal
   const [inspectedUnit, setInspectedUnit] = useState<InventoryUnit | null>(
     null
   );
   const [inspectLoading, setInspectLoading] = useState(false);
 
-  // Debounce search query for server-side filtering
   useEffect(() => {
     const timer = setTimeout(() => {
       setDebouncedSearch(searchQuery.trim());
@@ -73,7 +130,7 @@ export default function InventoryPage() {
     return () => clearTimeout(timer);
   }, [searchQuery]);
 
-  const fetchInventoryAndProducts = useCallback(
+  const fetchInventory = useCallback(
     async (silent = false) => {
       if (!silent) setRefreshing(true);
       try {
@@ -84,9 +141,7 @@ export default function InventoryPage() {
             productId: productFilter || undefined,
             search: debouncedSearch || undefined,
           }),
-          productService.getAll({
-            search: debouncedSearch || undefined,
-          }),
+          productService.getAll(),
         ]);
         setError(null);
         setUnits(Array.isArray(invRes.data) ? invRes.data : []);
@@ -117,9 +172,7 @@ export default function InventoryPage() {
         productId: productFilter || undefined,
         search: debouncedSearch || undefined,
       }),
-      productService.getAll({
-        search: debouncedSearch || undefined,
-      }),
+      productService.getAll(),
     ])
       .then(([invRes, prodRes]) => {
         if (!active) return;
@@ -141,11 +194,25 @@ export default function InventoryPage() {
       .finally(() => {
         if (active) setLoading(false);
       });
-
     return () => {
       active = false;
     };
   }, [statusFilter, conditionFilter, productFilter, debouncedSearch]);
+
+  const handleStatusChange = async (
+    id: string,
+    status: "AVAILABLE" | "DAMAGED"
+  ) => {
+    try {
+      await inventoryService.updateStatus(id, status);
+      toast.success(`Updated unit status to ${status}.`);
+      await fetchInventory(true);
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Failed to update status."
+      );
+    }
+  };
 
   const handleInspectUnit = async (serialNumber: string) => {
     setInspectLoading(true);
@@ -154,97 +221,10 @@ export default function InventoryPage() {
       setInspectedUnit(res.data);
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Could not load unit details."
+        err instanceof Error ? err.message : "Failed to inspect serial unit."
       );
     } finally {
       setInspectLoading(false);
-    }
-  };
-
-  const handleStatusChange = async (
-    id: string,
-    status: "AVAILABLE" | "DAMAGED"
-  ) => {
-    try {
-      await inventoryService.updateStatus(id, status);
-      setUnits((prev) =>
-        prev.map((u) => (u.id === id ? { ...u, status } : u))
-      );
-      toast.success(`Updated unit status to ${status}.`);
-      void fetchInventoryAndProducts(true);
-    } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to update unit status."
-      );
-    }
-  };
-
-  const openCreateProductModal = () => {
-    setEditingProduct(null);
-    setProdName("");
-    setProdCategory("");
-    setProdBrand("");
-    setProdModel("");
-    setProdDescription("");
-    setProductModalOpen(true);
-  };
-
-  const openEditProductModal = (prod: Product) => {
-    setEditingProduct(prod);
-    setProdName(prod.name);
-    setProdCategory(prod.category);
-    setProdBrand(prod.brand || "");
-    setProdModel(prod.model || "");
-    setProdDescription(prod.description || "");
-    setProductModalOpen(true);
-  };
-
-  const handleSaveProduct = async (e: React.FormEvent) => {
-    e.preventDefault();
-    try {
-      if (editingProduct) {
-        const res = await productService.update(editingProduct.id, {
-          name: prodName,
-          category: prodCategory,
-          brand: prodBrand || undefined,
-          model: prodModel || undefined,
-          description: prodDescription || undefined,
-        });
-        setProducts((prev) =>
-          prev.map((p) => (p.id === editingProduct.id ? { ...p, ...res.data } : p))
-        );
-        toast.success(`Updated product "${res.data.name}".`);
-      } else {
-        const res = await productService.create({
-          name: prodName,
-          category: prodCategory,
-          brand: prodBrand || undefined,
-          model: prodModel || undefined,
-          description: prodDescription || undefined,
-        });
-        setProducts((prev) => [
-          { ...res.data, stock: { totalAvailable: 0, new: 0, used: 0 } },
-          ...prev,
-        ]);
-        toast.success(`Created product "${res.data.name}".`);
-      }
-      setProductModalOpen(false);
-    } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to save product."
-      );
-    }
-  };
-
-  const handleDeleteProduct = async (id: string) => {
-    try {
-      await productService.remove(id);
-      setProducts((prev) => prev.filter((p) => p.id !== id));
-      toast.success("Product deleted successfully.");
-    } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Delete requires OWNER role."
-      );
     }
   };
 
@@ -257,7 +237,6 @@ export default function InventoryPage() {
       0
     );
     return {
-      total: units.length,
       available: available.length,
       sold: sold.length,
       damaged: damaged.length,
@@ -265,370 +244,445 @@ export default function InventoryPage() {
     };
   }, [units]);
 
+  const inspectedWarranty = inspectedUnit
+    ? getWarrantyInfo(inspectedUnit)
+    : null;
+
+  const totalPages = Math.max(1, Math.ceil(units.length / pageSize));
+  const currentPage = Math.min(page, totalPages);
+
+  const paginatedUnits = useMemo(() => {
+    const start = (currentPage - 1) * pageSize;
+    return units.slice(start, start + pageSize);
+  }, [units, currentPage, pageSize]);
+
+  const pageNumbers = useMemo(() => {
+    const pages: Array<number | "ellipsis"> = [];
+    if (totalPages <= 5) {
+      for (let i = 1; i <= totalPages; i++) pages.push(i);
+      return pages;
+    }
+    pages.push(1);
+    if (currentPage > 3) pages.push("ellipsis");
+    const start = Math.max(2, currentPage - 1);
+    const end = Math.min(totalPages - 1, currentPage + 1);
+    for (let i = start; i <= end; i++) pages.push(i);
+    if (currentPage < totalPages - 2) pages.push("ellipsis");
+    pages.push(totalPages);
+    return pages;
+  }, [currentPage, totalPages]);
+
+  const rangeStart = units.length === 0 ? 0 : (currentPage - 1) * pageSize + 1;
+  const rangeEnd = Math.min(units.length, currentPage * pageSize);
+
   return (
     <AppShell
-      title="Inventory"
-      titleMuted="& Products"
-      subtitle="Live serialized stock units (/inventory) and product catalog (/products)"
+      title="Serial"
+      titleMuted="Inventory"
+      subtitle="Track physical units, serial numbers, warranty, and stock condition"
       actions={
-        <>
-          <div className="flex rounded-full bg-white p-1 border border-zinc-200/80">
-            <button
-              type="button"
-              onClick={() => setTab("units")}
-              className={`rounded-full px-4 py-1.5 text-[12.5px] font-medium cursor-pointer transition-colors ${
-                tab === "units"
-                  ? "bg-[#0D7A47] text-white"
-                  : "text-zinc-600 hover:text-zinc-900"
-              }`}
-            >
-              Serialized Units ({units.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab("products")}
-              className={`rounded-full px-4 py-1.5 text-[12.5px] font-medium cursor-pointer transition-colors ${
-                tab === "products"
-                  ? "bg-[#0D7A47] text-white"
-                  : "text-zinc-600 hover:text-zinc-900"
-              }`}
-            >
-              Products ({products.length})
-            </button>
-          </div>
+        <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => void fetchInventoryAndProducts(false)}
+            onClick={() => void fetchInventory(false)}
             aria-label="Refresh inventory"
-            className="inline-flex items-center justify-center rounded-full bg-white h-9 w-9 text-zinc-600 border border-zinc-200/80 hover:bg-zinc-50 cursor-pointer"
+            title="Refresh inventory"
+            className="inline-flex shrink-0 items-center justify-center rounded-full bg-white h-9 w-9 text-zinc-600 border border-zinc-200/80 hover:bg-zinc-50 cursor-pointer"
           >
             <RefreshCw
               className={`h-4 w-4 ${refreshing ? "animate-spin text-[#0D7A47]" : ""}`}
             />
           </button>
-          <button
-            type="button"
-            onClick={openCreateProductModal}
-            className="inline-flex items-center gap-1.5 rounded-full bg-[#0D7A47] px-4 py-2 text-[13px] font-semibold text-white shadow-xs hover:bg-[#096138] transition-colors cursor-pointer"
+          <Link
+            href="/purchases/new"
+            className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full bg-[#0D7A47] px-3.5 sm:px-4 py-2 text-[12.5px] sm:text-[13px] font-semibold text-white shadow-xs hover:bg-[#096138] transition-colors"
           >
-            <PackagePlus className="h-4 w-4" />
-            <span>New Product</span>
-          </button>
-        </>
+            <Plus className="h-4 w-4" />
+            <span>Record Purchase</span>
+          </Link>
+        </div>
       }
     >
       {error && (
         <BackendNotice
           message={error.msg}
           isAuthError={error.auth}
-          onRetry={() => void fetchInventoryAndProducts(false)}
+          onRetry={() => void fetchInventory(false)}
         />
       )}
 
-      {/* Dynamic Backend KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="gsap-bento-card rounded-[22px] bg-gradient-to-br from-[#0A7843] to-[#086336] p-4 sm:p-5 text-white shadow-[0_8px_20px_rgba(13,122,71,0.2)]">
-          <p className="text-[11.5px] font-medium text-emerald-100/85">
-            Available Stock Value
-          </p>
-          <div className="mt-1.5 text-[22px] sm:text-[26px] font-bold">
-            <AnimatedNumber
-              value={stats.availableValue}
-              decimals={2}
-              prefix="৳"
-            />
+      {/* Dynamic Backend KPI Strip (Available Stock Value restricted to OWNER) */}
+      <div
+        className={`grid gap-3 sm:gap-4 ${
+          isOwner ? "grid-cols-2 lg:grid-cols-4" : "grid-cols-3"
+        }`}
+      >
+        {isOwner && (
+          <div className="gsap-bento-card rounded-[20px] sm:rounded-[22px] bg-gradient-to-br from-[#0A7843] to-[#086336] p-3.5 sm:p-5 text-white shadow-[0_8px_20px_rgba(13,122,71,0.2)]">
+            <p className="text-[11px] sm:text-[11.5px] font-medium text-emerald-100/85">
+              Available Stock Value
+            </p>
+            <div className="mt-1 sm:mt-1.5 text-[19px] sm:text-[26px] font-bold">
+              <AnimatedNumber
+                value={stats.availableValue}
+                decimals={2}
+                prefix="৳"
+              />
+            </div>
           </div>
-        </div>
-        <div className="gsap-bento-card bento-card p-4 sm:p-5">
-          <p className="text-[11.5px] font-medium text-zinc-400">
+        )}
+        <div className="gsap-bento-card bento-card p-3.5 sm:p-5">
+          <p className="text-[11px] sm:text-[11.5px] font-medium text-zinc-400">
             Available Units
           </p>
-          <div className="mt-1.5 text-[22px] sm:text-[26px] font-bold text-zinc-900">
+          <div className="mt-1 sm:mt-1.5 text-[19px] sm:text-[26px] font-bold text-zinc-900">
             <AnimatedNumber value={stats.available} />
           </div>
         </div>
-        <div className="gsap-bento-card bento-card p-4 sm:p-5">
-          <p className="text-[11.5px] font-medium text-zinc-400">Sold Units</p>
-          <div className="mt-1.5 text-[22px] sm:text-[26px] font-bold text-zinc-900">
+        <div className="gsap-bento-card bento-card p-3.5 sm:p-5">
+          <p className="text-[11px] sm:text-[11.5px] font-medium text-zinc-400">
+            Sold Units
+          </p>
+          <div className="mt-1 sm:mt-1.5 text-[19px] sm:text-[26px] font-bold text-zinc-900">
             <AnimatedNumber value={stats.sold} />
           </div>
         </div>
-        <div className="gsap-bento-card bento-card p-4 sm:p-5">
-          <p className="text-[11.5px] font-medium text-zinc-400">
+        <div className="gsap-bento-card bento-card p-3.5 sm:p-5">
+          <p className="text-[11px] sm:text-[11.5px] font-medium text-zinc-400">
             Damaged Units
           </p>
-          <div className="mt-1.5 text-[22px] sm:text-[26px] font-bold text-amber-600">
+          <div className="mt-1 sm:mt-1.5 text-[19px] sm:text-[26px] font-bold text-amber-600">
             <AnimatedNumber value={stats.damaged} />
           </div>
         </div>
       </div>
 
-      {/* Create / Edit Product Modal */}
-      <AnimatedModal
-        open={productModalOpen}
-        onClose={() => setProductModalOpen(false)}
-        title={editingProduct ? "Edit Product" : "Add New Product"}
-        subtitle={
-          editingProduct
-            ? `Updating ${editingProduct.name}`
-            : "Create a hardware SKU in the product catalog"
-        }
-        icon={<PackagePlus className="h-4 w-4" />}
-      >
-        <form onSubmit={handleSaveProduct} className="space-y-3.5">
-          <div>
-            <label className="block text-xs font-medium text-zinc-600 mb-1">
-              Product Name
-            </label>
-            <input
-              type="text"
-              required
-              minLength={2}
-              value={prodName}
-              onChange={(e) => setProdName(e.target.value)}
-              placeholder="Kingston Fury 16GB"
-              className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
-            />
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-medium text-zinc-600 mb-1">
-                Category
-              </label>
-              <input
-                type="text"
-                required
-                minLength={2}
-                value={prodCategory}
-                onChange={(e) => setProdCategory(e.target.value)}
-                placeholder="RAM / SSD / CPU"
-                className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-zinc-600 mb-1">
-                Brand
-              </label>
-              <input
-                type="text"
-                value={prodBrand}
-                onChange={(e) => setProdBrand(e.target.value)}
-                placeholder="Kingston"
-                className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
-              />
-            </div>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-medium text-zinc-600 mb-1">
-                Model
-              </label>
-              <input
-                type="text"
-                value={prodModel}
-                onChange={(e) => setProdModel(e.target.value)}
-                placeholder="KF432C16BB/16"
-                className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-zinc-600 mb-1">
-                Description
-              </label>
-              <input
-                type="text"
-                value={prodDescription}
-                onChange={(e) => setProdDescription(e.target.value)}
-                placeholder="DDR5 6000MHz Kit"
-                className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
-              />
-            </div>
-          </div>
-          <div className="flex items-center justify-end gap-2.5 pt-2">
-            <button
-              type="button"
-              onClick={() => setProductModalOpen(false)}
-              className="rounded-full px-4 py-2 text-xs font-medium text-zinc-600 hover:bg-zinc-100 cursor-pointer"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className="rounded-full bg-[#0D7A47] px-5 py-2 text-xs font-semibold text-white hover:bg-[#096138] cursor-pointer"
-            >
-              {editingProduct ? "Update Product" : "Save Product"}
-            </button>
-          </div>
-        </form>
-      </AnimatedModal>
-
-      {/* Serialized Unit Lifecycle Inspector Modal */}
+      {/* Serial Number Lookup & Unit History Modal */}
       <AnimatedModal
         open={Boolean(inspectedUnit) || inspectLoading}
         onClose={() => setInspectedUnit(null)}
-        title={inspectedUnit?.serialNumber || "Unit Details"}
+        title={
+          inspectedUnit
+            ? `Serial ${inspectedUnit.serialNumber}`
+            : "Loading Unit History..."
+        }
         subtitle={
-          inspectedUnit?.product?.name || "Serialized unit purchase & sale trail"
+          inspectedUnit?.product?.name || "Serialized unit lookup & audit trail"
         }
         icon={<Boxes className="h-4 w-4" />}
       >
         {inspectLoading && !inspectedUnit ? (
-          <p className="py-6 text-center text-sm text-zinc-400">
-            Loading unit history...
+          <p className="py-8 text-center text-sm text-zinc-400">
+            Fetching serial unit history...
           </p>
         ) : inspectedUnit ? (
           <div className="space-y-4 text-xs">
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 rounded-2xl bg-[#F7F8FA] p-3.5">
+            {/* Unit Info Grid */}
+            <div className="grid grid-cols-2 gap-3 rounded-2xl bg-[#F8F9FA] p-4">
               <div>
-                <p className="text-zinc-400">Condition</p>
+                <p className="text-zinc-400">Serial Number</p>
+                <p className="mt-0.5 font-mono font-semibold text-[#0D7A47]">
+                  {inspectedUnit.serialNumber}
+                </p>
+              </div>
+              <div>
+                <p className="text-zinc-400">Product</p>
                 <p className="mt-0.5 font-semibold text-zinc-900">
-                  {inspectedUnit.condition}
+                  {inspectedUnit.product?.name || inspectedUnit.productId}
                 </p>
               </div>
               <div>
-                <p className="text-zinc-400">Status</p>
-                <p className="mt-0.5 font-semibold text-[#0D7A47]">
-                  {inspectedUnit.status}
-                </p>
+                <p className="text-zinc-400 mb-1">Condition</p>
+                <ConditionBadge condition={inspectedUnit.condition} />
               </div>
               <div>
-                <p className="text-zinc-400">Purchase Cost</p>
-                <p className="mt-0.5 font-semibold text-zinc-900 tabular-nums">
-                  ৳{Number(inspectedUnit.purchasePrice).toLocaleString("en-US", { minimumFractionDigits: 2 })}
+                <p className="text-zinc-400 mb-1">Status</p>
+                <StatusBadge status={inspectedUnit.status} />
+              </div>
+              {isOwner && (
+                <div>
+                  <p className="text-zinc-400">Purchase Price</p>
+                  <p className="mt-0.5 font-semibold text-zinc-900 tabular-nums">
+                    ৳
+                    {Number(inspectedUnit.purchasePrice).toLocaleString(
+                      "en-US",
+                      { minimumFractionDigits: 2 }
+                    )}
+                  </p>
+                </div>
+              )}
+              <div className={isOwner ? "" : "col-span-2"}>
+                <p className="text-zinc-400 flex items-center gap-1">
+                  <ShieldCheck className="h-3 w-3 text-[#0D7A47]" />
+                  <span>Warranty</span>
                 </p>
+                <p className="mt-0.5 font-semibold text-zinc-900">
+                  {inspectedWarranty?.label}
+                </p>
+                {inspectedWarranty?.expiryLabel && (
+                  <p
+                    className={`mt-0.5 text-[11px] font-medium ${
+                      inspectedWarranty.expired
+                        ? "text-red-600"
+                        : "text-[#0D7A47]"
+                    }`}
+                  >
+                    {inspectedWarranty.expired ? "Expired" : "Expires"}{" "}
+                    {inspectedWarranty.expiryLabel} (
+                    {inspectedWarranty.basisLabel})
+                  </p>
+                )}
               </div>
             </div>
 
+            {/* Purchase Origin */}
             {inspectedUnit.purchase && (
               <div className="rounded-2xl border border-zinc-200/70 p-3.5 space-y-1.5">
-                <p className="font-semibold text-zinc-800 flex items-center gap-1.5">
-                  <Building2 className="h-3.5 w-3.5 text-[#0D7A47]" />
-                  <span>Inbound Purchase</span>
-                </p>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="font-semibold text-zinc-800 flex items-center gap-1.5">
+                    <Building2 className="h-3.5 w-3.5 text-[#0D7A47]" />
+                    <span>Purchase Origin</span>
+                  </p>
+                  <Link
+                    href="/purchases"
+                    onClick={() => setInspectedUnit(null)}
+                    className="font-mono text-[11px] font-semibold text-[#0D7A47] hover:underline"
+                  >
+                    {inspectedUnit.purchase.invoiceNumber ||
+                      `PO #${inspectedUnit.purchase.id.slice(0, 8)}`}
+                  </Link>
+                </div>
                 <p className="text-zinc-500">
                   Supplier:{" "}
                   <span className="font-medium text-zinc-800">
-                    {inspectedUnit.purchase.supplier?.name || "Unknown"}
+                    {inspectedUnit.purchase.supplier?.name || "—"}
                   </span>
                 </p>
                 <p className="text-zinc-500 flex items-center gap-1">
                   <Calendar className="h-3 w-3" />
                   <span>
+                    Purchased:{" "}
                     {new Date(
                       inspectedUnit.purchase.purchaseDate
                     ).toLocaleDateString()}
                   </span>
                 </p>
+                <p className="text-[11px] text-zinc-400 font-mono">
+                  Purchase ID: {inspectedUnit.purchase.id}
+                </p>
               </div>
             )}
 
-            {inspectedUnit.saleItem?.sale && (
-              <div className="rounded-2xl border border-emerald-200/70 bg-[#EFF8F3]/60 p-3.5 space-y-1.5">
-                <p className="font-semibold text-[#0D7A47] flex items-center gap-1.5">
-                  <UserCheck className="h-3.5 w-3.5" />
-                  <span>
-                    Sold · {inspectedUnit.saleItem.sale.invoiceNumber}
-                  </span>
-                </p>
-                <p className="text-zinc-600">
-                  Customer:{" "}
-                  <span className="font-medium text-zinc-900">
-                    {inspectedUnit.saleItem.sale.customer?.name} (
-                    {inspectedUnit.saleItem.sale.customer?.phone})
-                  </span>
-                </p>
-                <p className="text-zinc-500">
-                  Sale Date:{" "}
-                  {new Date(
-                    inspectedUnit.saleItem.sale.saleDate
-                  ).toLocaleDateString()}
-                </p>
-              </div>
-            )}
+            {/* Sale & Customer Info (if SOLD) */}
+            {inspectedUnit.status === "SOLD" &&
+              inspectedUnit.saleItem?.sale && (
+                <div className="rounded-2xl border border-emerald-200/70 bg-[#EFF8F3]/60 p-3.5 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="font-semibold text-[#0D7A47] flex items-center gap-1.5">
+                      <UserCheck className="h-3.5 w-3.5" />
+                      <span>Sale &amp; Customer Verification</span>
+                    </p>
+                    <Link
+                      href={`/sales/${inspectedUnit.saleItem.sale.id}`}
+                      onClick={() => setInspectedUnit(null)}
+                      className="rounded-full bg-[#0D7A47] px-2.5 py-0.5 font-mono text-[11px] font-semibold text-white hover:bg-[#096138]"
+                    >
+                      {inspectedUnit.saleItem.sale.invoiceNumber}
+                    </Link>
+                  </div>
+                  <p className="text-zinc-700">
+                    Customer:{" "}
+                    <span className="font-semibold text-zinc-900">
+                      {inspectedUnit.saleItem.sale.customer?.name || "—"}
+                    </span>
+                    {inspectedUnit.saleItem.sale.customer?.phone && (
+                      <span className="text-zinc-500">
+                        {" "}
+                        · {inspectedUnit.saleItem.sale.customer.phone}
+                      </span>
+                    )}
+                  </p>
+                  <p className="text-zinc-500">
+                    Sale Date:{" "}
+                    {new Date(
+                      inspectedUnit.saleItem.sale.saleDate
+                    ).toLocaleDateString()}
+                  </p>
+                </div>
+              )}
           </div>
         ) : null}
       </AnimatedModal>
 
-      {tab === "units" ? (
-        <div className="gsap-bento-card bento-card p-5 sm:p-6">
-          {/* Dynamic Server-Side Filters */}
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-4 border-b border-zinc-100">
-            <div className="flex flex-wrap items-center gap-2.5 flex-1">
-              <div className="flex items-center gap-2 rounded-full bg-[#F5F6F8] px-3.5 py-2 border border-zinc-200/60 w-full sm:w-72">
-                <Search className="h-4 w-4 text-zinc-400" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search serial number or product..."
-                  className="flex-1 bg-transparent text-xs text-zinc-800 outline-none"
-                />
-              </div>
-
-              <select
-                value={productFilter}
-                onChange={(e) => setProductFilter(e.target.value)}
-                aria-label="Filter by product"
-                className="rounded-full border border-zinc-200/80 bg-[#F5F6F8] px-3.5 py-2 text-xs font-medium text-zinc-700 outline-none focus:border-[#0D7A47]"
-              >
-                <option value="">All Products</option>
-                {products.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
+      {/* Serialized Inventory Table + Server-Side Filters */}
+      <div className="gsap-bento-card bento-card p-4 sm:p-6">
+        <div className="flex flex-col gap-2.5 pb-3.5 sm:pb-4 border-b border-zinc-100">
+          <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 rounded-full bg-[#F5F6F8] px-3.5 py-2 border border-zinc-200/60 flex-1 sm:max-w-xs">
+              <Search className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setPage(1);
+                }}
+                placeholder="Search serial number or product..."
+                className="flex-1 bg-transparent text-xs text-zinc-800 outline-none min-w-0"
+              />
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="flex items-center gap-1 rounded-full bg-[#F5F6F8] p-1">
-                {(["ALL", "NEW", "USED"] as const).map((cond) => (
-                  <button
-                    key={cond}
-                    type="button"
-                    onClick={() => setConditionFilter(cond)}
-                    className={`rounded-full px-2.5 py-1 text-[11px] font-medium cursor-pointer transition-colors ${
-                      conditionFilter === cond
-                        ? "bg-white text-zinc-900 shadow-2xs"
-                        : "text-zinc-500 hover:text-zinc-900"
-                    }`}
-                  >
-                    {cond}
-                  </button>
-                ))}
-              </div>
+            <button
+              type="button"
+              onClick={() => setFiltersOpen((prev) => !prev)}
+              aria-expanded={filtersOpen}
+              aria-label="Toggle filters"
+              title="Toggle filters"
+              className={`sm:hidden relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border transition-colors cursor-pointer ${
+                filtersOpen || activeFilterCount > 0
+                  ? "border-[#0D7A47]/40 bg-[#E7F4ED] text-[#0D7A47]"
+                  : "border-zinc-200/80 bg-[#F5F6F8] text-zinc-700"
+              }`}
+            >
+              <SlidersHorizontal className="h-4 w-4" />
+              {activeFilterCount > 0 && (
+                <span className="absolute -top-1 -right-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#0D7A47] px-1 text-[10px] font-bold text-white ring-2 ring-white">
+                  {activeFilterCount}
+                </span>
+              )}
+            </button>
+          </div>
 
-              <div className="flex items-center gap-1">
-                {(["ALL", "AVAILABLE", "SOLD", "DAMAGED"] as const).map((st) => (
-                  <button
-                    key={st}
-                    type="button"
-                    onClick={() => setStatusFilter(st)}
-                    className={`rounded-full px-3 py-1.5 text-[11.5px] font-medium cursor-pointer transition-colors ${
-                      statusFilter === st
-                        ? "bg-[#0D7A47] text-white"
-                        : "bg-[#F5F6F8] text-zinc-600 hover:text-zinc-900"
-                    }`}
-                  >
-                    {st}
-                  </button>
-                ))}
+          <div
+            className={`grid transition-[grid-template-rows,opacity,margin] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+              filtersOpen
+                ? "grid-rows-[1fr] opacity-100 mt-0.5"
+                : "grid-rows-[0fr] opacity-0 pointer-events-none -mt-2"
+            } sm:grid-rows-[1fr] sm:opacity-100 sm:pointer-events-auto sm:mt-0`}
+          >
+            <div className="overflow-hidden sm:overflow-visible">
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 rounded-2xl sm:rounded-none bg-[#FAFBFB] sm:bg-transparent p-3 sm:p-0 border border-zinc-200/70 sm:border-0">
+                <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] font-semibold text-zinc-400 uppercase tracking-wider shrink-0 w-16 sm:w-auto">
+                      Product
+                    </span>
+                    <select
+                      value={productFilter}
+                      onChange={(e) => {
+                        setProductFilter(e.target.value);
+                        setPage(1);
+                      }}
+                      aria-label="Filter by product"
+                      className="min-w-0 flex-1 sm:w-44 rounded-full border border-zinc-200/80 bg-white sm:bg-[#F5F6F8] px-3 py-1.5 text-xs font-medium text-zinc-700 outline-none focus:border-[#0D7A47]"
+                    >
+                      <option value="">All Products</option>
+                      {products.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] font-semibold text-zinc-400 uppercase tracking-wider shrink-0 w-16 sm:w-auto">
+                      Condition
+                    </span>
+                    <div className="flex items-center gap-0.5 rounded-full bg-white sm:bg-[#F5F6F8] p-1 border border-zinc-200/70 sm:border-0">
+                      {(["ALL", "NEW", "USED"] as const).map((cond) => (
+                        <button
+                          key={cond}
+                          type="button"
+                          onClick={() => {
+                            setConditionFilter(cond);
+                            setPage(1);
+                          }}
+                          className={`rounded-full px-2.5 py-1 text-[11px] font-medium cursor-pointer transition-colors ${
+                            conditionFilter === cond
+                              ? "bg-[#0D7A47] sm:bg-white text-white sm:text-zinc-900 shadow-2xs"
+                              : "text-zinc-500 hover:text-zinc-900"
+                          }`}
+                        >
+                          {cond === "ALL"
+                            ? "All"
+                            : cond === "NEW"
+                              ? "New"
+                              : "Used"}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between sm:justify-end gap-2">
+                  <div className="flex items-center gap-2 min-w-0 flex-1 sm:flex-initial">
+                    <span className="text-[11px] font-semibold text-zinc-400 uppercase tracking-wider shrink-0 w-16 sm:w-auto">
+                      Status
+                    </span>
+                    <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+                      {(["ALL", "AVAILABLE", "SOLD", "DAMAGED"] as const).map(
+                        (st) => (
+                          <button
+                            key={st}
+                            type="button"
+                            onClick={() => {
+                              setStatusFilter(st);
+                              setPage(1);
+                            }}
+                            className={`shrink-0 rounded-full px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-[11.5px] font-medium cursor-pointer transition-colors ${
+                              statusFilter === st
+                                ? "bg-[#0D7A47] text-white"
+                                : "bg-white sm:bg-[#F5F6F8] text-zinc-600 hover:text-zinc-900 border border-zinc-200/70 sm:border-0"
+                            }`}
+                          >
+                            {st === "ALL"
+                              ? "All"
+                              : st === "AVAILABLE"
+                                ? "Available"
+                                : st === "SOLD"
+                                  ? "Sold"
+                                  : "Damaged"}
+                          </button>
+                        )
+                      )}
+                    </div>
+                  </div>
+
+                  {activeFilterCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProductFilter("");
+                        setConditionFilter("ALL");
+                        setStatusFilter("ALL");
+                        setPage(1);
+                      }}
+                      className="shrink-0 text-[11.5px] font-semibold text-[#0D7A47] hover:underline cursor-pointer"
+                    >
+                      Reset
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
           </div>
+        </div>
 
-          {/* Mobile Cards (< sm) */}
-          <div className="mt-4 space-y-2.5 sm:hidden">
-            {loading ? (
-              <p className="py-8 text-center text-sm text-zinc-400">
-                Loading inventory units...
-              </p>
-            ) : units.length === 0 ? (
-              <p className="py-8 text-center text-sm text-zinc-400">
-                No inventory units match your filters.
-              </p>
-            ) : (
-              units.map((unit) => (
+        {/* Mobile Cards (< sm) */}
+        <div className="mt-4 space-y-2.5 sm:hidden">
+          {loading ? (
+            <p className="py-8 text-center text-sm text-zinc-400">
+              Loading serialized units...
+            </p>
+          ) : units.length === 0 ? (
+            <p className="py-8 text-center text-sm text-zinc-400">
+              No inventory units match your filters.
+            </p>
+          ) : (
+            paginatedUnits.map((unit) => {
+              const warranty = getWarrantyInfo(unit);
+              return (
                 <div
                   key={unit.id}
                   className="rounded-2xl bg-[#F8F9FA] p-3.5 border border-zinc-200/50 space-y-2.5"
@@ -646,21 +700,36 @@ export default function InventoryPage() {
                         {unit.product?.name || unit.productId}
                       </p>
                     </button>
-                    <span className="text-[13px] font-semibold text-zinc-900 tabular-nums shrink-0">
-                      ৳{Number(unit.purchasePrice).toLocaleString("en-US", { minimumFractionDigits: 2 })}
-                    </span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {isOwner && (
+                        <span className="text-[13px] font-semibold text-zinc-900 tabular-nums">
+                          ৳
+                          {Number(unit.purchasePrice).toLocaleString("en-US", {
+                            minimumFractionDigits: 2,
+                          })}
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleInspectUnit(unit.serialNumber)
+                        }
+                        aria-label={`Inspect ${unit.serialNumber}`}
+                        className="rounded-full p-1 text-zinc-400 hover:bg-zinc-200/70 hover:text-zinc-800"
+                      >
+                        <Eye className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                   </div>
                   <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="text-zinc-500">
-                      {unit.condition}
+                    <span className="text-zinc-500 truncate min-w-0">
+                      {unit.condition} · {warranty.label}
                       {unit.purchase?.supplier?.name
                         ? ` · ${unit.purchase.supplier.name}`
                         : ""}
                     </span>
-                    {unit.status === "SOLD" ? (
-                      <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-[11px] font-semibold text-blue-700">
-                        SOLD
-                      </span>
+                    {unit.status === "SOLD" || !isOwner ? (
+                      <StatusBadge status={unit.status} />
                     ) : (
                       <select
                         value={unit.status}
@@ -670,7 +739,8 @@ export default function InventoryPage() {
                             e.target.value as "AVAILABLE" | "DAMAGED"
                           )
                         }
-                        className="rounded-full border border-zinc-200 bg-white px-2.5 py-1 text-[11px] font-medium text-zinc-800 outline-none"
+                        aria-label={`Change status for ${unit.serialNumber}`}
+                        className="shrink-0 rounded-full border border-zinc-200 bg-white px-2.5 py-1 text-[11px] font-medium text-zinc-800 outline-none"
                       >
                         <option value="AVAILABLE">AVAILABLE</option>
                         <option value="DAMAGED">DAMAGED</option>
@@ -678,44 +748,49 @@ export default function InventoryPage() {
                     )}
                   </div>
                 </div>
-              ))
-            )}
-          </div>
+              );
+            })
+          )}
+        </div>
 
-          {/* Desktop/Tablet Table (sm+) */}
-          <div className="hidden sm:block mt-4 overflow-x-auto thin-scrollbar">
-            <table className="w-full min-w-[680px] border-collapse text-left">
-              <thead>
-                <tr className="text-[11.5px] font-medium text-zinc-400">
-                  <th className="pb-3">Serial Number</th>
-                  <th className="pb-3">Product</th>
-                  <th className="pb-3">Supplier</th>
-                  <th className="pb-3">Condition</th>
-                  <th className="pb-3">Status</th>
-                  <th className="pb-3 text-right">Purchase Price</th>
+        {/* Desktop/Tablet Table (sm+) */}
+        <div className="hidden sm:block mt-4 overflow-x-auto thin-scrollbar">
+          <table className="w-full min-w-[760px] text-left border-collapse">
+            <thead>
+              <tr className="text-[11.5px] font-medium text-zinc-400">
+                <th className="pb-3">Serial Number</th>
+                <th className="pb-3">Product</th>
+                <th className="pb-3">Supplier</th>
+                <th className="pb-3">Condition</th>
+                <th className="pb-3">Warranty</th>
+                <th className="pb-3">Status</th>
+                {isOwner && <th className="pb-3 text-right">Purchase Price</th>}
+                <th className="pb-3 text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-zinc-100">
+              {loading ? (
+                <tr>
+                  <td
+                    colSpan={isOwner ? 8 : 7}
+                    className="py-8 text-center text-sm text-zinc-400"
+                  >
+                    Loading serialized units...
+                  </td>
                 </tr>
-              </thead>
-              <tbody className="divide-y divide-zinc-100">
-                {loading ? (
-                  <tr>
-                    <td
-                      colSpan={6}
-                      className="py-8 text-center text-sm text-zinc-400"
-                    >
-                      Loading inventory units...
-                    </td>
-                  </tr>
-                ) : units.length === 0 ? (
-                  <tr>
-                    <td
-                      colSpan={6}
-                      className="py-8 text-center text-sm text-zinc-400"
-                    >
-                      No inventory units match your filters.
-                    </td>
-                  </tr>
-                ) : (
-                  units.map((unit) => (
+              ) : units.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={isOwner ? 8 : 7}
+                    className="py-8 text-center text-sm text-zinc-400"
+                  >
+                    No inventory units match your filters.
+                  </td>
+                </tr>
+              ) : (
+                paginatedUnits.map((unit) => {
+                  const warranty = getWarrantyInfo(unit);
+                  return (
                     <tr key={unit.id} className="hover:bg-zinc-50/70">
                       <td className="py-3 pr-4">
                         <button
@@ -723,42 +798,34 @@ export default function InventoryPage() {
                           onClick={() =>
                             void handleInspectUnit(unit.serialNumber)
                           }
-                          className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold text-[#0D7A47] hover:underline cursor-pointer"
-                          title="Inspect unit purchase & sale trail"
+                          className="font-mono text-xs font-semibold text-[#0D7A47] hover:underline cursor-pointer"
                         >
-                          <span>{unit.serialNumber}</span>
-                          <Eye className="h-3.5 w-3.5 opacity-70" />
+                          {unit.serialNumber}
                         </button>
                       </td>
                       <td className="py-3 pr-4">
-                        <div className="flex items-center gap-2.5">
-                          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#E7F4ED] text-[#0D7A47]">
-                            <Boxes className="h-4 w-4" />
-                          </span>
-                          <div>
-                            <p className="text-[13px] font-medium text-zinc-900">
-                              {unit.product?.name || unit.productId}
-                            </p>
-                            <p className="text-[11px] text-zinc-400">
-                              {unit.product?.category || "Hardware"}
-                              {unit.product?.brand
-                                ? ` · ${unit.product.brand}`
-                                : ""}
-                            </p>
-                          </div>
-                        </div>
+                        <p className="text-[13px] font-medium text-zinc-900">
+                          {unit.product?.name || unit.productId}
+                        </p>
+                        <p className="text-[11px] text-zinc-400">
+                          {unit.product?.category}
+                          {unit.product?.brand
+                            ? ` · ${unit.product.brand}`
+                            : ""}
+                        </p>
                       </td>
                       <td className="py-3 pr-4 text-xs text-zinc-600">
                         {unit.purchase?.supplier?.name || "—"}
                       </td>
-                      <td className="py-3 pr-4 text-xs font-medium text-zinc-600">
-                        {unit.condition}
+                      <td className="py-3 pr-4">
+                        <ConditionBadge condition={unit.condition} />
+                      </td>
+                      <td className="py-3 pr-4 text-xs text-zinc-600">
+                        {warranty.label}
                       </td>
                       <td className="py-3 pr-4">
-                        {unit.status === "SOLD" ? (
-                          <span className="inline-flex rounded-full bg-blue-50 px-3 py-1 text-[11px] font-semibold text-blue-700">
-                            SOLD
-                          </span>
+                        {unit.status === "SOLD" || !isOwner ? (
+                          <StatusBadge status={unit.status} />
                         ) : (
                           <select
                             value={unit.status}
@@ -768,103 +835,129 @@ export default function InventoryPage() {
                                 e.target.value as "AVAILABLE" | "DAMAGED"
                               )
                             }
-                            className="rounded-full border border-zinc-200 bg-white px-2.5 py-1 text-xs font-medium text-zinc-800 outline-none focus:border-[#0D7A47]"
+                            aria-label={`Change status for ${unit.serialNumber}`}
+                            className="rounded-full border border-zinc-200 bg-white px-2.5 py-1 text-[11px] font-medium text-zinc-800 outline-none focus:border-[#0D7A47]"
                           >
                             <option value="AVAILABLE">AVAILABLE</option>
                             <option value="DAMAGED">DAMAGED</option>
                           </select>
                         )}
                       </td>
-                      <td className="py-3 text-right text-[13px] font-semibold text-zinc-900 tabular-nums">
-                        ৳
-                        {Number(unit.purchasePrice).toLocaleString("en-US", {
-                          minimumFractionDigits: 2,
-                        })}
+                      {isOwner && (
+                        <td className="py-3 pr-4 text-right text-[13px] font-semibold text-zinc-900 tabular-nums">
+                          ৳
+                          {Number(unit.purchasePrice).toLocaleString("en-US", {
+                            minimumFractionDigits: 2,
+                          })}
+                        </td>
+                      )}
+                      <td className="py-3 text-right">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void handleInspectUnit(unit.serialNumber)
+                          }
+                          aria-label={`Inspect ${unit.serialNumber}`}
+                          title="Inspect unit history"
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-full text-zinc-500 hover:bg-[#E7F4ED] hover:text-[#0D7A47] transition-colors cursor-pointer"
+                        >
+                          <Eye className="h-4 w-4" />
+                        </button>
                       </td>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
         </div>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          {products.length === 0 ? (
-            <div className="gsap-bento-card bento-card p-8 col-span-full text-center text-sm text-zinc-400">
-              {loading
-                ? "Loading products..."
-                : "No products found yet. Click 'New Product' to add one."}
-            </div>
-          ) : (
-            products.map((prod) => (
-              <div
-                key={prod.id}
-                className="gsap-bento-card bento-card p-5 flex flex-col justify-between gap-4"
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-start gap-3">
-                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#E7F4ED] text-[#0D7A47]">
-                      <Tag className="h-4 w-4" />
-                    </span>
-                    <div>
-                      <h3 className="text-[14.5px] font-semibold text-zinc-900">
-                        {prod.name}
-                      </h3>
-                      <p className="text-xs text-zinc-500 mt-0.5">
-                        {prod.category}
-                        {prod.brand ? ` · ${prod.brand}` : ""}
-                        {prod.model ? ` (${prod.model})` : ""}
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => openEditProductModal(prod)}
-                      aria-label={`Edit ${prod.name}`}
-                      className="rounded-full p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-800 transition-colors cursor-pointer"
-                    >
-                      <Pencil className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleDeleteProduct(prod.id)}
-                      aria-label={`Delete ${prod.name}`}
-                      className="rounded-full p-1.5 text-zinc-400 hover:bg-red-50 hover:text-red-600 transition-colors cursor-pointer"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                </div>
 
-                {/* Live backend stock breakdown */}
-                <div className="flex items-center justify-between border-t border-zinc-100 pt-3 text-xs">
-                  <span className="text-zinc-500">
-                    Available:{" "}
-                    <strong className="text-zinc-900">
-                      {prod.stock?.totalAvailable ?? 0}
-                    </strong>{" "}
-                    <span className="text-zinc-400">
-                      (NEW {prod.stock?.new ?? 0} · USED {prod.stock?.used ?? 0})
-                    </span>
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setProductFilter(prod.id);
-                      setTab("units");
-                    }}
-                    className="font-semibold text-[#0D7A47] hover:underline cursor-pointer"
-                  >
-                    View Units →
-                  </button>
-                </div>
+        {/* Pagination Footer */}
+        {!loading && units.length > 0 && (
+          <div className="mt-4 pt-3.5 border-t border-zinc-100 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between text-xs text-zinc-500">
+            <div className="flex items-center justify-between sm:justify-start gap-3">
+              <span className="tabular-nums">
+                Showing{" "}
+                <strong className="font-semibold text-zinc-800">
+                  {rangeStart}–{rangeEnd}
+                </strong>{" "}
+                of{" "}
+                <strong className="font-semibold text-zinc-800">
+                  {units.length}
+                </strong>{" "}
+                units
+              </span>
+              <div className="flex items-center gap-1.5">
+                <label htmlFor="inv-page-size" className="text-zinc-400">
+                  Rows
+                </label>
+                <select
+                  id="inv-page-size"
+                  value={pageSize}
+                  onChange={(e) => {
+                    setPageSize(Number(e.target.value));
+                    setPage(1);
+                  }}
+                  className="rounded-full border border-zinc-200 bg-[#FAFBFB] px-2.5 py-1 text-xs font-medium text-zinc-700 outline-none focus:border-[#0D7A47]"
+                >
+                  {[10, 20, 50].map((size) => (
+                    <option key={size} value={size}>
+                      {size}
+                    </option>
+                  ))}
+                </select>
               </div>
-            ))
-          )}
-        </div>
-      )}
+            </div>
+
+            <div className="flex items-center justify-center sm:justify-end gap-1">
+              <button
+                type="button"
+                disabled={currentPage <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                aria-label="Previous page"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50 disabled:opacity-40"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+
+              {pageNumbers.map((item, idx) =>
+                item === "ellipsis" ? (
+                  <span
+                    key={`ellipsis-${idx}`}
+                    className="px-1.5 text-zinc-400 select-none"
+                  >
+                    …
+                  </span>
+                ) : (
+                  <button
+                    key={item}
+                    type="button"
+                    onClick={() => setPage(item)}
+                    aria-current={currentPage === item ? "page" : undefined}
+                    className={`inline-flex h-8 min-w-[32px] items-center justify-center rounded-full px-2.5 text-xs font-semibold tabular-nums transition-colors ${
+                      currentPage === item
+                        ? "bg-[#0D7A47] text-white shadow-2xs"
+                        : "border border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50"
+                    }`}
+                  >
+                    {item}
+                  </button>
+                )
+              )}
+
+              <button
+                type="button"
+                disabled={currentPage >= totalPages}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                aria-label="Next page"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50 disabled:opacity-40"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
     </AppShell>
   );
 }

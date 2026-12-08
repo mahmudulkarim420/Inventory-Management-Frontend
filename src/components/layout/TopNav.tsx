@@ -27,12 +27,10 @@ import {
   Wallet,
   FileBarChart2,
 } from "lucide-react";
-import { NavTabId } from "@/types/inventory";
-import {
-  INITIAL_INVENTORY_HISTORY,
-  LOW_STOCK_ALERTS,
-} from "@/constants/inventoryData";
-import { authService, AuthUser } from "@/services/backend";
+import { InventoryHistoryItem, NavTabId, StockMovementStatus } from "@/types/inventory";
+import { LOW_STOCK_ALERTS } from "@/constants/inventoryData";
+import { authService, AuthUser, inventoryService } from "@/services/backend";
+import { useAuth } from "@/components/auth/AuthContext";
 import { useToast } from "@/components/ui/ToastProvider";
 import { QuickSearchModal } from "@/components/dashboard/QuickSearchModal";
 
@@ -100,7 +98,8 @@ export function TopNav({
   const [accountOpen, setAccountOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [internalSearchOpen, setInternalSearchOpen] = useState(false);
-  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
+  const [searchItems, setSearchItems] = useState<InventoryHistoryItem[]>([]);
+  const { user: authUser, setAuthUser } = useAuth();
 
   const alertsCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const accountCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -113,22 +112,6 @@ export function TopNav({
   const tabRefs = useRef<Record<string, HTMLAnchorElement | null>>({});
   const logoIconRef = useRef<HTMLSpanElement>(null);
   const bellDotRef = useRef<HTMLSpanElement>(null);
-
-  // Check current backend session for avatar & sign-out menu
-  useEffect(() => {
-    let active = true;
-    authService
-      .getMe()
-      .then((res) => {
-        if (active && res.data) setAuthUser(res.data);
-      })
-      .catch(() => {
-        if (active) setAuthUser(null);
-      });
-    return () => {
-      active = false;
-    };
-  }, [pathname]);
 
   // Smooth GSAP sliding pill for top navigation tabs
   useLayoutEffect(() => {
@@ -407,6 +390,38 @@ export function TopNav({
                 onOpenSearch();
               } else {
                 setInternalSearchOpen(true);
+                inventoryService
+                  .getAll()
+                  .then((res) => {
+                    const statusMap: Record<string, StockMovementStatus> = {
+                      AVAILABLE: "In Stock",
+                      SOLD: "Restocked",
+                      DAMAGED: "Low Stock",
+                    };
+                    const mapped: InventoryHistoryItem[] = (
+                      Array.isArray(res.data) ? res.data : []
+                    )
+                      .slice(0, 30)
+                      .map((u) => ({
+                        id: u.id,
+                        sku: u.serialNumber,
+                        name: u.product?.name || "Hardware Unit",
+                        category: "electronics",
+                        deltaPercent: u.condition,
+                        date: new Date(u.createdAt).toLocaleDateString("en-GB", {
+                          day: "2-digit",
+                          month: "short",
+                          year: "numeric",
+                        }),
+                        time: u.condition,
+                        status: statusMap[u.status] ?? "In Stock",
+                        quantity: 1,
+                        valueUsd: Number(u.purchasePrice) || 0,
+                        warehouse: u.product?.category || "Hardware",
+                      }));
+                    setSearchItems(mapped);
+                  })
+                  .catch(() => {});
               }
             }}
             aria-label="Search SKUs and items"
@@ -629,7 +644,7 @@ export function TopNav({
       {!onOpenSearch && (
         <QuickSearchModal
           open={internalSearchOpen}
-          items={INITIAL_INVENTORY_HISTORY}
+          items={searchItems}
           onClose={() => setInternalSearchOpen(false)}
         />
       )}

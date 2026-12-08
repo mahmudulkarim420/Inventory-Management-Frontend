@@ -1,24 +1,26 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import gsap from "gsap";
 import { X, PackagePlus } from "lucide-react";
-import { InventoryHistoryItem, StockMovementStatus } from "@/types/inventory";
+import { productService } from "@/services/backend";
+import { useToast } from "@/components/ui/ToastProvider";
 
 interface AddItemModalProps {
   open: boolean;
   onClose: () => void;
-  onAddItem: (item: InventoryHistoryItem) => void;
+  onCreated: () => void;
 }
 
-export function AddItemModal({ open, onClose, onAddItem }: AddItemModalProps) {
+export function AddItemModal({ open, onClose, onCreated }: AddItemModalProps) {
+  const toast = useToast();
   const [name, setName] = useState("");
-  const [sku, setSku] = useState("SKU-5210");
-  const [quantity, setQuantity] = useState("150");
-  const [valueUsd, setValueUsd] = useState("14250");
-  const [category, setCategory] =
-    useState<InventoryHistoryItem["category"]>("electronics");
-  const [status, setStatus] = useState<StockMovementStatus>("Restocked");
+  const [category, setCategory] = useState("GPU");
+  const [brand, setBrand] = useState("");
+  const [model, setModel] = useState("");
+  const [description, setDescription] = useState("");
+  const [submitting, setSubmitting] = useState(false);
 
   const overlayRef = useRef<HTMLDivElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -44,30 +46,34 @@ export function AddItemModal({ open, onClose, onAddItem }: AddItemModalProps) {
 
   if (!open) return null;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmedName = name.trim();
     if (!trimmedName) return;
 
-    const qty = Math.max(1, Number(quantity) || 1);
-    const val = Math.max(10, Number(valueUsd) || 100);
-
-    onAddItem({
-      id: `inv-${Date.now()}`,
-      sku: sku.trim() || "SKU-9901",
-      name: trimmedName,
-      category,
-      deltaPercent: "+14.50%",
-      date: "17 Jun 2025",
-      time: "09:15 AM",
-      status,
-      quantity: qty,
-      valueUsd: val,
-      warehouse: "WH-01 North",
-    });
-
-    setName("");
-    onClose();
+    setSubmitting(true);
+    try {
+      const res = await productService.create({
+        name: trimmedName,
+        category: category.trim() || "Hardware",
+        brand: brand.trim() || undefined,
+        model: model.trim() || undefined,
+        description: description.trim() || undefined,
+      });
+      toast.success(`Created product "${res.data.name}" in catalog.`);
+      setName("");
+      setBrand("");
+      setModel("");
+      setDescription("");
+      onCreated();
+      onClose();
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Failed to create product."
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -88,10 +94,10 @@ export function AddItemModal({ open, onClose, onAddItem }: AddItemModalProps) {
             </span>
             <div>
               <h2 className="text-[16px] font-semibold text-zinc-900">
-                Add Inventory Batch
+                Create Product
               </h2>
               <p className="text-[12px] text-zinc-400">
-                Updates live stock valuation & history
+                Adds a new SKU to your live catalog (/products)
               </p>
             </div>
           </div>
@@ -108,12 +114,13 @@ export function AddItemModal({ open, onClose, onAddItem }: AddItemModalProps) {
         <form onSubmit={handleSubmit} className="mt-5 space-y-3.5">
           <div>
             <label className="block text-[12px] font-medium text-zinc-600 mb-1">
-              Item Name
+              Product Name
             </label>
             <input
               type="text"
               required
-              placeholder="e.g. Keychron Q1 Pro Batch"
+              minLength={2}
+              placeholder="e.g. ASUS RTX 4070 Super Dual"
               value={name}
               onChange={(e) => setName(e.target.value)}
               className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-[13.5px] text-zinc-900 outline-none focus:border-[#0D7A47] focus:bg-white transition-colors"
@@ -123,95 +130,82 @@ export function AddItemModal({ open, onClose, onAddItem }: AddItemModalProps) {
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-[12px] font-medium text-zinc-600 mb-1">
-                SKU Code
+                Category
               </label>
               <input
                 type="text"
-                value={sku}
-                onChange={(e) => setSku(e.target.value)}
+                required
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+                placeholder="GPU / CPU / SSD / RAM"
                 className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-[13.5px] text-zinc-900 outline-none focus:border-[#0D7A47] focus:bg-white transition-colors"
               />
             </div>
             <div>
               <label className="block text-[12px] font-medium text-zinc-600 mb-1">
-                Category
+                Brand
               </label>
-              <select
-                value={category}
-                onChange={(e) =>
-                  setCategory(
-                    e.target.value as InventoryHistoryItem["category"]
-                  )
-                }
-                className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3 py-2.5 text-[13.5px] text-zinc-900 outline-none focus:border-[#0D7A47] focus:bg-white transition-colors"
-              >
-                <option value="electronics">Electronics</option>
-                <option value="displays">Displays</option>
-                <option value="peripherals">Peripherals</option>
-                <option value="storage">Storage</option>
-                <option value="audio">Audio</option>
-              </select>
+              <input
+                type="text"
+                value={brand}
+                onChange={(e) => setBrand(e.target.value)}
+                placeholder="ASUS / Samsung"
+                className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-[13.5px] text-zinc-900 outline-none focus:border-[#0D7A47] focus:bg-white transition-colors"
+              />
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-[12px] font-medium text-zinc-600 mb-1">
-                Units
+                Model
               </label>
               <input
-                type="number"
-                min={1}
-                value={quantity}
-                onChange={(e) => setQuantity(e.target.value)}
-                className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3 py-2.5 text-[13.5px] text-zinc-900 outline-none focus:border-[#0D7A47] focus:bg-white transition-colors tabular-nums"
+                type="text"
+                value={model}
+                onChange={(e) => setModel(e.target.value)}
+                placeholder="DUAL-RTX4070S"
+                className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-[13.5px] text-zinc-900 outline-none focus:border-[#0D7A47] focus:bg-white transition-colors"
               />
             </div>
             <div>
               <label className="block text-[12px] font-medium text-zinc-600 mb-1">
-                Value (BDT)
+                Description
               </label>
               <input
-                type="number"
-                min={1}
-                step="0.01"
-                value={valueUsd}
-                onChange={(e) => setValueUsd(e.target.value)}
-                className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3 py-2.5 text-[13.5px] text-zinc-900 outline-none focus:border-[#0D7A47] focus:bg-white transition-colors tabular-nums"
+                type="text"
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="Optional note"
+                className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-[13.5px] text-zinc-900 outline-none focus:border-[#0D7A47] focus:bg-white transition-colors"
               />
-            </div>
-            <div>
-              <label className="block text-[12px] font-medium text-zinc-600 mb-1">
-                Status
-              </label>
-              <select
-                value={status}
-                onChange={(e) =>
-                  setStatus(e.target.value as StockMovementStatus)
-                }
-                className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-2.5 py-2.5 text-[13px] text-zinc-900 outline-none focus:border-[#0D7A47] focus:bg-white transition-colors"
-              >
-                <option value="Restocked">Restocked</option>
-                <option value="In Stock">In Stock</option>
-                <option value="Low Stock">Low Stock</option>
-              </select>
             </div>
           </div>
 
-          <div className="flex items-center justify-end gap-2.5 pt-2">
-            <button
-              type="button"
+          <div className="flex items-center justify-between gap-2.5 pt-2">
+            <Link
+              href="/purchases"
               onClick={onClose}
-              className="rounded-full px-4 py-2 text-[13px] font-medium text-zinc-600 hover:bg-zinc-100 cursor-pointer"
+              className="text-xs font-medium text-[#0D7A47] hover:underline"
             >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className="rounded-full bg-[#0D7A47] px-5 py-2 text-[13px] font-semibold text-white shadow-[0_4px_14px_rgba(13,122,71,0.28)] hover:bg-[#096138] transition-colors cursor-pointer"
-            >
-              Add to Stock
-            </button>
+              Need to receive serial units? Go to Purchases →
+            </Link>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={onClose}
+                className="rounded-full px-4 py-2 text-[13px] font-medium text-zinc-600 hover:bg-zinc-100 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={submitting}
+                className="rounded-full bg-[#0D7A47] px-5 py-2 text-[13px] font-semibold text-white shadow-[0_4px_14px_rgba(13,122,71,0.28)] hover:bg-[#096138] disabled:opacity-60 transition-colors cursor-pointer"
+              >
+                {submitting ? "Saving..." : "Save Product"}
+              </button>
+            </div>
           </div>
         </form>
       </div>

@@ -4,7 +4,13 @@ import { useEffect, useRef, useState } from "react";
 import gsap from "gsap";
 import { Calendar, ChevronDown, Plus, Check } from "lucide-react";
 import { DateRangePresetId } from "@/types/inventory";
-import { DATE_RANGE_SNAPSHOTS } from "@/constants/inventoryData";
+
+export const DASHBOARD_PERIOD_LABELS: Record<DateRangePresetId, string> = {
+  all: "All Time",
+  "last-30": "Last 30 Days",
+  "this-month": "This Month",
+  "this-year": "This Year",
+};
 
 interface DashboardHeaderProps {
   userName?: string;
@@ -15,14 +21,14 @@ interface DashboardHeaderProps {
 }
 
 const PRESET_ORDER: DateRangePresetId[] = [
-  "jun-aug",
-  "apr-jun",
+  "all",
   "last-30",
-  "q2-2025",
+  "this-month",
+  "this-year",
 ];
 
 export function DashboardHeader({
-  userName = "Sujon",
+  userName = "Owner",
   isLiveBackend = false,
   selectedRange,
   onChangeRange,
@@ -87,7 +93,7 @@ export function DashboardHeader({
               isLiveBackend ? "bg-[#0D7A47]" : "bg-zinc-400"
             }`}
           />
-          {isLiveBackend ? "Live API" : "Preview"}
+          {isLiveBackend ? "Live API" : "Connecting"}
         </span>
       </div>
 
@@ -100,7 +106,7 @@ export function DashboardHeader({
             className="flex w-full sm:w-auto items-center justify-between sm:justify-start gap-1.5 sm:gap-2.5 rounded-full bg-white px-3 py-2 sm:px-4 sm:py-2.5 text-[11.5px] sm:text-[13px] font-medium text-zinc-700 border border-zinc-200/80 shadow-[0_1px_6px_rgba(15,23,42,0.03)] transition-all duration-200 hover:bg-zinc-50 active:scale-[0.98] cursor-pointer"
           >
             <Calendar className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0 text-zinc-500" strokeWidth={1.8} />
-            <span className="truncate">{DATE_RANGE_SNAPSHOTS[selectedRange].label}</span>
+            <span className="truncate">{DASHBOARD_PERIOD_LABELS[selectedRange]}</span>
             <ChevronDown
               className={`h-3.5 w-3.5 shrink-0 text-zinc-400 transition-transform duration-200 ${
                 dropdownOpen ? "rotate-180" : ""
@@ -114,7 +120,7 @@ export function DashboardHeader({
               className="absolute left-0 sm:left-auto sm:right-0 mt-2 w-[calc(100vw-2rem)] max-w-[290px] sm:w-72 rounded-2xl bg-white p-1.5 shadow-[0_14px_36px_rgba(15,23,42,0.12)] border border-zinc-200/80 z-40"
             >
               {PRESET_ORDER.map((presetId) => {
-                const preset = DATE_RANGE_SNAPSHOTS[presetId];
+                const label = DASHBOARD_PERIOD_LABELS[presetId];
                 const isSelected = presetId === selectedRange;
                 return (
                   <button
@@ -130,7 +136,7 @@ export function DashboardHeader({
                         : "text-zinc-700 hover:bg-zinc-50"
                     }`}
                   >
-                    <span>{preset.label}</span>
+                    <span>{label}</span>
                     {isSelected && <Check className="h-3.5 w-3.5" />}
                   </button>
                 );

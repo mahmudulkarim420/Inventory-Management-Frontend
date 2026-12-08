@@ -46,6 +46,7 @@ export interface InventoryUnit {
   product?: Product;
   purchase?: {
     id: string;
+    invoiceNumber?: string | null;
     purchaseDate: string;
     supplier?: { id: string; name: string };
   } | null;

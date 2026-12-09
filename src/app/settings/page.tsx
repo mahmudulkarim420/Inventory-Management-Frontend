@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
   LogOut,
@@ -52,7 +51,6 @@ function formatDeviceName(ua?: string): string {
 }
 
 export default function SettingsPage() {
-  const router = useRouter();
   const toast = useToast();
   const { setAuthUser } = useAuth();
   const [user, setUser] = useState<AuthUser | null>(null);
@@ -115,7 +113,7 @@ export default function SettingsPage() {
         await authService.logout();
         setAuthUser(null);
         toast.info("Current device session revoked. Please sign in again.");
-        router.replace("/login");
+        window.location.replace("/login");
         return;
       }
 
@@ -132,7 +130,7 @@ export default function SettingsPage() {
       setUser(null);
       setSessions([]);
       toast.success("Signed out from all devices.");
-      router.replace("/login");
+      window.location.replace("/login");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to sign out all devices.");
     }

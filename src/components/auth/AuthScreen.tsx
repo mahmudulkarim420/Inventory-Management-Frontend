@@ -120,7 +120,10 @@ export function AuthScreen({ initialMode = "login" }: AuthScreenProps) {
         toast.success(
           `Signed in as ${res.data.user.name || res.data.user.email}`
         );
-        router.replace(target);
+        // Perform a full navigation so fresh auth cookies bypass any stale
+        // unauthenticated Router Cache prefetch of "/" -> "/login".
+        window.location.replace(target);
+        return;
       } else {
         await authService.register({ name, email, password });
         setName("");
@@ -132,13 +135,13 @@ export function AuthScreen({ initialMode = "login" }: AuthScreenProps) {
         const msg = "Account created! Please sign in with your email and password.";
         setStatusMessage(msg);
         toast.success(msg);
+        setSubmitting(false);
         router.replace("/login");
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Authentication failed";
       setErrorMessage(msg);
       toast.error(msg);
-    } finally {
       setSubmitting(false);
     }
   };
@@ -189,6 +192,7 @@ export function AuthScreen({ initialMode = "login" }: AuthScreenProps) {
           {/* Stockora Logo at Form Top */}
           <Link
             href="/"
+            prefetch={false}
             className="gsap-auth-brand mx-auto flex w-fit flex-col items-center gap-2 group focus:outline-none"
           >
             <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#0D7A47] text-white shadow-[0_8px_20px_rgba(13,122,71,0.28)] border border-white/70 transition-transform duration-200 group-hover:scale-105">
@@ -234,13 +238,14 @@ export function AuthScreen({ initialMode = "login" }: AuthScreenProps) {
                 <p className="text-[11px] opacity-80">{currentUser.role}</p>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
-                <Link
-                  href="/"
-                  className="inline-flex items-center gap-1 rounded-lg bg-[#0D7A47] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#096138]"
+                <button
+                  type="button"
+                  onClick={() => window.location.replace("/")}
+                  className="inline-flex items-center gap-1 rounded-lg bg-[#0D7A47] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#096138] cursor-pointer"
                 >
                   <span>Open</span>
                   <ArrowRight className="h-3 w-3" />
-                </Link>
+                </button>
                 <button
                   type="button"
                   onClick={() => void handleLogout()}

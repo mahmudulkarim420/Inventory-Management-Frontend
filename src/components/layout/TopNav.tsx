@@ -452,10 +452,10 @@ export function TopNav({
       await authService.logout();
       setAuthUser(null);
       toast.success("Signed out successfully.");
-      router.replace("/login");
+      window.location.replace("/login");
     } catch {
       toast.error("Failed to sign out cleanly.");
-      router.replace("/login");
+      window.location.replace("/login");
     }
   };
 

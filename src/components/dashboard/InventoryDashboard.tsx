@@ -22,15 +22,12 @@ import {
   DateRangePresetId,
   InventoryHistoryItem,
   MonthlyBarDatum,
-  NavTabId,
   SideSectionId,
   StockFlowPoint,
   StockMovementStatus,
   SupplierProfile,
 } from "@/types/inventory";
-import { TopNav } from "@/components/layout/TopNav";
 import { SideRail } from "@/components/layout/SideRail";
-import { MobileBottomNav } from "@/components/layout/MobileBottomNav";
 import { AuthGuard, useAuth } from "@/components/auth/AuthGuard";
 import {
   DASHBOARD_PERIOD_LABELS,
@@ -42,7 +39,6 @@ import { StockMovementCard } from "@/components/dashboard/StockMovementCard";
 import { StockTargetCard } from "@/components/dashboard/StockTargetCard";
 import { PendingRestockCard } from "@/components/dashboard/PendingRestockCard";
 import { InventoryHistoryCard } from "@/components/dashboard/InventoryHistoryCard";
-import { QuickSearchModal } from "@/components/dashboard/QuickSearchModal";
 import { useToast } from "@/components/ui/ToastProvider";
 
 const AVATAR_STYLES = [
@@ -292,7 +288,6 @@ export function InventoryDashboard() {
   const router = useRouter();
   const toast = useToast();
   const { user, isOwner, loading: authLoading } = useAuth();
-  const [activeTab, setActiveTab] = useState<NavTabId>("dashboard");
   const [activeSideSection, setActiveSideSection] =
     useState<SideSectionId>("overview");
   const [selectedRange, setSelectedRange] = useState<DateRangePresetId>("all");
@@ -308,8 +303,6 @@ export function InventoryDashboard() {
   const [suppliers, setSuppliers] = useState<SupplierProfile[]>([]);
   const [purchases, setPurchases] = useState<PurchaseOrder[]>([]);
   const [sales, setSales] = useState<SaleInvoice[]>([]);
-
-  const [searchOpen, setSearchOpen] = useState(false);
 
   const rootRef = useRef<HTMLDivElement>(null);
 
@@ -572,18 +565,11 @@ export function InventoryDashboard() {
 
   return (
     <AuthGuard>
-      <div className="min-h-screen w-full overflow-x-hidden bg-[#F5F6F8]">
+      <div className="flex-1 w-full overflow-x-hidden bg-[#F5F6F8] print:bg-white">
         <div
           ref={rootRef}
-          className="min-h-screen w-full flex flex-col px-3 pt-3 pb-24 sm:px-6 sm:py-5 lg:px-8 lg:py-6"
+          className="flex-1 w-full flex flex-col px-3 pb-24 sm:px-6 sm:pb-5 lg:px-8 lg:pb-6 print:p-0"
         >
-          {/* Top Navigation Pill Bar */}
-          <TopNav
-            activeTab={activeTab}
-            onSelectTab={setActiveTab}
-            onOpenSearch={() => setSearchOpen(true)}
-          />
-
           {/* Greeting + Controls Row aligned with Bento Grid */}
           <div className="mt-5 flex items-center gap-5">
             <div
@@ -691,14 +677,6 @@ export function InventoryDashboard() {
             </main>
           </div>
         </div>
-
-        {/* Interactive Modals */}
-        <QuickSearchModal
-          open={searchOpen}
-          items={allHistoryItems}
-          onClose={() => setSearchOpen(false)}
-        />
-        <MobileBottomNav />
       </div>
     </AuthGuard>
   );

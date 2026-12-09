@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
 import gsap from "gsap";
 import { useAuth } from "@/components/auth/AuthContext";
+import { useRouteNavigation } from "@/components/layout/WorkspaceLayout";
 import {
   LayoutGrid,
   Warehouse,
@@ -73,7 +74,11 @@ function resolveActiveFromPath(pathname: string, fallback?: SideSectionId): Side
 export function SideRail({ activeSection, onSelectSection }: SideRailProps) {
   const pathname = usePathname();
   const { isOwner } = useAuth();
-  const currentSection = resolveActiveFromPath(pathname, activeSection);
+  const { pendingNav, startNavigation } = useRouteNavigation();
+  const optimisticSection =
+    pendingNav && pendingNav.fromPath === pathname ? pendingNav.section : undefined;
+  const currentSection =
+    optimisticSection ?? resolveActiveFromPath(pathname, activeSection);
   const railRef = useRef<HTMLElement>(null);
   const visibleGroupOne = isOwner
     ? GROUP_ONE
@@ -114,8 +119,16 @@ export function SideRail({ activeSection, onSelectSection }: SideRailProps) {
       <Link
         key={item.id}
         href={item.href}
+        prefetch
         data-rail-id={item.id}
-        onClick={() => onSelectSection?.(item.id)}
+        onClick={() => {
+          startNavigation({
+            fromPath: pathname,
+            href: item.href,
+            section: item.id,
+          });
+          onSelectSection?.(item.id);
+        }}
         onMouseEnter={(e) => handleIconHover(e, true)}
         onMouseLeave={(e) => handleIconHover(e, false)}
         title={item.label}

@@ -1,7 +1,14 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import { Plus_Jakarta_Sans, Geist_Mono } from "next/font/google";
 import { ToastProvider } from "@/components/ui/ToastProvider";
 import { AuthProvider } from "@/components/auth/AuthContext";
+import {
+  NavigationProvider,
+  NavigationViewport,
+  PersistentMobileNav,
+  PersistentTopNav,
+} from "@/components/layout/WorkspaceLayout";
 import "./globals.css";
 
 const plusJakartaSans = Plus_Jakarta_Sans({
@@ -32,7 +39,17 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         className="min-h-full flex flex-col bg-[#F5F6F8] text-[#18181B] selection:bg-[#0D7A47]/15 selection:text-[#0D7A47]"
       >
         <ToastProvider>
-          <AuthProvider>{children}</AuthProvider>
+          <AuthProvider>
+            <NavigationProvider>
+              <Suspense fallback={null}>
+                <PersistentTopNav />
+              </Suspense>
+              <NavigationViewport>{children}</NavigationViewport>
+              <Suspense fallback={null}>
+                <PersistentMobileNav />
+              </Suspense>
+            </NavigationProvider>
+          </AuthProvider>
         </ToastProvider>
       </body>
     </html>

@@ -40,6 +40,7 @@ import {
 } from "@/services/backend";
 import { useAuth } from "@/components/auth/AuthContext";
 import { useToast } from "@/components/ui/ToastProvider";
+import { useRouteNavigation } from "@/components/layout/WorkspaceLayout";
 import { QuickSearchModal } from "@/components/dashboard/QuickSearchModal";
 
 interface TopNavProps {
@@ -100,7 +101,6 @@ interface AlertsSnapshot {
 
 let inFlightAlertsPromise: Promise<AlertsSnapshot> | null = null;
 let cachedAlertsSnapshot: AlertsSnapshot | null = null;
-let lastTopNavPillRect: { x: number; width: number } | null = null;
 const ALERTS_CACHE_TTL_MS = 15000;
 const DISMISSED_ALERTS_KEY = "stockora_dismissed_alerts";
 
@@ -191,7 +191,10 @@ export function TopNav({
   const pathname = usePathname();
   const router = useRouter();
   const toast = useToast();
-  const currentTab = resolveActiveTab(pathname, activeTab);
+  const { pendingNav, startNavigation } = useRouteNavigation();
+  const optimisticTab =
+    pendingNav && pendingNav.fromPath === pathname ? pendingNav.tab : undefined;
+  const currentTab = optimisticTab ?? resolveActiveTab(pathname, activeTab);
 
   const [alertsOpen, setAlertsOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
@@ -219,77 +222,54 @@ export function TopNav({
   const navContainerRef = useRef<HTMLElement>(null);
   const pillIndicatorRef = useRef<HTMLSpanElement>(null);
   const tabRefs = useRef<Record<string, HTMLAnchorElement | null>>({});
+  const hasMeasuredPillRef = useRef(false);
   const logoIconRef = useRef<HTMLSpanElement>(null);
   const bellDotRef = useRef<HTMLSpanElement>(null);
 
-  // Smooth GSAP sliding pill across tab changes and route navigations (batched via rAF to avoid forced reflows)
+  // GPU compositor sliding pill anchored in persistent TopNav so tab switches glide at 0ms
   useLayoutEffect(() => {
-    let rafId = 0;
-    const updatePill = (instant = false) => {
-      cancelAnimationFrame(rafId);
-      rafId = requestAnimationFrame(() => {
-        const activeLink = tabRefs.current[currentTab];
-        const indicator = pillIndicatorRef.current;
-        const container = navContainerRef.current;
-        if (!activeLink || !indicator) {
-          if (indicator) gsap.set(indicator, { opacity: 0 });
-          lastTopNavPillRect = null;
-          return;
-        }
+    const positionPill = (instant = false) => {
+      const activeLink = tabRefs.current[currentTab];
+      const indicator = pillIndicatorRef.current;
+      const container = navContainerRef.current;
+      if (!activeLink || !indicator) {
+        if (indicator) indicator.style.opacity = "0";
+        return;
+      }
 
-        const prefersReduced = window.matchMedia(
-          "(prefers-reduced-motion: reduce)"
-        ).matches;
+      const prefersReduced = window.matchMedia(
+        "(prefers-reduced-motion: reduce)"
+      ).matches;
 
-        // Read all layout geometry before mutating styles/GSAP
-        const targetX = activeLink.offsetLeft - 4;
-        const targetW = activeLink.offsetWidth;
-        const needsScroll = Boolean(
-          container && container.scrollWidth > container.clientWidth
-        );
-        const hasPrev =
-          lastTopNavPillRect !== null &&
-          (lastTopNavPillRect.x !== targetX ||
-            lastTopNavPillRect.width !== targetW);
+      // Batch all geometry reads before mutating compositor styles
+      const targetX = activeLink.offsetLeft;
+      const targetW = activeLink.offsetWidth;
+      const needsScroll = Boolean(
+        container && container.scrollWidth > container.clientWidth
+      );
 
-        gsap.killTweensOf(indicator);
-        if (!instant && !prefersReduced && hasPrev && lastTopNavPillRect) {
-          gsap.set(indicator, {
-            x: lastTopNavPillRect.x,
-            width: lastTopNavPillRect.width,
-            opacity: 1,
-          });
-          gsap.to(indicator, {
-            x: targetX,
-            width: targetW,
-            opacity: 1,
-            duration: 0.42,
-            ease: "power3.out",
-          });
-        } else {
-          gsap.set(indicator, {
-            x: targetX,
-            width: targetW,
-            opacity: 1,
-          });
-        }
-        lastTopNavPillRect = { x: targetX, width: targetW };
+      const snap = !hasMeasuredPillRef.current || prefersReduced || instant;
+      indicator.style.transitionDuration = snap ? "0ms" : "280ms";
+      indicator.style.transform = `translate3d(${targetX}px, 0, 0)`;
+      indicator.style.width = `${targetW}px`;
+      indicator.style.opacity = "1";
+      hasMeasuredPillRef.current = true;
 
-        if (needsScroll) {
+      if (needsScroll) {
+        requestAnimationFrame(() => {
           activeLink.scrollIntoView({
             behavior: prefersReduced ? "auto" : "smooth",
             block: "nearest",
             inline: "nearest",
           });
-        }
-      });
+        });
+      }
     };
 
-    updatePill(false);
-    const onResize = () => updatePill(true);
+    positionPill(false);
+    const onResize = () => positionPill(true);
     window.addEventListener("resize", onResize, { passive: true });
     return () => {
-      cancelAnimationFrame(rafId);
       window.removeEventListener("resize", onResize);
     };
   }, [currentTab, isOwner]);
@@ -502,12 +482,20 @@ export function TopNav({
 
   return (
     <>
-      <header className="gsap-nav sticky top-3 z-30 flex items-center justify-between gap-2 sm:gap-3 rounded-full bg-white/95 backdrop-blur-md px-3 py-2 sm:px-5 shadow-[0_2px_16px_rgba(15,23,42,0.04)] border border-zinc-200/70 print:hidden">
+      <header className="gsap-nav relative z-30 flex items-center justify-between gap-2 sm:gap-3 rounded-full bg-white/95 backdrop-blur-md px-3 py-2 sm:px-5 shadow-[0_2px_16px_rgba(15,23,42,0.04)] border border-zinc-200/70 print:hidden">
         {/* Left: Brand mark */}
         <div className="flex shrink-0 items-center gap-2">
           <Link
             href="/"
-            onClick={() => onSelectTab?.("dashboard")}
+            onClick={() => {
+              startNavigation({
+                fromPath: pathname,
+                href: "/",
+                tab: "dashboard",
+                section: "overview",
+              });
+              onSelectTab?.("dashboard");
+            }}
             onMouseEnter={handleLogoEnter}
             onMouseLeave={handleLogoLeave}
             className="flex shrink-0 items-center gap-2 focus:outline-none"
@@ -536,7 +524,7 @@ export function TopNav({
           </Link>
         </div>
 
-        {/* Center Segmented Nav with GSAP Sliding Pill (md+) */}
+        {/* Center Segmented Nav with GPU Sliding Pill (md+) */}
         <nav
           ref={navContainerRef}
           aria-label="Primary Navigation"
@@ -545,7 +533,7 @@ export function TopNav({
           <span
             ref={pillIndicatorRef}
             aria-hidden="true"
-            className="pointer-events-none absolute left-1 top-1 bottom-1 rounded-full bg-[#0D7A47] shadow-[0_4px_12px_rgba(13,122,71,0.28)]"
+            className="pointer-events-none absolute left-0 top-1 bottom-1 rounded-full bg-[#0D7A47] shadow-[0_4px_12px_rgba(13,122,71,0.28)] will-change-[transform,width] transition-[transform,width,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
             style={{ width: 90, opacity: 0 }}
           />
           {visibleNavItems.map((item) => {
@@ -554,11 +542,20 @@ export function TopNav({
               <Link
                 key={item.id}
                 href={item.href}
+                prefetch
                 ref={(el) => {
                   tabRefs.current[item.id] = el;
                 }}
-                onClick={() => onSelectTab?.(item.id)}
-                className={`relative z-10 whitespace-nowrap rounded-full px-3.5 py-1.5 text-[12.5px] transition-all duration-300 ease-out ${
+                onMouseEnter={() => router.prefetch(item.href)}
+                onClick={() => {
+                  startNavigation({
+                    fromPath: pathname,
+                    href: item.href,
+                    tab: item.id,
+                  });
+                  onSelectTab?.(item.id);
+                }}
+                className={`relative z-10 whitespace-nowrap rounded-full px-3.5 py-1.5 text-[12.5px] transition-colors duration-200 ${
                   isActive
                     ? "font-semibold text-white"
                     : "font-medium text-zinc-600 hover:bg-white/70 hover:text-zinc-900"
@@ -750,6 +747,12 @@ export function TopNav({
                                 type="button"
                                 onClick={() => {
                                   setAlertsOpen(false);
+                                  startNavigation({
+                                    fromPath: pathname,
+                                    href: "/purchases",
+                                    tab: "purchases",
+                                    section: "purchases",
+                                  });
                                   router.push("/purchases");
                                 }}
                                 className="gsap-alert-row w-full text-left flex items-center justify-between rounded-xl bg-[#F8F9FA] px-3 py-2 text-xs transition-colors hover:bg-[#F1F5F3] cursor-pointer"
@@ -811,11 +814,16 @@ export function TopNav({
                                 type="button"
                                 onClick={() => {
                                   setAlertsOpen(false);
-                                  router.push(
-                                    `/payments?customerId=${encodeURIComponent(
-                                      sale.customerId
-                                    )}`
-                                  );
+                                  const href = `/payments?customerId=${encodeURIComponent(
+                                    sale.customerId
+                                  )}`;
+                                  startNavigation({
+                                    fromPath: pathname,
+                                    href,
+                                    tab: "payments",
+                                    section: "payments",
+                                  });
+                                  router.push(href);
                                 }}
                                 className="gsap-alert-row w-full text-left flex items-center justify-between rounded-xl bg-[#F8F9FA] px-3 py-2 text-xs transition-colors hover:bg-[#F1F5F3] cursor-pointer"
                               >
@@ -896,7 +904,15 @@ export function TopNav({
                     <div className="mt-1.5 space-y-1">
                       <Link
                         href="/settings"
-                        onClick={() => setAccountOpen(false)}
+                        onClick={() => {
+                          setAccountOpen(false);
+                          startNavigation({
+                            fromPath: pathname,
+                            href: "/settings",
+                            tab: "settings",
+                            section: "settings",
+                          });
+                        }}
                         className="flex items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
                       >
                         <Settings className="h-3.5 w-3.5 text-zinc-500" />
@@ -970,8 +986,14 @@ export function TopNav({
                 <Link
                   key={item.id}
                   href={item.href}
+                  prefetch
                   onClick={() => {
                     setMobileMenuOpen(false);
+                    startNavigation({
+                      fromPath: pathname,
+                      href: item.href,
+                      tab: item.id,
+                    });
                     onSelectTab?.(item.id);
                   }}
                   className={`gsap-mobile-nav-item flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-[13px] font-medium transition-colors ${
@@ -987,7 +1009,15 @@ export function TopNav({
             })}
             <Link
               href="/settings"
-              onClick={() => setMobileMenuOpen(false)}
+              onClick={() => {
+                setMobileMenuOpen(false);
+                startNavigation({
+                  fromPath: pathname,
+                  href: "/settings",
+                  tab: "settings",
+                  section: "settings",
+                });
+              }}
               className={`gsap-mobile-nav-item flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-[13px] font-medium transition-colors ${
                 currentTab === "settings"
                   ? "bg-[#0D7A47] text-white font-semibold"

@@ -155,91 +155,68 @@ export function FormCardSkeleton({
 
 export function WorkspaceRouteSkeleton() {
   return (
-    <div className="min-h-screen w-full overflow-x-hidden bg-[#F5F6F8]">
-      <div className="min-h-screen w-full flex flex-col px-3 pt-3 pb-24 sm:px-6 sm:py-5 lg:px-8 lg:py-6">
-        {/* Top Navigation Pill Skeleton */}
-        <div className="sticky top-3 z-30 flex items-center justify-between gap-3 rounded-full bg-white/95 px-3 py-2 sm:px-5 border border-zinc-200/70 shadow-[0_2px_16px_rgba(15,23,42,0.04)]">
-          <div className="flex items-center gap-2">
+    <div className="flex-1 w-full flex flex-col px-3 pb-24 sm:px-6 sm:pb-5 lg:px-8 lg:pb-6">
+      {/* Page Header Skeleton (persistent TopNav stays mounted above) */}
+      <div className="mt-5 flex items-center gap-5">
+        <div className="hidden lg:block w-[52px] shrink-0" aria-hidden="true" />
+        <div className="flex-1 flex items-center justify-between gap-3">
+          <div className="space-y-2 flex-1 max-w-sm">
+            <Skeleton className="h-7 sm:h-8 w-48" />
+            <Skeleton className="h-3.5 w-64 max-w-full" />
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
             <Skeleton className="h-8 w-8 sm:h-9 sm:w-9 rounded-full" />
-            <Skeleton className="h-5 w-20 rounded-full" />
-          </div>
-          <div className="hidden md:flex items-center gap-2 rounded-full bg-[#F5F6F8] p-1.5 border border-zinc-200/50">
-            <Skeleton className="h-7 w-20 rounded-full bg-[#0D7A47]/20" />
-            <Skeleton className="h-7 w-18 rounded-full" />
-            <Skeleton className="h-7 w-18 rounded-full" />
-            <Skeleton className="h-7 w-20 rounded-full" />
-            <Skeleton className="h-7 w-14 rounded-full" />
-            <Skeleton className="h-7 w-18 rounded-full" />
-          </div>
-          <div className="flex items-center gap-2">
-            <Skeleton className="h-9 w-9 rounded-full" />
-            <Skeleton className="h-9 w-9 rounded-full" />
-            <Skeleton className="h-9 w-9 rounded-full" />
+            <Skeleton className="h-8 w-24 sm:h-9 sm:w-32 rounded-full bg-[#0D7A47]/20" />
           </div>
         </div>
+      </div>
 
-        {/* Page Header Skeleton */}
-        <div className="mt-5 flex items-center gap-5">
-          <div className="hidden lg:block w-[52px] shrink-0" aria-hidden="true" />
-          <div className="flex-1 flex items-center justify-between gap-3">
-            <div className="space-y-2 flex-1 max-w-sm">
-              <Skeleton className="h-7 sm:h-8 w-48" />
-              <Skeleton className="h-3.5 w-64 max-w-full" />
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <Skeleton className="h-8 w-8 sm:h-9 sm:w-9 rounded-full" />
-              <Skeleton className="h-8 w-24 sm:h-9 sm:w-32 rounded-full bg-[#0D7A47]/20" />
-            </div>
+      {/* Main Workspace Skeleton */}
+      <div className="mt-5 flex-1 flex items-stretch gap-5">
+        <aside className="hidden lg:flex flex-col items-center justify-between w-[52px] shrink-0 py-1">
+          <div className="pill-dock flex flex-col items-center gap-2.5 p-1.5">
+            <Skeleton className="h-9 w-9 rounded-full" />
+            <Skeleton className="h-9 w-9 rounded-full" />
+            <Skeleton className="h-9 w-9 rounded-full" />
+            <Skeleton className="h-9 w-9 rounded-full" />
           </div>
-        </div>
+          <div className="pill-dock flex flex-col items-center gap-2.5 p-1.5">
+            <Skeleton className="h-9 w-9 rounded-full" />
+            <Skeleton className="h-9 w-9 rounded-full" />
+            <Skeleton className="h-9 w-9 rounded-full" />
+            <Skeleton className="h-9 w-9 rounded-full" />
+          </div>
+          <div className="pill-dock flex flex-col items-center gap-2.5 p-1.5">
+            <Skeleton className="h-9 w-9 rounded-full" />
+            <Skeleton className="h-9 w-9 rounded-full" />
+          </div>
+        </aside>
 
-        {/* Main Workspace Skeleton */}
-        <div className="mt-5 flex-1 flex items-stretch gap-5">
-          <aside className="hidden lg:flex flex-col items-center justify-between w-[52px] shrink-0 py-1">
-            <div className="pill-dock flex flex-col items-center gap-2.5 p-1.5">
-              <Skeleton className="h-9 w-9 rounded-full" />
-              <Skeleton className="h-9 w-9 rounded-full" />
-              <Skeleton className="h-9 w-9 rounded-full" />
-              <Skeleton className="h-9 w-9 rounded-full" />
+        <main className="flex-1 min-w-0 flex flex-col gap-5">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+            <div className="rounded-[20px] sm:rounded-[22px] bg-[#0D7A47]/15 p-4 sm:p-5 space-y-2.5">
+              <Skeleton className="h-3 w-24 bg-[#0D7A47]/20" />
+              <Skeleton className="h-7 w-28 bg-[#0D7A47]/25" />
             </div>
-            <div className="pill-dock flex flex-col items-center gap-2.5 p-1.5">
-              <Skeleton className="h-9 w-9 rounded-full" />
-              <Skeleton className="h-9 w-9 rounded-full" />
-              <Skeleton className="h-9 w-9 rounded-full" />
-              <Skeleton className="h-9 w-9 rounded-full" />
-            </div>
-            <div className="pill-dock flex flex-col items-center gap-2.5 p-1.5">
-              <Skeleton className="h-9 w-9 rounded-full" />
-              <Skeleton className="h-9 w-9 rounded-full" />
-            </div>
-          </aside>
-
-          <main className="flex-1 min-w-0 flex flex-col gap-5">
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-              <div className="rounded-[20px] sm:rounded-[22px] bg-[#0D7A47]/15 p-4 sm:p-5 space-y-2.5">
-                <Skeleton className="h-3 w-24 bg-[#0D7A47]/20" />
-                <Skeleton className="h-7 w-28 bg-[#0D7A47]/25" />
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="bento-card p-4 sm:p-5 space-y-2.5">
+                <Skeleton className="h-3 w-24" />
+                <Skeleton className="h-7 w-20" />
               </div>
-              {[0, 1, 2].map((i) => (
-                <div key={i} className="bento-card p-4 sm:p-5 space-y-2.5">
-                  <Skeleton className="h-3 w-24" />
-                  <Skeleton className="h-7 w-20" />
-                </div>
-              ))}
-            </div>
+            ))}
+          </div>
 
-            <div className="bento-card p-4 sm:p-6 space-y-4">
-              <div className="flex items-center justify-between gap-2 pb-3 border-b border-zinc-100">
-                <Skeleton className="h-9 flex-1 max-w-xs rounded-full" />
-                <div className="flex items-center gap-2">
-                  <Skeleton className="h-8 w-8 sm:w-28 rounded-full" />
-                  <Skeleton className="h-8 w-8 sm:w-28 rounded-full" />
-                </div>
+          <div className="bento-card p-4 sm:p-6 space-y-4">
+            <div className="flex items-center justify-between gap-2 pb-3 border-b border-zinc-100">
+              <Skeleton className="h-9 flex-1 max-w-xs rounded-full" />
+              <div className="flex items-center gap-2">
+                <Skeleton className="h-8 w-8 sm:w-28 rounded-full" />
+                <Skeleton className="h-8 w-8 sm:w-28 rounded-full" />
               </div>
-              <ListRowsSkeleton count={5} />
             </div>
-          </main>
-        </div>
+            <ListRowsSkeleton count={5} />
+          </div>
+        </main>
       </div>
     </div>
   );

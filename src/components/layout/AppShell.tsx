@@ -2,9 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import gsap from "gsap";
-import { TopNav } from "@/components/layout/TopNav";
 import { SideRail } from "@/components/layout/SideRail";
-import { MobileBottomNav } from "@/components/layout/MobileBottomNav";
 import { AuthGuard } from "@/components/auth/AuthGuard";
 
 let hasAnimatedAppNav = false;
@@ -54,14 +52,12 @@ export function AppShell({
 
   return (
     <AuthGuard>
-      <div className="min-h-screen w-full overflow-x-hidden bg-[#F5F6F8]">
-      <div
-        ref={rootRef}
-        className="min-h-screen w-full flex flex-col px-3 pt-3 pb-24 sm:px-6 sm:py-5 lg:px-8 lg:py-6"
-      >
-        <TopNav />
-
-        <div className="mt-5 flex items-center gap-5">
+      <div className="flex-1 w-full overflow-x-hidden bg-[#F5F6F8] print:bg-white">
+        <div
+          ref={rootRef}
+          className="flex-1 w-full flex flex-col px-3 pb-24 sm:px-6 sm:pb-5 lg:px-8 lg:pb-6 print:p-0"
+        >
+          <div className="mt-5 flex items-center gap-5">
           <div className="hidden lg:block w-[52px] shrink-0" aria-hidden="true" />
           <div
             className={`gsap-page-header flex-1 flex ${
@@ -109,13 +105,14 @@ export function AppShell({
           </div>
         </div>
 
-        <div className="mt-5 flex-1 flex items-stretch gap-5">
-          <SideRail />
-          <main className="flex-1 min-w-0 flex flex-col gap-5">{children}</main>
+          <div className="mt-5 flex-1 flex items-stretch gap-5">
+            <SideRail />
+            <main className="flex-1 min-w-0 flex flex-col gap-5">
+              {children}
+            </main>
+          </div>
         </div>
       </div>
-      <MobileBottomNav />
-    </div>
     </AuthGuard>
   );
 }

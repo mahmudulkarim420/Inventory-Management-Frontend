@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
 import { useAuth } from "@/components/auth/AuthContext";
+import { useRouteNavigation } from "@/components/layout/WorkspaceLayout";
 import {
   LayoutGrid,
   Warehouse,
@@ -35,6 +36,11 @@ const MOBILE_NAV_ROUTES = [
 export function MobileBottomNav() {
   const pathname = usePathname();
   const { isOwner } = useAuth();
+  const { pendingNav, startNavigation } = useRouteNavigation();
+  const activeHref =
+    pendingNav && pendingNav.fromPath === pathname
+      ? pendingNav.href.split("?")[0].split("#")[0] || "/"
+      : null;
   const activeRef = useRef<HTMLAnchorElement>(null);
   const visibleRoutes = isOwner
     ? MOBILE_NAV_ROUTES
@@ -59,7 +65,7 @@ export function MobileBottomNav() {
       });
     });
     return () => cancelAnimationFrame(rafId);
-  }, [pathname]);
+  }, [pathname, activeHref]);
 
   return (
     <nav
@@ -69,8 +75,11 @@ export function MobileBottomNav() {
       <div className="flex items-center gap-1.5 overflow-x-auto thin-scrollbar scroll-smooth">
         {visibleRoutes.map((tab) => {
           const Icon = tab.icon;
-          const isActive =
-            tab.href === "/"
+          const isActive = activeHref
+            ? tab.href === "/"
+              ? activeHref === "/" || activeHref.startsWith("/dashboard")
+              : activeHref.startsWith(tab.href)
+            : tab.href === "/"
               ? pathname === "/" || pathname.startsWith("/dashboard")
               : pathname.startsWith(tab.href);
 
@@ -79,6 +88,10 @@ export function MobileBottomNav() {
               key={tab.href}
               ref={isActive ? activeRef : undefined}
               href={tab.href}
+              prefetch
+              onClick={() =>
+                startNavigation({ fromPath: pathname, href: tab.href })
+              }
               aria-label={tab.label}
               title={tab.label}
               className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-colors ${

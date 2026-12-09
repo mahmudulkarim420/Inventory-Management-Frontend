@@ -22,6 +22,7 @@ import { useAuth } from "@/components/auth/AuthGuard";
 import { AnimatedModal } from "@/components/ui/AnimatedModal";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { BackendNotice } from "@/components/ui/BackendNotice";
+import { CardGridSkeleton } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/ToastProvider";
 import { ApiError } from "@/lib/api";
 import {
@@ -549,12 +550,13 @@ export default function SuppliersPage() {
       </div>
 
       {/* Suppliers Directory Grid */}
+      {loading && suppliers.length === 0 ? (
+        <CardGridSkeleton count={6} />
+      ) : (
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
         {suppliers.length === 0 ? (
           <div className="gsap-bento-card bento-card p-8 col-span-full text-center text-sm text-zinc-400">
-            {loading
-              ? "Loading suppliers..."
-              : "No suppliers match your search. Click 'Add Supplier' above to create one."}
+            No suppliers match your search. Click &apos;Add Supplier&apos; above to create one.
           </div>
         ) : (
           suppliers.map((sup) => (
@@ -632,6 +634,7 @@ export default function SuppliersPage() {
           ))
         )}
       </div>
+      )}
     </AppShell>
   );
 }

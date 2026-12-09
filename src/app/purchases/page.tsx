@@ -15,9 +15,11 @@ import {
   Calendar,
   Copy,
   Eye,
+  Layers,
   Plus,
   RefreshCw,
   ShieldCheck,
+  Sparkles,
   Trash2,
   UserCheck,
 } from "lucide-react";
@@ -26,6 +28,7 @@ import { useAuth } from "@/components/auth/AuthGuard";
 import { AnimatedModal } from "@/components/ui/AnimatedModal";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { BackendNotice } from "@/components/ui/BackendNotice";
+import { MobileRowsSkeleton, TableRowsSkeleton } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/ToastProvider";
 import { ApiError } from "@/lib/api";
 import {
@@ -53,6 +56,28 @@ const EMPTY_ITEM: DraftPurchaseItem = {
   purchasePrice: "120",
   warrantyDays: "365",
 };
+
+const SERIAL_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+function createUniqueSerial(used: Set<string>): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  const datePart = `${y}${m}${d}`;
+
+  for (let attempt = 0; attempt < 50; attempt++) {
+    let suffix = "";
+    for (let i = 0; i < 4; i++) {
+      suffix += SERIAL_CHARS[Math.floor(Math.random() * SERIAL_CHARS.length)];
+    }
+    const candidate = `SN-${datePart}-${suffix}`;
+    if (!used.has(candidate.toLowerCase())) {
+      return candidate;
+    }
+  }
+  return `SN-${datePart}-${Date.now().toString(36).slice(-4).toUpperCase()}`;
+}
 
 function PurchasesPageContent() {
   const toast = useToast();
@@ -88,6 +113,14 @@ function PurchasesPageContent() {
   ]);
 
   const serialInputRefs = useRef<Record<number, HTMLInputElement | null>>({});
+
+  // Bulk Add Serials Drawer state inside "+ New Purchase" modal
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [bulkProductId, setBulkProductId] = useState("");
+  const [bulkCondition, setBulkCondition] = useState<ProductCondition>("NEW");
+  const [bulkPurchasePrice, setBulkPurchasePrice] = useState("120");
+  const [bulkWarrantyDays, setBulkWarrantyDays] = useState("365");
+  const [bulkSerialText, setBulkSerialText] = useState("");
 
   // Purchase Voucher Detail Modal (GET /purchases/:id)
   const [inspectedPurchase, setInspectedPurchase] =
@@ -207,8 +240,85 @@ function PurchasesPageContent() {
       ...prev.slice(nextIdx),
     ]);
     requestAnimationFrame(() => {
-      serialInputRefs.current[nextIdx]?.focus();
+      const target = serialInputRefs.current[nextIdx];
+      target?.focus();
+      target?.scrollIntoView({ block: "nearest" });
     });
+  };
+
+  const parsedBulkSerials = useMemo(() => {
+    const seen = new Set<string>();
+    const existing = new Set(
+      draftItems
+        .map((d) => d.serialNumber.trim().toLowerCase())
+        .filter(Boolean)
+    );
+    const valid: string[] = [];
+    for (const raw of bulkSerialText.split(/[\r\n,]+/)) {
+      const trimmed = raw.trim();
+      if (!trimmed) continue;
+      const key = trimmed.toLowerCase();
+      if (seen.has(key) || existing.has(key)) continue;
+      seen.add(key);
+      valid.push(trimmed);
+    }
+    return valid;
+  }, [bulkSerialText, draftItems]);
+
+  const handleAutoSerialRow = (idx: number) => {
+    const used = new Set<string>([
+      ...draftItems.map((d) => d.serialNumber.trim().toLowerCase()),
+      ...parsedBulkSerials.map((s) => s.toLowerCase()),
+    ]);
+    updateDraftItem(idx, { serialNumber: createUniqueSerial(used) });
+  };
+
+  const handleAutoSerialBulk = () => {
+    const used = new Set<string>([
+      ...draftItems.map((d) => d.serialNumber.trim().toLowerCase()),
+      ...parsedBulkSerials.map((s) => s.toLowerCase()),
+    ]);
+    const generated = createUniqueSerial(used);
+    setBulkSerialText((prev) => {
+      const trimmed = prev.trimEnd();
+      return trimmed ? `${trimmed}\n${generated}\n` : `${generated}\n`;
+    });
+  };
+
+  const handleInsertBulkSerials = () => {
+    if (!bulkProductId) {
+      toast.error("Select a product for bulk serials.");
+      return;
+    }
+    if (!Number(bulkPurchasePrice) || Number(bulkPurchasePrice) <= 0) {
+      toast.error("Enter a valid purchase price for bulk units.");
+      return;
+    }
+    if (parsedBulkSerials.length === 0) {
+      toast.error("Paste or scan at least one unique serial number.");
+      return;
+    }
+
+    const newRows: DraftPurchaseItem[] = parsedBulkSerials.map((sn) => ({
+      productId: bulkProductId,
+      serialNumber: sn,
+      condition: bulkCondition,
+      purchasePrice: bulkPurchasePrice,
+      warrantyDays: bulkWarrantyDays,
+    }));
+
+    setDraftItems((prev) => {
+      const isSingleEmpty =
+        prev.length === 1 && !prev[0].serialNumber.trim();
+      return isSingleEmpty ? newRows : [...prev, ...newRows];
+    });
+    setBulkSerialText("");
+    setBulkOpen(false);
+    toast.success(
+      `Inserted ${newRows.length} serialized ${
+        newRows.length === 1 ? "unit" : "units"
+      }.`
+    );
   };
 
   const openCreateModal = () => {
@@ -218,7 +328,14 @@ function PurchasesPageContent() {
     setInvoiceNumber("");
     setPurchaseDate(new Date().toISOString().slice(0, 10));
     setNotes("");
-    setDraftItems([{ ...EMPTY_ITEM, productId: products[0]?.id || "" }]);
+    const defaultProdId = products[0]?.id || "";
+    setDraftItems([{ ...EMPTY_ITEM, productId: defaultProdId }]);
+    setBulkOpen(false);
+    setBulkProductId(defaultProdId);
+    setBulkCondition("NEW");
+    setBulkPurchasePrice("120");
+    setBulkWarrantyDays("365");
+    setBulkSerialText("");
     setShowForm(true);
   };
 
@@ -438,24 +555,151 @@ function PurchasesPageContent() {
           </div>
 
           <div className="space-y-2.5">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-xs font-semibold text-zinc-700">
                 Serialized Units ({draftItems.length})
               </p>
-              <button
-                type="button"
-                onClick={() =>
-                  setDraftItems((prev) => [
-                    ...prev,
-                    { ...EMPTY_ITEM, productId: products[0]?.id || "" },
-                  ])
-                }
-                className="inline-flex items-center gap-1 rounded-full bg-[#E7F4ED] px-3 py-1 text-[11px] font-semibold text-[#0D7A47] hover:bg-[#d5ecdf] cursor-pointer"
-              >
-                <Plus className="h-3 w-3" />
-                <span>Add Unit</span>
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBulkOpen((prev) => {
+                      const next = !prev;
+                      if (next && !bulkProductId && products[0]?.id) {
+                        setBulkProductId(products[0].id);
+                      }
+                      return next;
+                    });
+                  }}
+                  className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
+                    bulkOpen
+                      ? "bg-[#0D7A47] text-white"
+                      : "bg-[#F5F6F8] text-zinc-700 border border-zinc-200/80 hover:bg-zinc-100"
+                  }`}
+                >
+                  <Layers className="h-3 w-3" />
+                  <span>Bulk Add Serials</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setDraftItems((prev) => [
+                      ...prev,
+                      { ...EMPTY_ITEM, productId: products[0]?.id || "" },
+                    ])
+                  }
+                  className="inline-flex items-center gap-1 rounded-full bg-[#E7F4ED] px-3 py-1 text-[11px] font-semibold text-[#0D7A47] hover:bg-[#d5ecdf] cursor-pointer"
+                >
+                  <Plus className="h-3 w-3" />
+                  <span>Add Unit</span>
+                </button>
+              </div>
             </div>
+
+            {/* Bulk Add Serials Drawer (Fast Scanner & Paste Mode) */}
+            {bulkOpen && (
+              <div className="rounded-2xl border border-[#0D7A47]/25 bg-[#F4FBF7] p-3.5 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-semibold text-[#0D7A47]">
+                      Fast Scanner &amp; Paste Mode
+                    </p>
+                    <p className="text-[11px] text-zinc-500">
+                      Set shared details once, then scan or paste multiple serials
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleAutoSerialBulk}
+                    title="Auto-generate unique serial line"
+                    className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white border border-[#0D7A47]/30 px-2.5 py-1 text-[11px] font-semibold text-[#0D7A47] hover:bg-[#E7F4ED] cursor-pointer"
+                  >
+                    <Sparkles className="h-3 w-3" />
+                    <span>Auto</span>
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                  <select
+                    value={bulkProductId}
+                    onChange={(e) => setBulkProductId(e.target.value)}
+                    aria-label="Bulk Product"
+                    className="sm:col-span-2 rounded-xl border border-zinc-200 bg-white px-2.5 py-2 text-xs outline-none focus:border-[#0D7A47]"
+                  >
+                    <option value="">Select product</option>
+                    {products.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={bulkCondition}
+                    onChange={(e) =>
+                      setBulkCondition(e.target.value as ProductCondition)
+                    }
+                    aria-label="Bulk Condition"
+                    className="rounded-xl border border-zinc-200 bg-white px-2.5 py-2 text-xs outline-none focus:border-[#0D7A47]"
+                  >
+                    <option value="NEW">NEW</option>
+                    <option value="USED">USED</option>
+                  </select>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <input
+                      type="number"
+                      min={1}
+                      step="0.01"
+                      value={bulkPurchasePrice}
+                      onChange={(e) => setBulkPurchasePrice(e.target.value)}
+                      placeholder="Cost (৳)"
+                      aria-label="Bulk Cost"
+                      className="min-w-0 rounded-xl border border-zinc-200 bg-white px-2 py-2 text-xs outline-none focus:border-[#0D7A47]"
+                    />
+                    <input
+                      type="number"
+                      min={0}
+                      value={bulkWarrantyDays}
+                      onChange={(e) => setBulkWarrantyDays(e.target.value)}
+                      placeholder="Days"
+                      aria-label="Bulk Warranty days"
+                      className="min-w-0 rounded-xl border border-zinc-200 bg-white px-2 py-2 text-xs outline-none focus:border-[#0D7A47]"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <textarea
+                    rows={3}
+                    value={bulkSerialText}
+                    onChange={(e) => setBulkSerialText(e.target.value)}
+                    placeholder="Scan barcodes or paste serial numbers (one per line or comma-separated)..."
+                    className="w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 font-mono text-xs outline-none focus:border-[#0D7A47] resize-y"
+                  />
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-medium text-zinc-600 tabular-nums">
+                      <strong className="text-[#0D7A47]">
+                        {parsedBulkSerials.length}
+                      </strong>{" "}
+                      valid unique{" "}
+                      {parsedBulkSerials.length === 1 ? "serial" : "serials"}{" "}
+                      detected
+                    </span>
+                    <button
+                      type="button"
+                      disabled={parsedBulkSerials.length === 0}
+                      onClick={handleInsertBulkSerials}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-[#0D7A47] px-3.5 py-1.5 text-[11.5px] font-semibold text-white hover:bg-[#096138] disabled:opacity-50 cursor-pointer"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      <span>
+                        Insert {parsedBulkSerials.length}{" "}
+                        {parsedBulkSerials.length === 1 ? "Unit" : "Units"}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
 
             <div className="max-h-60 overflow-y-auto space-y-2.5 pr-1 thin-scrollbar">
               {draftItems.map((item, idx) => (
@@ -480,20 +724,38 @@ function PurchasesPageContent() {
                         </option>
                       ))}
                     </select>
-                    <input
-                      ref={(el) => {
-                        serialInputRefs.current[idx] = el;
-                      }}
-                      type="text"
-                      required
-                      minLength={2}
-                      value={item.serialNumber}
-                      onChange={(e) =>
-                        updateDraftItem(idx, { serialNumber: e.target.value })
-                      }
-                      placeholder="Serial Number (e.g. SN-1001)"
-                      className="w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 font-mono text-xs outline-none focus:border-[#0D7A47]"
-                    />
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        ref={(el) => {
+                          serialInputRefs.current[idx] = el;
+                        }}
+                        type="text"
+                        required
+                        minLength={2}
+                        value={item.serialNumber}
+                        onChange={(e) =>
+                          updateDraftItem(idx, { serialNumber: e.target.value })
+                        }
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            handleDuplicateRow(idx);
+                          }
+                        }}
+                        placeholder="Scan or enter serial (Enter for next)"
+                        className="min-w-0 flex-1 rounded-xl border border-zinc-200 bg-white px-3 py-2 font-mono text-xs outline-none focus:border-[#0D7A47]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleAutoSerialRow(idx)}
+                        title="Auto-generate unique serial"
+                        aria-label={`Auto-generate serial for row ${idx + 1}`}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-zinc-200 bg-white px-2.5 py-2 text-[11px] font-semibold text-[#0D7A47] hover:bg-[#E7F4ED] hover:border-[#0D7A47]/30 cursor-pointer"
+                      >
+                        <Sparkles className="h-3 w-3" />
+                        <span>Auto</span>
+                      </button>
+                    </div>
                   </div>
                   <div className="grid grid-cols-[1fr_1fr_1fr_auto] gap-2 items-center">
                     <select
@@ -773,9 +1035,7 @@ function PurchasesPageContent() {
         {/* Mobile Cards (< sm) */}
         <div className="mt-4 space-y-2.5 sm:hidden">
           {loading ? (
-            <p className="py-8 text-center text-sm text-zinc-400">
-              Loading purchases...
-            </p>
+            <MobileRowsSkeleton count={5} />
           ) : purchases.length === 0 ? (
             <p className="py-8 text-center text-sm text-zinc-400">
               No purchase orders match your filters.
@@ -832,14 +1092,7 @@ function PurchasesPageContent() {
             </thead>
             <tbody className="divide-y divide-zinc-100">
               {loading ? (
-                <tr>
-                  <td
-                    colSpan={isOwner ? 6 : 5}
-                    className="py-8 text-center text-sm text-zinc-400"
-                  >
-                    Loading purchases...
-                  </td>
-                </tr>
+                <TableRowsSkeleton rows={6} cols={isOwner ? 6 : 5} />
               ) : purchases.length === 0 ? (
                 <tr>
                   <td

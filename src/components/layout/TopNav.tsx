@@ -26,6 +26,7 @@ import {
   Wallet,
   FileBarChart2,
   CheckCircle2,
+  RefreshCw,
 } from "lucide-react";
 import { InventoryHistoryItem, NavTabId, StockMovementStatus } from "@/types/inventory";
 import {
@@ -99,7 +100,37 @@ interface AlertsSnapshot {
 
 let inFlightAlertsPromise: Promise<AlertsSnapshot> | null = null;
 let cachedAlertsSnapshot: AlertsSnapshot | null = null;
+let lastTopNavPillRect: { x: number; width: number } | null = null;
 const ALERTS_CACHE_TTL_MS = 15000;
+const DISMISSED_ALERTS_KEY = "stockora_dismissed_alerts";
+
+function getDismissedAlerts(): Set<string> {
+  if (typeof window === "undefined") return new Set();
+  try {
+    const raw = window.sessionStorage.getItem(DISMISSED_ALERTS_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? new Set(parsed.map(String)) : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+function saveDismissedAlerts(keys: Set<string>) {
+  if (typeof window === "undefined") return;
+  try {
+    if (keys.size === 0) {
+      window.sessionStorage.removeItem(DISMISSED_ALERTS_KEY);
+    } else {
+      window.sessionStorage.setItem(
+        DISMISSED_ALERTS_KEY,
+        JSON.stringify(Array.from(keys))
+      );
+    }
+  } catch {
+    // Ignore sessionStorage errors
+  }
+}
 
 async function loadShopAlerts(force = false): Promise<AlertsSnapshot> {
   if (
@@ -170,6 +201,7 @@ export function TopNav({
   const [lowStockProducts, setLowStockProducts] = useState<Product[]>([]);
   const [dueInvoices, setDueInvoices] = useState<SaleInvoice[]>([]);
   const [alertsLoaded, setAlertsLoaded] = useState(false);
+  const [alertsRefreshing, setAlertsRefreshing] = useState(false);
   const { user: authUser, isOwner, setAuthUser } = useAuth();
   const totalAlertCount = lowStockProducts.length + dueInvoices.length;
   const visibleNavItems = isOwner
@@ -190,39 +222,76 @@ export function TopNav({
   const logoIconRef = useRef<HTMLSpanElement>(null);
   const bellDotRef = useRef<HTMLSpanElement>(null);
 
-  // Smooth GSAP sliding pill for top navigation tabs
+  // Smooth GSAP sliding pill across tab changes and route navigations (batched via rAF to avoid forced reflows)
   useLayoutEffect(() => {
+    let rafId = 0;
     const updatePill = (instant = false) => {
-      const activeLink = tabRefs.current[currentTab];
-      const indicator = pillIndicatorRef.current;
-      if (!activeLink || !indicator) {
-        if (indicator) gsap.set(indicator, { opacity: 0 });
-        return;
-      }
+      cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => {
+        const activeLink = tabRefs.current[currentTab];
+        const indicator = pillIndicatorRef.current;
+        const container = navContainerRef.current;
+        if (!activeLink || !indicator) {
+          if (indicator) gsap.set(indicator, { opacity: 0 });
+          lastTopNavPillRect = null;
+          return;
+        }
 
-      const prefersReduced = window.matchMedia(
-        "(prefers-reduced-motion: reduce)"
-      ).matches;
+        const prefersReduced = window.matchMedia(
+          "(prefers-reduced-motion: reduce)"
+        ).matches;
 
-      gsap.to(indicator, {
-        x: activeLink.offsetLeft - 4,
-        width: activeLink.offsetWidth,
-        opacity: 1,
-        duration: instant || prefersReduced ? 0 : 0.36,
-        ease: "power3.out",
-      });
+        // Read all layout geometry before mutating styles/GSAP
+        const targetX = activeLink.offsetLeft - 4;
+        const targetW = activeLink.offsetWidth;
+        const needsScroll = Boolean(
+          container && container.scrollWidth > container.clientWidth
+        );
+        const hasPrev =
+          lastTopNavPillRect !== null &&
+          (lastTopNavPillRect.x !== targetX ||
+            lastTopNavPillRect.width !== targetW);
 
-      activeLink.scrollIntoView({
-        behavior: prefersReduced ? "auto" : "smooth",
-        block: "nearest",
-        inline: "nearest",
+        gsap.killTweensOf(indicator);
+        if (!instant && !prefersReduced && hasPrev && lastTopNavPillRect) {
+          gsap.set(indicator, {
+            x: lastTopNavPillRect.x,
+            width: lastTopNavPillRect.width,
+            opacity: 1,
+          });
+          gsap.to(indicator, {
+            x: targetX,
+            width: targetW,
+            opacity: 1,
+            duration: 0.42,
+            ease: "power3.out",
+          });
+        } else {
+          gsap.set(indicator, {
+            x: targetX,
+            width: targetW,
+            opacity: 1,
+          });
+        }
+        lastTopNavPillRect = { x: targetX, width: targetW };
+
+        if (needsScroll) {
+          activeLink.scrollIntoView({
+            behavior: prefersReduced ? "auto" : "smooth",
+            block: "nearest",
+            inline: "nearest",
+          });
+        }
       });
     };
 
     updatePill(false);
     const onResize = () => updatePill(true);
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
+    window.addEventListener("resize", onResize, { passive: true });
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.removeEventListener("resize", onResize);
+    };
   }, [currentTab, isOwner]);
 
   // Fetch live low stock products and pending customer due invoices
@@ -234,8 +303,13 @@ export function TopNav({
     let active = true;
     loadShopAlerts(false).then((snapshot) => {
       if (!active) return;
-      setLowStockProducts(snapshot.lowStockProducts);
-      setDueInvoices(snapshot.dueInvoices);
+      const dismissed = getDismissedAlerts();
+      setLowStockProducts(
+        snapshot.lowStockProducts.filter((p) => !dismissed.has(`stock:${p.id}`))
+      );
+      setDueInvoices(
+        snapshot.dueInvoices.filter((s) => !dismissed.has(`due:${s.id}`))
+      );
       setAlertsLoaded(true);
     });
     return () => {
@@ -335,8 +409,13 @@ export function TopNav({
     setAlertsOpen(true);
     if (authUser) {
       loadShopAlerts(false).then((snapshot) => {
-        setLowStockProducts(snapshot.lowStockProducts);
-        setDueInvoices(snapshot.dueInvoices);
+        const dismissed = getDismissedAlerts();
+        setLowStockProducts(
+          snapshot.lowStockProducts.filter((p) => !dismissed.has(`stock:${p.id}`))
+        );
+        setDueInvoices(
+          snapshot.dueInvoices.filter((s) => !dismissed.has(`due:${s.id}`))
+        );
         setAlertsLoaded(true);
       });
     }
@@ -360,11 +439,35 @@ export function TopNav({
     }, 140);
   };
 
+  const handleRefreshAlerts = async () => {
+    if (!authUser || alertsRefreshing) return;
+    setAlertsRefreshing(true);
+    saveDismissedAlerts(new Set());
+    try {
+      const snapshot = await loadShopAlerts(true);
+      setLowStockProducts(snapshot.lowStockProducts);
+      setDueInvoices(snapshot.dueInvoices);
+      setAlertsLoaded(true);
+    } finally {
+      setAlertsRefreshing(false);
+    }
+  };
+
+  const handleClearAlerts = () => {
+    const dismissed = getDismissedAlerts();
+    for (const p of lowStockProducts) dismissed.add(`stock:${p.id}`);
+    for (const s of dueInvoices) dismissed.add(`due:${s.id}`);
+    saveDismissedAlerts(dismissed);
+    setLowStockProducts([]);
+    setDueInvoices([]);
+  };
+
   const handleLogout = async () => {
     setAccountOpen(false);
     setMobileMenuOpen(false);
     cachedAlertsSnapshot = null;
     inFlightAlertsPromise = null;
+    saveDismissedAlerts(new Set());
     try {
       await authService.logout();
       setAuthUser(null);
@@ -442,8 +545,8 @@ export function TopNav({
           <span
             ref={pillIndicatorRef}
             aria-hidden="true"
-            className="pointer-events-none absolute left-1 top-1 bottom-1 rounded-full bg-white shadow-[0_1px_6px_rgba(15,23,42,0.07)]"
-            style={{ width: 90 }}
+            className="pointer-events-none absolute left-1 top-1 bottom-1 rounded-full bg-[#0D7A47] shadow-[0_4px_12px_rgba(13,122,71,0.28)]"
+            style={{ width: 90, opacity: 0 }}
           />
           {visibleNavItems.map((item) => {
             const isActive = currentTab === item.id;
@@ -455,10 +558,10 @@ export function TopNav({
                   tabRefs.current[item.id] = el;
                 }}
                 onClick={() => onSelectTab?.(item.id)}
-                className={`relative z-10 whitespace-nowrap rounded-full px-3.5 py-1.5 text-[12.5px] transition-colors duration-200 ${
+                className={`relative z-10 whitespace-nowrap rounded-full px-3.5 py-1.5 text-[12.5px] transition-all duration-300 ease-out ${
                   isActive
-                    ? "font-semibold text-zinc-900"
-                    : "font-medium text-zinc-500 hover:text-zinc-800"
+                    ? "font-semibold text-white"
+                    : "font-medium text-zinc-600 hover:bg-white/70 hover:text-zinc-900"
                 }`}
               >
                 {item.label}
@@ -529,8 +632,17 @@ export function TopNav({
                   const next = !prev;
                   if (next && authUser) {
                     loadShopAlerts(true).then((snapshot) => {
-                      setLowStockProducts(snapshot.lowStockProducts);
-                      setDueInvoices(snapshot.dueInvoices);
+                      const dismissed = getDismissedAlerts();
+                      setLowStockProducts(
+                        snapshot.lowStockProducts.filter(
+                          (p) => !dismissed.has(`stock:${p.id}`)
+                        )
+                      );
+                      setDueInvoices(
+                        snapshot.dueInvoices.filter(
+                          (s) => !dismissed.has(`due:${s.id}`)
+                        )
+                      );
                       setAlertsLoaded(true);
                     });
                   }
@@ -556,24 +668,49 @@ export function TopNav({
             {alertsOpen && (
               <div
                 ref={alertsPopoverRef}
-                className="fixed sm:absolute right-3 sm:right-0 top-16 sm:top-auto sm:mt-2.5 w-[calc(100vw-1.5rem)] max-w-[360px] sm:w-96 max-h-[75vh] overflow-y-auto thin-scrollbar rounded-2xl bg-white p-4 shadow-[0_14px_40px_rgba(15,23,42,0.14)] border border-zinc-200/80 z-50"
+                className="fixed sm:absolute right-3 sm:right-0 top-16 sm:top-auto sm:mt-2.5 w-[calc(100vw-1.5rem)] max-w-[360px] sm:w-96 flex flex-col rounded-2xl bg-white p-4 shadow-[0_14px_40px_rgba(15,23,42,0.14)] border border-zinc-200/80 z-50"
               >
-                <div className="flex items-center justify-between pb-2.5 border-b border-zinc-100">
+                <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-zinc-100 shrink-0">
                   <div className="flex items-center gap-2">
                     <AlertTriangle className="h-4 w-4 text-amber-500" />
                     <span className="text-sm font-semibold text-zinc-900">
                       Shop Alerts
                     </span>
                   </div>
-                  <span
-                    className={`rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums ${
-                      totalAlertCount > 0
-                        ? "bg-amber-50 text-amber-700"
-                        : "bg-[#E7F4ED] text-[#0D7A47]"
-                    }`}
-                  >
-                    {totalAlertCount} active
-                  </span>
+                  <div className="flex items-center gap-1.5">
+                    {totalAlertCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleClearAlerts}
+                        aria-label="Clear alerts"
+                        title="Dismiss current alerts"
+                        className="rounded-full border border-zinc-200/80 bg-[#F8F9FA] px-2 py-0.5 text-[10.5px] font-semibold text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 cursor-pointer"
+                      >
+                        Clear
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => void handleRefreshAlerts()}
+                      disabled={alertsRefreshing}
+                      aria-label="Refresh alerts"
+                      title="Refresh alerts"
+                      className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-zinc-200/80 bg-[#F8F9FA] text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 disabled:opacity-60 cursor-pointer"
+                    >
+                      <RefreshCw
+                        className={`h-3 w-3 ${alertsRefreshing ? "animate-spin text-[#0D7A47]" : ""}`}
+                      />
+                    </button>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums ${
+                        totalAlertCount > 0
+                          ? "bg-amber-50 text-amber-700"
+                          : "bg-[#E7F4ED] text-[#0D7A47]"
+                      }`}
+                    >
+                      {totalAlertCount} active
+                    </span>
+                  </div>
                 </div>
 
                 {totalAlertCount === 0 ? (
@@ -588,7 +725,7 @@ export function TopNav({
                     </p>
                   </div>
                 ) : (
-                  <div className="mt-3 space-y-4">
+                  <div className="mt-3 max-h-[280px] sm:max-h-[300px] overflow-y-auto thin-scrollbar pr-1 space-y-4">
                     {/* Section 1: Low / Out of Stock */}
                     {lowStockProducts.length > 0 && (
                       <div>

@@ -7,6 +7,8 @@ import { SideRail } from "@/components/layout/SideRail";
 import { MobileBottomNav } from "@/components/layout/MobileBottomNav";
 import { AuthGuard } from "@/components/auth/AuthGuard";
 
+let hasAnimatedAppNav = false;
+
 interface AppShellProps {
   title: string;
   titleMuted?: string;
@@ -30,27 +32,21 @@ export function AppShell({
     if (!rootRef.current) return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
 
+    const isFirstNav = !hasAnimatedAppNav;
     const ctx = gsap.context(() => {
-      const tl = gsap.timeline({ defaults: { ease: "power3.out" } });
-      tl.from(".gsap-nav", { y: -14, opacity: 0, duration: 0.45 })
-        .from(".gsap-page-header", { y: 12, opacity: 0, duration: 0.4 }, "-=0.25")
-        .from(
-          ".gsap-rail-pill",
-          { x: -16, opacity: 0, duration: 0.4, stagger: 0.07 },
-          "-=0.3"
-        )
-        .from(
-          ".gsap-bento-card",
-          {
-            y: 18,
-            opacity: 0,
-            scale: 0.99,
-            duration: 0.48,
-            stagger: 0.055,
-            clearProps: "transform",
-          },
-          "-=0.3"
-        );
+      hasAnimatedAppNav = true;
+      // Use GPU transform-only motion (no opacity: 0 hide) to keep LCP/CLS clean
+      gsap.fromTo(
+        ".gsap-bento-card",
+        { y: isFirstNav ? 10 : 5 },
+        {
+          y: 0,
+          duration: 0.24,
+          stagger: 0.02,
+          ease: "power2.out",
+          clearProps: "transform",
+        }
+      );
     }, rootRef);
 
     return () => ctx.revert();

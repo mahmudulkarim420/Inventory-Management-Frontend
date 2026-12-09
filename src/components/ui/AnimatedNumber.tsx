@@ -59,7 +59,7 @@ export function AnimatedNumber({
       }
     };
 
-    if (prefersReducedMotion) {
+    if (prefersReducedMotion || value === 0 || value === currentRef.current.val) {
       currentRef.current.val = value;
       applyDom(value);
       return;

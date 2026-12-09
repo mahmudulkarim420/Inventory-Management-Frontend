@@ -22,6 +22,7 @@ import { useAuth } from "@/components/auth/AuthGuard";
 import { AnimatedModal } from "@/components/ui/AnimatedModal";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { BackendNotice } from "@/components/ui/BackendNotice";
+import { MobileRowsSkeleton, TableRowsSkeleton } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/ToastProvider";
 import { ApiError } from "@/lib/api";
 import {
@@ -676,9 +677,7 @@ function InventoryPageContent() {
         {/* Mobile Cards (< sm) */}
         <div className="mt-4 space-y-2.5 sm:hidden">
           {loading ? (
-            <p className="py-8 text-center text-sm text-zinc-400">
-              Loading serialized units...
-            </p>
+            <MobileRowsSkeleton count={5} />
           ) : units.length === 0 ? (
             <p className="py-8 text-center text-sm text-zinc-400">
               No inventory units match your filters.
@@ -774,14 +773,7 @@ function InventoryPageContent() {
             </thead>
             <tbody className="divide-y divide-zinc-100">
               {loading ? (
-                <tr>
-                  <td
-                    colSpan={isOwner ? 8 : 7}
-                    className="py-8 text-center text-sm text-zinc-400"
-                  >
-                    Loading serialized units...
-                  </td>
-                </tr>
+                <TableRowsSkeleton rows={6} cols={isOwner ? 8 : 7} />
               ) : units.length === 0 ? (
                 <tr>
                   <td

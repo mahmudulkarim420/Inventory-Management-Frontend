@@ -133,6 +133,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     isMountedRef.current = true;
 
+    // Hydrate cached user on client mount to eliminate serial /auth/me render blocking (LCP/waterfall)
+    // while still verifying session silently in the background.
+    const cached =
+      getCachedSessionUser<AuthUser>() ||
+      (getStoredUserProfile() as AuthUser | null);
+    if (cached) {
+      queueMicrotask(() => {
+        if (!isMountedRef.current) return;
+        setUser((prev) => prev ?? cached);
+        setLoading(false);
+      });
+    }
+
     // Guard so React StrictMode double-mount or navigation never fires duplicate /auth/me requests
     if (!initialVerifyPromiseRef.current) {
       initialVerifyPromiseRef.current = verifySession(false);

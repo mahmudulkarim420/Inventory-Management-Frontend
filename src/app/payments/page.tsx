@@ -21,6 +21,7 @@ import { AppShell } from "@/components/layout/AppShell";
 import { AnimatedModal } from "@/components/ui/AnimatedModal";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { BackendNotice } from "@/components/ui/BackendNotice";
+import { MobileRowsSkeleton, TableRowsSkeleton } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/ToastProvider";
 import { ApiError } from "@/lib/api";
 import {
@@ -801,9 +802,7 @@ function PaymentsPageContent() {
         {/* Mobile Cards (< sm) */}
         <div className="mt-4 space-y-2.5 sm:hidden">
           {loading ? (
-            <p className="py-8 text-center text-sm text-zinc-400">
-              Loading payments...
-            </p>
+            <MobileRowsSkeleton count={5} />
           ) : filteredPayments.length === 0 ? (
             <p className="py-8 text-center text-sm text-zinc-400">
               No payments match your filters.
@@ -876,14 +875,7 @@ function PaymentsPageContent() {
             </thead>
             <tbody className="divide-y divide-zinc-100">
               {loading ? (
-                <tr>
-                  <td
-                    colSpan={6}
-                    className="py-8 text-center text-sm text-zinc-400"
-                  >
-                    Loading payments...
-                  </td>
-                </tr>
+                <TableRowsSkeleton rows={6} cols={6} />
               ) : filteredPayments.length === 0 ? (
                 <tr>
                   <td

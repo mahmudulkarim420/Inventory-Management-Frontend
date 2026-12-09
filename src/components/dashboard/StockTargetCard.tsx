@@ -78,22 +78,27 @@ export function StockTargetCard({
     [activeSeries]
   );
 
-  // GSAP sliding pill for Inbound / Outbound toggle
+  // GSAP sliding pill for Inbound / Outbound toggle (batched via rAF to avoid forced reflows)
   useLayoutEffect(() => {
-    const activeBtn = toggleRefs.current[direction];
-    const pill = togglePillRef.current;
-    if (!activeBtn || !pill) return;
+    const rafId = requestAnimationFrame(() => {
+      const activeBtn = toggleRefs.current[direction];
+      const pill = togglePillRef.current;
+      if (!activeBtn || !pill) return;
 
-    const prefersReduced = window.matchMedia(
-      "(prefers-reduced-motion: reduce)"
-    ).matches;
+      const prefersReduced = window.matchMedia(
+        "(prefers-reduced-motion: reduce)"
+      ).matches;
 
-    gsap.to(pill, {
-      x: activeBtn.offsetLeft - 4,
-      width: activeBtn.offsetWidth,
-      duration: prefersReduced ? 0 : 0.34,
-      ease: "power3.out",
+      const targetX = activeBtn.offsetLeft - 4;
+      const targetW = activeBtn.offsetWidth;
+      gsap.to(pill, {
+        x: targetX,
+        width: targetW,
+        duration: prefersReduced ? 0 : 0.34,
+        ease: "power3.out",
+      });
     });
+    return () => cancelAnimationFrame(rafId);
   }, [direction]);
 
   // GSAP stroke draw-in & gradient fade whenever direction or series changes
@@ -108,25 +113,31 @@ export function StockTargetCard({
       return;
     }
 
-    const length = pathEl.getTotalLength();
-    const ctx = gsap.context(() => {
-      gsap.set(pathEl, {
-        strokeDasharray: length,
-        strokeDashoffset: length,
+    let ctx: gsap.Context | null = null;
+    const rafId = requestAnimationFrame(() => {
+      const length = pathEl.getTotalLength();
+      ctx = gsap.context(() => {
+        gsap.set(pathEl, {
+          strokeDasharray: length,
+          strokeDashoffset: length,
+        });
+        gsap.to(pathEl, {
+          strokeDashoffset: 0,
+          duration: 0.85,
+          ease: "power2.out",
+        });
+        gsap.fromTo(
+          areaEl,
+          { opacity: 0.4 },
+          { opacity: 1, duration: 0.75, ease: "power2.out" }
+        );
       });
-      gsap.to(pathEl, {
-        strokeDashoffset: 0,
-        duration: 1.05,
-        ease: "power2.out",
-      });
-      gsap.fromTo(
-        areaEl,
-        { opacity: 0 },
-        { opacity: 1, duration: 0.9, delay: 0.15, ease: "power2.out" }
-      );
     });
 
-    return () => ctx.revert();
+    return () => {
+      cancelAnimationFrame(rafId);
+      ctx?.revert();
+    };
   }, [linePath]);
 
   const hoveredPoint = hoverIdx !== null ? coords[hoverIdx] : null;

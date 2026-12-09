@@ -19,6 +19,7 @@ import { AppShell } from "@/components/layout/AppShell";
 import { useAuth } from "@/components/auth/AuthGuard";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { BackendNotice } from "@/components/ui/BackendNotice";
+import { ListRowsSkeleton, Skeleton } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/ToastProvider";
 import { ApiError } from "@/lib/api";
 import {
@@ -579,6 +580,10 @@ export function ReportsDashboard({
               </div>
 
               <dl className="mt-3.5 sm:mt-4 space-y-2.5 sm:space-y-3 text-[12.5px] sm:text-sm">
+                {loading && !pnl ? (
+                  <ListRowsSkeleton count={6} />
+                ) : (
+                  <>
                 {[
                   ["Gross Sales", pnl?.summary.totalGrossSales ?? 0, false],
                   [
@@ -637,6 +642,8 @@ export function ReportsDashboard({
                       : formatCurrency(netProfit)}
                   </dd>
                 </div>
+                  </>
+                )}
               </dl>
             </div>
 
@@ -756,11 +763,25 @@ export function ReportsDashboard({
               </Link>
             </div>
 
-            {expenseByCategory.entries.length === 0 ? (
+            {loading && expenseByCategory.entries.length === 0 ? (
+              <div className="mt-4 grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
+                {[0, 1, 2].map((i) => (
+                  <div
+                    key={i}
+                    className="rounded-2xl bg-[#F8F9FA] p-3 sm:p-4 space-y-2.5"
+                  >
+                    <div className="flex items-center justify-between">
+                      <Skeleton className="h-3.5 w-16" />
+                      <Skeleton className="h-3.5 w-10" />
+                    </div>
+                    <Skeleton className="h-4 w-24" />
+                    <Skeleton className="h-2 w-full rounded-full" />
+                  </div>
+                ))}
+              </div>
+            ) : expenseByCategory.entries.length === 0 ? (
               <p className="py-8 text-center text-sm text-zinc-400">
-                {loading
-                  ? "Loading category breakdown..."
-                  : "No expenses recorded in this period."}
+                No expenses recorded in this period.
               </p>
             ) : (
               <div className="mt-4 grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">

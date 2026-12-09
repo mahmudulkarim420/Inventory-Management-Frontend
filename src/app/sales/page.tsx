@@ -24,6 +24,7 @@ import { useAuth } from "@/components/auth/AuthGuard";
 import { AnimatedModal } from "@/components/ui/AnimatedModal";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { BackendNotice } from "@/components/ui/BackendNotice";
+import { MobileRowsSkeleton, TableRowsSkeleton } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/ToastProvider";
 import { ApiError } from "@/lib/api";
 import {
@@ -1285,9 +1286,7 @@ function SalesPageContent() {
         {/* Mobile Cards (< sm) */}
         <div className="mt-4 space-y-2.5 sm:hidden">
           {loading ? (
-            <p className="py-8 text-center text-sm text-zinc-400">
-              Loading sales...
-            </p>
+            <MobileRowsSkeleton count={5} />
           ) : visibleSales.length === 0 ? (
             <p className="py-8 text-center text-sm text-zinc-400">
               No sales invoices match your filters.
@@ -1377,14 +1376,7 @@ function SalesPageContent() {
             </thead>
             <tbody className="divide-y divide-zinc-100">
               {loading ? (
-                <tr>
-                  <td
-                    colSpan={8}
-                    className="py-8 text-center text-sm text-zinc-400"
-                  >
-                    Loading sales...
-                  </td>
-                </tr>
+                <TableRowsSkeleton rows={6} cols={8} />
               ) : visibleSales.length === 0 ? (
                 <tr>
                   <td

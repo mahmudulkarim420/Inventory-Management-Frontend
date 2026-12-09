@@ -11,10 +11,12 @@ import {
 } from "lucide-react";
 import { InventoryHistoryItem, StockMovementStatus } from "@/types/inventory";
 import { CardExpandButton } from "@/components/ui/CardExpandButton";
+import { MobileRowsSkeleton, TableRowsSkeleton } from "@/components/ui/Skeleton";
 
 interface InventoryHistoryCardProps {
   items: InventoryHistoryItem[];
   hideValuation?: boolean;
+  loading?: boolean;
   onInspectAll?: () => void;
 }
 
@@ -88,6 +90,7 @@ function StatusBadge({
 export function InventoryHistoryCard({
   items,
   hideValuation = false,
+  loading = false,
   onInspectAll,
 }: InventoryHistoryCardProps) {
   const [selectedRowId, setSelectedRowId] = useState<string>(
@@ -137,7 +140,9 @@ export function InventoryHistoryCard({
 
       {/* Mobile Card List (< sm) */}
       <div className="mt-4 space-y-2.5 sm:hidden">
-        {items.length === 0 ? (
+        {loading && items.length === 0 ? (
+          <MobileRowsSkeleton count={4} />
+        ) : items.length === 0 ? (
           <p className="py-8 text-center text-xs text-zinc-400">
             No serialized inventory units recorded yet.
           </p>
@@ -202,7 +207,9 @@ export function InventoryHistoryCard({
             </tr>
           </thead>
           <tbody ref={tbodyRef} className="divide-y divide-zinc-100/80">
-            {items.length === 0 ? (
+            {loading && items.length === 0 ? (
+              <TableRowsSkeleton rows={4} cols={hideValuation ? 4 : 5} />
+            ) : items.length === 0 ? (
               <tr>
                 <td
                   colSpan={hideValuation ? 4 : 5}

@@ -286,6 +286,8 @@ function buildMovementCharts(
   return { monthlyData, annualData, inboundSeries, outboundSeries };
 }
 
+let hasAnimatedDashboard = false;
+
 export function InventoryDashboard() {
   const router = useRouter();
   const toast = useToast();
@@ -295,6 +297,7 @@ export function InventoryDashboard() {
     useState<SideSectionId>("overview");
   const [selectedRange, setSelectedRange] = useState<DateRangePresetId>("all");
 
+  const [dataLoading, setDataLoading] = useState(true);
   const [liveReport, setLiveReport] = useState<DashboardReportSummary | null>(
     null
   );
@@ -351,6 +354,7 @@ export function InventoryDashboard() {
         if (saleRes.status === "fulfilled" && Array.isArray(saleRes.value.data)) {
           setSales(saleRes.value.data);
         }
+        setDataLoading(false);
       });
     } else {
       Promise.allSettled([
@@ -384,6 +388,7 @@ export function InventoryDashboard() {
         if (saleRes.status === "fulfilled" && Array.isArray(saleRes.value.data)) {
           setSales(saleRes.value.data);
         }
+        setDataLoading(false);
       });
     }
 
@@ -392,50 +397,25 @@ export function InventoryDashboard() {
     };
   }, [authLoading, user, isOwner, selectedRange]);
 
-  // Coordinated GSAP Entrance Choreography on initial mount
+  // Subtle GPU transform entrance (keeps opacity: 1 from frame 1 for instant LCP and zero CLS)
   useEffect(() => {
     if (!rootRef.current) return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
 
+    const isFirst = !hasAnimatedDashboard;
+    hasAnimatedDashboard = true;
     const ctx = gsap.context(() => {
-      const tl = gsap.timeline({ defaults: { ease: "power3.out" } });
-
-      tl.from(".gsap-nav", {
-        y: -16,
-        opacity: 0,
-        duration: 0.52,
-      })
-        .from(
-          ".gsap-header",
-          {
-            y: 14,
-            opacity: 0,
-            duration: 0.45,
-          },
-          "-=0.3"
-        )
-        .from(
-          ".gsap-rail-pill",
-          {
-            x: -18,
-            opacity: 0,
-            duration: 0.45,
-            stagger: 0.08,
-          },
-          "-=0.32"
-        )
-        .from(
-          ".gsap-bento-card",
-          {
-            y: 22,
-            opacity: 0,
-            scale: 0.985,
-            duration: 0.55,
-            stagger: 0.065,
-            clearProps: "transform",
-          },
-          "-=0.35"
-        );
+      gsap.fromTo(
+        ".gsap-bento-card",
+        { y: isFirst ? 10 : 5 },
+        {
+          y: 0,
+          duration: 0.24,
+          stagger: 0.02,
+          ease: "power2.out",
+          clearProps: "transform",
+        }
+      );
     }, rootRef);
 
     return () => ctx.revert();
@@ -704,6 +684,7 @@ export function InventoryDashboard() {
                 <InventoryHistoryCard
                   items={recentHistoryItems}
                   hideValuation={!isOwner}
+                  loading={dataLoading}
                   onInspectAll={() => router.push("/inventory")}
                 />
               </div>

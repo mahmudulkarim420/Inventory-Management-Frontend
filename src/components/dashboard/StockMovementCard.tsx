@@ -44,22 +44,27 @@ export function StockMovementCard({
   const pillRef = useRef<HTMLSpanElement>(null);
   const toggleBtnRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 
-  // Smooth GSAP sliding pill for Monthly / Annually toggle
+  // Smooth GSAP sliding pill for Monthly / Annually toggle (batched via rAF to avoid forced reflows)
   useLayoutEffect(() => {
-    const activeBtn = toggleBtnRefs.current[granularity];
-    const pill = pillRef.current;
-    if (!activeBtn || !pill) return;
+    const rafId = requestAnimationFrame(() => {
+      const activeBtn = toggleBtnRefs.current[granularity];
+      const pill = pillRef.current;
+      if (!activeBtn || !pill) return;
 
-    const prefersReduced = window.matchMedia(
-      "(prefers-reduced-motion: reduce)"
-    ).matches;
+      const prefersReduced = window.matchMedia(
+        "(prefers-reduced-motion: reduce)"
+      ).matches;
 
-    gsap.to(pill, {
-      x: activeBtn.offsetLeft - 4,
-      width: activeBtn.offsetWidth,
-      duration: prefersReduced ? 0 : 0.34,
-      ease: "power3.out",
+      const targetX = activeBtn.offsetLeft - 4;
+      const targetW = activeBtn.offsetWidth;
+      gsap.to(pill, {
+        x: targetX,
+        width: targetW,
+        duration: prefersReduced ? 0 : 0.34,
+        ease: "power3.out",
+      });
     });
+    return () => cancelAnimationFrame(rafId);
   }, [granularity]);
 
   // GSAP bar grow animation when granularity or data changes

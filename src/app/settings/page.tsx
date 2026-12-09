@@ -13,6 +13,7 @@ import {
 import { AppShell } from "@/components/layout/AppShell";
 import { useAuth } from "@/components/auth/AuthGuard";
 import { BackendNotice } from "@/components/ui/BackendNotice";
+import { ListRowsSkeleton, Skeleton } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/ToastProvider";
 import { ApiError } from "@/lib/api";
 import { authService, AuthUser } from "@/services/backend";
@@ -56,9 +57,11 @@ export default function SettingsPage() {
   const { setAuthUser } = useAuth();
   const [user, setUser] = useState<AuthUser | null>(null);
   const [sessions, setSessions] = useState<DeviceSession[]>([]);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<{ msg: string; auth: boolean } | null>(null);
 
   const loadSettings = () => {
+    setLoading(true);
     Promise.all([authService.getMe(), authService.getSessions()])
       .then(([me, sess]) => {
         setError(null);
@@ -71,6 +74,9 @@ export default function SettingsPage() {
           msg: err instanceof Error ? err.message : "Sign in to manage sessions.",
           auth: isAuth,
         });
+      })
+      .finally(() => {
+        setLoading(false);
       });
   };
 
@@ -90,6 +96,9 @@ export default function SettingsPage() {
           msg: err instanceof Error ? err.message : "Sign in to manage sessions.",
           auth: isAuth,
         });
+      })
+      .finally(() => {
+        if (active) setLoading(false);
       });
     return () => {
       active = false;
@@ -181,7 +190,16 @@ export default function SettingsPage() {
             </div>
           </div>
 
-          {user && (
+          {loading && !user ? (
+            <div className="rounded-2xl bg-[#0D7A47]/15 p-4 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <Skeleton className="h-4 w-20 bg-[#0D7A47]/20" />
+                <Skeleton className="h-4 w-16 rounded-full bg-[#0D7A47]/20" />
+              </div>
+              <Skeleton className="h-6 w-36 bg-[#0D7A47]/25" />
+              <Skeleton className="h-3.5 w-44 bg-[#0D7A47]/20" />
+            </div>
+          ) : user ? (
             <div className="rounded-2xl bg-gradient-to-br from-[#0A7843] to-[#086336] p-4 text-white">
               <div className="flex items-center justify-between">
                 <span className="inline-flex items-center gap-1.5 text-xs text-emerald-100">
@@ -197,7 +215,7 @@ export default function SettingsPage() {
               </p>
               <p className="text-xs text-emerald-100/85">{user.email}</p>
             </div>
-          )}
+          ) : null}
         </div>
 
         <div className="gsap-bento-card bento-card p-4 sm:p-6 lg:col-span-7">
@@ -211,7 +229,9 @@ export default function SettingsPage() {
           </div>
 
           <div className="mt-4 space-y-2.5">
-            {sessions.length === 0 ? (
+            {loading ? (
+              <ListRowsSkeleton count={3} />
+            ) : sessions.length === 0 ? (
               <p className="py-8 text-center text-sm text-zinc-400">
                 No active sessions to display.
               </p>

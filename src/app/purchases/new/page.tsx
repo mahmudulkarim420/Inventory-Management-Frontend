@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft, Plus, Trash2, Truck } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { BackendNotice } from "@/components/ui/BackendNotice";
+import { FormCardSkeleton } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/ToastProvider";
 import { ApiError } from "@/lib/api";
 import {
@@ -186,9 +187,7 @@ export default function NewPurchasePage() {
         </div>
 
         {loading ? (
-          <p className="py-10 text-center text-sm text-zinc-400">
-            Loading suppliers and product catalog...
-          </p>
+          <FormCardSkeleton />
         ) : (
           <form onSubmit={handleSubmit} className="mt-5 space-y-5">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">

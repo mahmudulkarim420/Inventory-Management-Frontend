@@ -21,6 +21,11 @@ import { useAuth } from "@/components/auth/AuthGuard";
 import { AnimatedModal } from "@/components/ui/AnimatedModal";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { BackendNotice } from "@/components/ui/BackendNotice";
+import {
+  CardGridSkeleton,
+  MobileRowsSkeleton,
+  TableRowsSkeleton,
+} from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/ToastProvider";
 import { ApiError } from "@/lib/api";
 import { InventoryUnit, Product, productService } from "@/services/backend";
@@ -684,12 +689,13 @@ export default function ProductsPage() {
 
       {/* Catalog Display (Grid Cards or Compact Table) */}
       {viewMode === "grid" ? (
+        loading && products.length === 0 ? (
+          <CardGridSkeleton count={6} />
+        ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {products.length === 0 ? (
             <div className="gsap-bento-card bento-card p-8 col-span-full text-center text-sm text-zinc-400">
-              {loading
-                ? "Loading products..."
-                : "No products match your filter."}
+              No products match your filter.
             </div>
           ) : (
             products.map((prod) => {
@@ -790,14 +796,13 @@ export default function ProductsPage() {
             })
           )}
         </div>
+        )
       ) : (
         <div className="gsap-bento-card bento-card p-4 sm:p-6 min-w-0">
           {/* Mobile Compact Table Rows (< sm) */}
           <div className="sm:hidden divide-y divide-zinc-100">
             {loading ? (
-              <p className="py-8 text-center text-sm text-zinc-400">
-                Loading products...
-              </p>
+              <MobileRowsSkeleton count={5} />
             ) : products.length === 0 ? (
               <p className="py-8 text-center text-sm text-zinc-400">
                 No products match your filter.
@@ -903,14 +908,7 @@ export default function ProductsPage() {
               </thead>
               <tbody className="divide-y divide-zinc-100">
                 {loading ? (
-                  <tr>
-                    <td
-                      colSpan={6}
-                      className="py-8 text-center text-sm text-zinc-400"
-                    >
-                      Loading products...
-                    </td>
-                  </tr>
+                  <TableRowsSkeleton rows={6} cols={6} />
                 ) : products.length === 0 ? (
                   <tr>
                     <td

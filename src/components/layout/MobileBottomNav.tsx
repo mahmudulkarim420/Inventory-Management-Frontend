@@ -43,15 +43,22 @@ export function MobileBottomNav() {
       );
 
   useEffect(() => {
-    if (!activeRef.current) return;
-    const prefersReduced = window.matchMedia(
-      "(prefers-reduced-motion: reduce)"
-    ).matches;
-    activeRef.current.scrollIntoView({
-      behavior: prefersReduced ? "auto" : "smooth",
-      block: "nearest",
-      inline: "center",
+    const rafId = requestAnimationFrame(() => {
+      const el = activeRef.current;
+      // Skip when hidden (md+) or non-overflowing to avoid unnecessary layout reflows
+      if (!el || !el.offsetParent) return;
+      const parent = el.parentElement;
+      if (parent && parent.scrollWidth <= parent.clientWidth) return;
+      const prefersReduced = window.matchMedia(
+        "(prefers-reduced-motion: reduce)"
+      ).matches;
+      el.scrollIntoView({
+        behavior: prefersReduced ? "auto" : "smooth",
+        block: "nearest",
+        inline: "center",
+      });
     });
+    return () => cancelAnimationFrame(rafId);
   }, [pathname]);
 
   return (

@@ -23,10 +23,7 @@ function applySecurityHeaders(
   res.headers.set("X-Content-Type-Options", "nosniff");
   res.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
   if (isProtected) {
-    res.headers.set(
-      "Cache-Control",
-      "no-store, no-cache, must-revalidate, proxy-revalidate"
-    );
+    res.headers.set("Cache-Control", "private, no-cache, must-revalidate");
   }
   return res;
 }

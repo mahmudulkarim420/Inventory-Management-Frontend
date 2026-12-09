@@ -18,6 +18,7 @@ import { useAuth } from "@/components/auth/AuthGuard";
 import { AnimatedModal } from "@/components/ui/AnimatedModal";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { BackendNotice } from "@/components/ui/BackendNotice";
+import { ListRowsSkeleton } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/ToastProvider";
 import { ApiError } from "@/lib/api";
 import { ExpenseRecord, expenseService } from "@/services/backend";
@@ -658,13 +659,13 @@ export default function ExpensesPage() {
             </div>
 
             <div className="space-y-2.5">
-              {visibleExpenses.length === 0 ? (
+              {loading && visibleExpenses.length === 0 ? (
+                <ListRowsSkeleton count={5} />
+              ) : visibleExpenses.length === 0 ? (
                 <p className="py-8 text-center text-sm text-zinc-400">
-                  {loading
-                    ? "Loading expenses..."
-                    : hasActiveFilters
-                      ? "No expenses match the selected filters."
-                      : "No expenses recorded yet."}
+                  {hasActiveFilters
+                    ? "No expenses match the selected filters."
+                    : "No expenses recorded yet."}
                 </p>
               ) : (
                 visibleExpenses.map((exp) => (

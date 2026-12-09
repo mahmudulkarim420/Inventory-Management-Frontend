@@ -1,5 +1,5 @@
-import { PremiumPreloader } from "@/components/ui/PremiumPreloader";
+import { WorkspaceRouteSkeleton } from "@/components/ui/Skeleton";
 
 export default function Loading() {
-  return <PremiumPreloader label="Loading workspace..." />;
+  return <WorkspaceRouteSkeleton />;
 }

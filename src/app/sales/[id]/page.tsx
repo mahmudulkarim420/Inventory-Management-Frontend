@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { BackendNotice } from "@/components/ui/BackendNotice";
+import { FormCardSkeleton } from "@/components/ui/Skeleton";
 import { ApiError } from "@/lib/api";
 import { SaleInvoice, saleService } from "@/services/backend";
 
@@ -112,9 +113,7 @@ function SaleDetailContent() {
 
       <div className="gsap-bento-card bento-card p-5 sm:p-6 max-w-4xl space-y-6">
         {loading ? (
-          <p className="py-10 text-center text-sm text-zinc-400">
-            Loading invoice details...
-          </p>
+          <FormCardSkeleton />
         ) : !sale ? (
           <p className="py-10 text-center text-sm text-zinc-400">
             Sale invoice not found.

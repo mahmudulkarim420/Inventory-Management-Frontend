@@ -25,6 +25,7 @@ import { useAuth } from "@/components/auth/AuthGuard";
 import { AnimatedModal } from "@/components/ui/AnimatedModal";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { BackendNotice } from "@/components/ui/BackendNotice";
+import { CardGridSkeleton } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/ToastProvider";
 import { ApiError } from "@/lib/api";
 import {
@@ -766,14 +767,15 @@ export default function CustomersPage() {
       </div>
 
       {/* Customer Cards Grid */}
+      {loading && visibleCustomers.length === 0 ? (
+        <CardGridSkeleton count={6} />
+      ) : (
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
         {visibleCustomers.length === 0 ? (
           <div className="gsap-bento-card bento-card p-8 col-span-full text-center text-sm text-zinc-400">
-            {loading
-              ? "Loading customers..."
-              : hasDueOnly
-                ? "No customers currently have an outstanding due balance."
-                : "No customers match your search."}
+            {hasDueOnly
+              ? "No customers currently have an outstanding due balance."
+              : "No customers match your search."}
           </div>
         ) : (
           visibleCustomers.map((c) => {
@@ -879,6 +881,7 @@ export default function CustomersPage() {
           })
         )}
       </div>
+      )}
     </AppShell>
   );
 }

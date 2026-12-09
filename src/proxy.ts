@@ -2,7 +2,11 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
 const PUBLIC_AUTH_ROUTES = new Set(["/login", "/signup", "/register"]);
-const BACKEND_ORIGIN = process.env.BACKEND_URL || "http://localhost:5000";
+const DEFAULT_BACKEND_URL =
+  "https://inventory-management-backend-cw66.onrender.com";
+const BACKEND_ORIGIN = (
+  process.env.BACKEND_URL || DEFAULT_BACKEND_URL
+).replace(/\/+$/, "");
 
 function isPublicRoute(pathname: string): boolean {
   return PUBLIC_AUTH_ROUTES.has(pathname);
@@ -46,7 +50,7 @@ function isJwtUnexpired(token: string): boolean {
 
 async function verifyOrRefreshSession(request: NextRequest): Promise<{
   authenticated: boolean;
-  refreshedSetCookie?: string | null;
+  refreshedSetCookies?: string[];
 }> {
   const accessToken = request.cookies.get("accessToken")?.value;
   const refreshToken = request.cookies.get("refreshToken")?.value;
@@ -79,8 +83,18 @@ async function verifyOrRefreshSession(request: NextRequest): Promise<{
       );
 
       if (refreshRes.ok) {
-        const setCookie = refreshRes.headers.get("set-cookie");
-        return { authenticated: true, refreshedSetCookie: setCookie };
+        const setCookies =
+          typeof refreshRes.headers.getSetCookie === "function"
+            ? refreshRes.headers.getSetCookie()
+            : [];
+        const fallbackCookie = refreshRes.headers.get("set-cookie");
+        const refreshedSetCookies =
+          setCookies.length > 0
+            ? setCookies
+            : fallbackCookie
+              ? [fallbackCookie]
+              : [];
+        return { authenticated: true, refreshedSetCookies };
       }
     } catch {
       return { authenticated: false };
@@ -101,8 +115,8 @@ export async function proxy(request: NextRequest) {
     if (session.authenticated) {
       const target = getSafeNextPath(request.nextUrl.searchParams.get("next"));
       const redirectRes = NextResponse.redirect(new URL(target, request.url));
-      if (session.refreshedSetCookie) {
-        redirectRes.headers.append("set-cookie", session.refreshedSetCookie);
+      for (const cookie of session.refreshedSetCookies ?? []) {
+        redirectRes.headers.append("set-cookie", cookie);
       }
       return applySecurityHeaders(redirectRes, false);
     }
@@ -125,8 +139,8 @@ export async function proxy(request: NextRequest) {
 
   // Authenticated request allowed through
   const response = NextResponse.next();
-  if (session.refreshedSetCookie) {
-    response.headers.append("set-cookie", session.refreshedSetCookie);
+  for (const cookie of session.refreshedSetCookies ?? []) {
+    response.headers.append("set-cookie", cookie);
   }
   return applySecurityHeaders(response, true);
 }

@@ -1,6 +1,11 @@
 import type { NextConfig } from "next";
 
-const backendOrigin = process.env.BACKEND_URL || "http://localhost:5000";
+const DEFAULT_BACKEND_URL =
+  "https://inventory-management-backend-cw66.onrender.com";
+
+const backendOrigin = (
+  process.env.BACKEND_URL || DEFAULT_BACKEND_URL
+).replace(/\/+$/, "");
 
 const nextConfig: NextConfig = {
   /* config options here */

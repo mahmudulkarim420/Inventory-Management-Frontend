@@ -1,12 +1,9 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { resolveBackendOrigin } from "@/lib/backendOrigin";
 
 const PUBLIC_AUTH_ROUTES = new Set(["/login", "/signup", "/register"]);
-const DEFAULT_BACKEND_URL =
-  "https://inventory-management-backend-cw66.onrender.com";
-const BACKEND_ORIGIN = (
-  process.env.BACKEND_URL || DEFAULT_BACKEND_URL
-).replace(/\/+$/, "");
+const BACKEND_ORIGIN = resolveBackendOrigin();
 
 function isPublicRoute(pathname: string): boolean {
   return PUBLIC_AUTH_ROUTES.has(pathname);

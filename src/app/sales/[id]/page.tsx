@@ -76,7 +76,7 @@ function SaleDetailContent() {
       subtitle={
         sale
           ? `Invoice ${sale.invoiceNumber} · Warranty & payment verification`
-          : "Invoice lookup & serialized warranty verification (/api/v1/sales)"
+          : "Invoice lookup & serialized warranty verification"
       }
       actions={
         <div className="flex items-center gap-2">

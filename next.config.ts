@@ -1,14 +1,11 @@
 import type { NextConfig } from "next";
+import { resolveBackendOrigin } from "./src/lib/backendOrigin";
 
-const DEFAULT_BACKEND_URL =
-  "https://inventory-management-backend-cw66.onrender.com";
-
-const backendOrigin = (
-  process.env.BACKEND_URL || DEFAULT_BACKEND_URL
-).replace(/\/+$/, "");
+const backendOrigin = resolveBackendOrigin();
 
 const nextConfig: NextConfig = {
   /* config options here */
+  poweredByHeader: false,
   experimental: {
     agentFeedback: true,
   },

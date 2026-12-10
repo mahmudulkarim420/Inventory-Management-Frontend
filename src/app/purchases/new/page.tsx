@@ -154,7 +154,7 @@ export default function NewPurchasePage() {
     <AppShell
       title="Record"
       titleMuted="Purchase"
-      subtitle="Receive new serialized hardware units from a supplier (/api/v1/purchases)"
+      subtitle="Receive new serialized hardware units from a supplier"
       actions={
         <div className="flex items-center gap-2">
           <Link

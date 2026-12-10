@@ -15,7 +15,6 @@ import { MobileRowsSkeleton, TableRowsSkeleton } from "@/components/ui/Skeleton"
 
 interface InventoryHistoryCardProps {
   items: InventoryHistoryItem[];
-  hideValuation?: boolean;
   loading?: boolean;
   onInspectAll?: () => void;
 }
@@ -89,7 +88,6 @@ function StatusBadge({
 
 export function InventoryHistoryCard({
   items,
-  hideValuation = false,
   loading = false,
   onInspectAll,
 }: InventoryHistoryCardProps) {
@@ -172,15 +170,13 @@ export function InventoryHistoryCard({
                   </div>
                 </div>
                 <div className="text-right shrink-0 space-y-1">
-                  {!hideValuation && (
-                    <p className="text-[13px] font-semibold text-zinc-900 tabular-nums">
-                      ৳
-                      {item.valueUsd.toLocaleString("en-US", {
-                        minimumFractionDigits: 2,
-                        maximumFractionDigits: 2,
-                      })}
-                    </p>
-                  )}
+                  <p className="text-[13px] font-semibold text-zinc-900 tabular-nums">
+                    ৳
+                    {item.valueUsd.toLocaleString("en-US", {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    })}
+                  </p>
                   <StatusBadge
                     status={item.status}
                     highlighted={isHighlighted}
@@ -201,18 +197,16 @@ export function InventoryHistoryCard({
               <th className="pb-3 font-medium">Date</th>
               <th className="pb-3 font-medium">Condition / Time</th>
               <th className="pb-3 font-medium">Status</th>
-              {!hideValuation && (
-                <th className="pb-3 font-medium text-right">Unit Value</th>
-              )}
+              <th className="pb-3 font-medium text-right">Unit Value</th>
             </tr>
           </thead>
           <tbody ref={tbodyRef} className="divide-y divide-zinc-100/80">
             {loading && items.length === 0 ? (
-              <TableRowsSkeleton rows={4} cols={hideValuation ? 4 : 5} />
+              <TableRowsSkeleton rows={4} cols={5} />
             ) : items.length === 0 ? (
               <tr>
                 <td
-                  colSpan={hideValuation ? 4 : 5}
+                  colSpan={5}
                   className="py-8 text-center text-xs text-zinc-400"
                 >
                   No serialized inventory units recorded yet.
@@ -263,15 +257,13 @@ export function InventoryHistoryCard({
                       />
                     </td>
 
-                    {!hideValuation && (
-                      <td className="py-2.5 text-right text-[13px] font-semibold text-zinc-900 whitespace-nowrap tabular-nums">
-                        ৳
-                        {item.valueUsd.toLocaleString("en-US", {
-                          minimumFractionDigits: 2,
-                          maximumFractionDigits: 2,
-                        })}
-                      </td>
-                    )}
+                    <td className="py-2.5 text-right text-[13px] font-semibold text-zinc-900 whitespace-nowrap tabular-nums">
+                      ৳
+                      {item.valueUsd.toLocaleString("en-US", {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2,
+                      })}
+                    </td>
                   </tr>
                 );
               })

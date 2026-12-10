@@ -21,7 +21,6 @@ import { useToast } from "@/components/ui/ToastProvider";
 
 interface AuthContextValue {
   user: AuthUser | null;
-  isOwner: boolean;
   loading: boolean;
   sessionError: string | null;
   refreshAuth: () => Promise<AuthUser | null>;
@@ -30,7 +29,6 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue>({
   user: null,
-  isOwner: false,
   loading: true,
   sessionError: null,
   refreshAuth: async () => null,
@@ -160,7 +158,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     <AuthContext.Provider
       value={{
         user,
-        isOwner: user?.role === "OWNER",
         loading,
         sessionError,
         refreshAuth,

@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import {
   ArrowUpRight,
@@ -8,6 +8,7 @@ import {
   Clock,
   CreditCard,
   Eye,
+  Loader2,
   Plus,
   Printer,
   RefreshCw,
@@ -20,13 +21,24 @@ import {
   X,
 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
-import { useAuth } from "@/components/auth/AuthGuard";
 import { AnimatedModal } from "@/components/ui/AnimatedModal";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { BackendNotice } from "@/components/ui/BackendNotice";
+import {
+  NormalizedPaginationMeta,
+  PaginationControls,
+  resolvePaginatedList,
+} from "@/components/ui/PaginationControls";
 import { MobileRowsSkeleton, TableRowsSkeleton } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/ToastProvider";
-import { ApiError } from "@/lib/api";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
+import {
+  ApiError,
+  buildQueryCacheKey,
+  getActionErrorMessage,
+  getQueryCache,
+  setQueryCache,
+} from "@/lib/api";
 import {
   Customer,
   customerService,
@@ -74,23 +86,49 @@ function getWarrantyText(saleDate: string, warrantyDays?: number | null) {
   return `${warrantyDays}d (Exp: ${expiry.toLocaleDateString()})`;
 }
 
+interface SalesCacheEntry {
+  sales: SaleInvoice[];
+  meta: NormalizedPaginationMeta;
+  customers: Customer[];
+  availableUnits: InventoryUnit[];
+}
+
 function SalesPageContent() {
   const toast = useToast();
   const searchParams = useSearchParams();
   const initialCustomerId = searchParams.get("customerId") ?? "";
-  const { isOwner } = useAuth();
-
-  const [sales, setSales] = useState<SaleInvoice[]>([]);
-  const [customers, setCustomers] = useState<Customer[]>([]);
-  const [availableUnits, setAvailableUnits] = useState<InventoryUnit[]>([]);
 
   // Live backend + search filter state
   const [searchQuery, setSearchQuery] = useState("");
+  const debouncedSearch = useDebouncedValue(searchQuery.trim(), 300);
   const [customerFilter, setCustomerFilter] = useState(initialCustomerId);
   const [dueOnly, setDueOnly] = useState(false);
   const [filterDate, setFilterDate] = useState("");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
-  const [loading, setLoading] = useState(true);
+  const initialCache = getQueryCache<SalesCacheEntry>(
+    buildQueryCacheKey("sales", {
+      page: 1,
+      limit: 10,
+      customerId: initialCustomerId || undefined,
+    })
+  );
+
+  const [sales, setSales] = useState<SaleInvoice[]>(
+    () => initialCache?.sales ?? []
+  );
+  const [meta, setMeta] = useState<NormalizedPaginationMeta>(
+    () => initialCache?.meta ?? { page: 1, limit: 10, total: 0, totalPages: 1 }
+  );
+  const [customers, setCustomers] = useState<Customer[]>(
+    () => initialCache?.customers ?? []
+  );
+  const [availableUnits, setAvailableUnits] = useState<InventoryUnit[]>(
+    () => initialCache?.availableUnits ?? []
+  );
+
+  const [loading, setLoading] = useState(() => !initialCache);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<{ msg: string; auth: boolean } | null>(
     null
@@ -99,6 +137,7 @@ function SalesPageContent() {
   // Create Multi-Item Sale Modal
   const [showForm, setShowForm] = useState(false);
   const [submittingSale, setSubmittingSale] = useState(false);
+  const saleLockRef = useRef(false);
   const [customerId, setCustomerId] = useState(initialCustomerId);
   const [unitSearch, setUnitSearch] = useState("");
   const [discount, setDiscount] = useState("0");
@@ -115,6 +154,7 @@ function SalesPageContent() {
   const [quickCustPhone, setQuickCustPhone] = useState("");
   const [quickCustEmail, setQuickCustEmail] = useState("");
   const [creatingCustomer, setCreatingCustomer] = useState(false);
+  const quickCustLockRef = useRef(false);
 
   // View / Print Invoice Modal (GET /sales/:id)
   const [inspectedSale, setInspectedSale] = useState<SaleInvoice | null>(null);
@@ -126,6 +166,7 @@ function SalesPageContent() {
   const [collectMethod, setCollectMethod] = useState<PaymentMethod>("CASH");
   const [collectNotes, setCollectNotes] = useState("");
   const [collecting, setCollecting] = useState(false);
+  const collectLockRef = useRef(false);
 
   const dateBounds = useMemo(() => {
     if (!filterDate) return { startIso: undefined, endIso: undefined };
@@ -134,6 +175,20 @@ function SalesPageContent() {
       endIso: new Date(`${filterDate}T23:59:59.999Z`).toISOString(),
     };
   }, [filterDate]);
+
+  const cacheKey = useMemo(
+    () =>
+      buildQueryCacheKey("sales", {
+        page,
+        limit: pageSize,
+        customerId: customerFilter || undefined,
+        dueOnly: dueOnly ? "true" : undefined,
+        startDate: dateBounds.startIso,
+        endDate: dateBounds.endIso,
+        search: debouncedSearch || undefined,
+      }),
+    [page, pageSize, customerFilter, dueOnly, dateBounds, debouncedSearch]
+  );
 
   const fetchAll = useCallback(
     async (silent = false) => {
@@ -145,18 +200,37 @@ function SalesPageContent() {
             dueOnly,
             startDate: dateBounds.startIso,
             endDate: dateBounds.endIso,
+            search: debouncedSearch || undefined,
+            page,
+            limit: pageSize,
           }),
-          customerService.getAll(),
-          inventoryService.getAll({ status: "AVAILABLE" }),
+          customerService.getAll({ limit: 100 }),
+          inventoryService.getAll({ status: "AVAILABLE", limit: 100 }),
         ]);
+        const rawSales = Array.isArray(sal.data) ? sal.data : [];
+        const resolved = resolvePaginatedList(
+          rawSales,
+          sal.meta,
+          page,
+          pageSize
+        );
+        const customerList = Array.isArray(cus.data) ? cus.data : [];
+        const availList = Array.isArray(inv.data) ? inv.data : [];
         setError(null);
-        setSales(Array.isArray(sal.data) ? sal.data : []);
-        setCustomers(Array.isArray(cus.data) ? cus.data : []);
-        setAvailableUnits(Array.isArray(inv.data) ? inv.data : []);
+        setSales(resolved.items);
+        setMeta(resolved.meta);
+        setCustomers(customerList);
+        setAvailableUnits(availList);
+        setQueryCache<SalesCacheEntry>(cacheKey, {
+          sales: resolved.items,
+          meta: resolved.meta,
+          customers: customerList,
+          availableUnits: availList,
+        });
       } catch (err) {
         const isAuth = err instanceof ApiError && err.status === 401;
         setError({
-          msg: err instanceof Error ? err.message : "Failed to load sales.",
+          msg: getActionErrorMessage(err, "Failed to load sales."),
           auth: isAuth,
         });
       } finally {
@@ -164,33 +238,71 @@ function SalesPageContent() {
         setRefreshing(false);
       }
     },
-    [customerFilter, dueOnly, dateBounds]
+    [
+      customerFilter,
+      dueOnly,
+      dateBounds,
+      debouncedSearch,
+      page,
+      pageSize,
+      cacheKey,
+    ]
   );
 
   useEffect(() => {
     let active = true;
+    const cached = getQueryCache<SalesCacheEntry>(cacheKey);
+    if (cached) {
+      queueMicrotask(() => {
+        if (!active) return;
+        setSales(cached.sales);
+        setMeta(cached.meta);
+        setCustomers(cached.customers);
+        setAvailableUnits(cached.availableUnits);
+        setLoading(false);
+      });
+    }
     Promise.all([
       saleService.getAll({
         customerId: customerFilter || undefined,
         dueOnly,
         startDate: dateBounds.startIso,
         endDate: dateBounds.endIso,
+        search: debouncedSearch || undefined,
+        page,
+        limit: pageSize,
       }),
-      customerService.getAll(),
-      inventoryService.getAll({ status: "AVAILABLE" }),
+      customerService.getAll({ limit: 100 }),
+      inventoryService.getAll({ status: "AVAILABLE", limit: 100 }),
     ])
       .then(([sal, cus, inv]) => {
         if (!active) return;
+        const rawSales = Array.isArray(sal.data) ? sal.data : [];
+        const resolved = resolvePaginatedList(
+          rawSales,
+          sal.meta,
+          page,
+          pageSize
+        );
+        const customerList = Array.isArray(cus.data) ? cus.data : [];
+        const availList = Array.isArray(inv.data) ? inv.data : [];
         setError(null);
-        setSales(Array.isArray(sal.data) ? sal.data : []);
-        setCustomers(Array.isArray(cus.data) ? cus.data : []);
-        setAvailableUnits(Array.isArray(inv.data) ? inv.data : []);
+        setSales(resolved.items);
+        setMeta(resolved.meta);
+        setCustomers(customerList);
+        setAvailableUnits(availList);
+        setQueryCache<SalesCacheEntry>(cacheKey, {
+          sales: resolved.items,
+          meta: resolved.meta,
+          customers: customerList,
+          availableUnits: availList,
+        });
       })
       .catch((err) => {
         if (!active) return;
         const isAuth = err instanceof ApiError && err.status === 401;
         setError({
-          msg: err instanceof Error ? err.message : "Failed to load sales.",
+          msg: getActionErrorMessage(err, "Failed to load sales."),
           auth: isAuth,
         });
       })
@@ -200,7 +312,15 @@ function SalesPageContent() {
     return () => {
       active = false;
     };
-  }, [customerFilter, dueOnly, dateBounds]);
+  }, [
+    customerFilter,
+    dueOnly,
+    dateBounds,
+    debouncedSearch,
+    page,
+    pageSize,
+    cacheKey,
+  ]);
 
   const handleInspect = async (id: string) => {
     setInspectLoading(true);
@@ -225,44 +345,62 @@ function SalesPageContent() {
 
   const handleCollectDue = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!collectTarget) return;
+    if (!collectTarget || collectLockRef.current || collecting) return;
     const numericAmount = Number(collectAmount);
     if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
       toast.error("Payment amount must be greater than 0.");
       return;
     }
 
+    const target = collectTarget;
+    collectLockRef.current = true;
     setCollecting(true);
     try {
-      await paymentService.create({
-        saleId: collectTarget.id,
+      const res = await paymentService.create({
+        saleId: target.id,
         amount: numericAmount,
         paymentMethod: collectMethod,
         notes: collectNotes.trim() || undefined,
       });
+      const updatedInv = res.data?.updatedInvoice;
+      setSales((prev) =>
+        prev.map((s) =>
+          s.id === target.id
+            ? {
+                ...s,
+                paidAmount:
+                  updatedInv?.paidAmount ??
+                  Number(s.paidAmount || 0) + numericAmount,
+                dueAmount:
+                  updatedInv?.dueAmount ??
+                  Math.max(0, Number(s.dueAmount || 0) - numericAmount),
+              }
+            : s
+        )
+      );
       toast.success(
-        `Collected ৳${numericAmount.toFixed(2)} for ${collectTarget.invoiceNumber}.`
+        `Collected ৳${numericAmount.toFixed(2)} for ${target.invoiceNumber}.`
       );
-      const updatedId = collectTarget.id;
       setCollectTarget(null);
-      if (inspectedSale?.id === updatedId) {
-        void handleInspect(updatedId);
+      if (inspectedSale?.id === target.id) {
+        void handleInspect(target.id);
       }
-      await fetchAll(true);
+      void fetchAll(true);
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to record payment."
-      );
+      toast.error(getActionErrorMessage(err, "Failed to record payment."));
     } finally {
+      collectLockRef.current = false;
       setCollecting(false);
     }
   };
 
   const handleQuickCreateCustomer = async () => {
+    if (quickCustLockRef.current || creatingCustomer) return;
     if (quickCustName.trim().length < 2 || quickCustPhone.trim().length < 5) {
       toast.error("Enter customer name and valid phone number.");
       return;
     }
+    quickCustLockRef.current = true;
     setCreatingCustomer(true);
     try {
       const res = await customerService.create({
@@ -278,10 +416,9 @@ function SalesPageContent() {
       setShowQuickCustomer(false);
       toast.success(`Added customer "${res.data.name}".`);
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to add customer."
-      );
+      toast.error(getActionErrorMessage(err, "Failed to add customer."));
     } finally {
+      quickCustLockRef.current = false;
       setCreatingCustomer(false);
     }
   };
@@ -336,6 +473,7 @@ function SalesPageContent() {
 
   const handleCreateSale = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saleLockRef.current || submittingSale) return;
     if (!customerId) {
       toast.error("Select or add a customer first.");
       return;
@@ -348,6 +486,7 @@ function SalesPageContent() {
       return;
     }
 
+    saleLockRef.current = true;
     setSubmittingSale(true);
     try {
       const res = await saleService.create({
@@ -361,28 +500,29 @@ function SalesPageContent() {
           salePrice: Number(i.salePrice),
         })),
       });
+      const matchedCustomer = customers.find((c) => c.id === customerId);
+      const soldSerials = new Set(validItems.map((i) => i.serialNumber.trim()));
+      const createdSale: SaleInvoice = {
+        ...res.data,
+        customer: res.data.customer ?? matchedCustomer,
+      };
+      setSales((prev) => [createdSale, ...prev]);
+      setMeta((prev) => ({ ...prev, total: prev.total + 1 }));
+      setAvailableUnits((prev) =>
+        prev.filter((u) => !soldSerials.has(u.serialNumber))
+      );
       setShowForm(false);
       toast.success(`Created sale invoice ${res.data.invoiceNumber}.`);
-      await fetchAll(true);
+      void fetchAll(true);
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to create sale."
-      );
+      toast.error(getActionErrorMessage(err, "Failed to create sale."));
     } finally {
+      saleLockRef.current = false;
       setSubmittingSale(false);
     }
   };
 
-  const visibleSales = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return sales;
-    return sales.filter(
-      (s) =>
-        s.invoiceNumber.toLowerCase().includes(q) ||
-        (s.customer?.name || "").toLowerCase().includes(q) ||
-        (s.customer?.phone || "").toLowerCase().includes(q)
-    );
-  }, [sales, searchQuery]);
+  const visibleSales = sales;
 
   const stats = useMemo(() => {
     const revenue = visibleSales.reduce(
@@ -401,9 +541,9 @@ function SalesPageContent() {
       revenue,
       collected,
       due,
-      count: visibleSales.length,
+      count: meta.total > 0 ? meta.total : visibleSales.length,
     };
-  }, [visibleSales]);
+  }, [visibleSales, meta.total]);
 
   const inspectedTotalCost = useMemo(
     () =>
@@ -586,9 +726,14 @@ function SalesPageContent() {
                   type="button"
                   disabled={creatingCustomer}
                   onClick={() => void handleQuickCreateCustomer()}
-                  className="rounded-full bg-[#0D7A47] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#096138] disabled:opacity-60 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[#0D7A47] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#096138] disabled:opacity-60 cursor-pointer"
                 >
-                  {creatingCustomer ? "Adding..." : "Save & Select Customer"}
+                  {creatingCustomer && (
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                  )}
+                  <span>
+                    {creatingCustomer ? "Adding..." : "Save & Select Customer"}
+                  </span>
                 </button>
               </div>
             </div>
@@ -648,13 +793,11 @@ function SalesPageContent() {
                             serialNumber: e.target.value,
                             ...(chosen && !item.salePrice
                               ? {
-                                  salePrice: isOwner
-                                    ? String(
-                                        Math.round(
-                                          Number(chosen.purchasePrice) * 1.15
-                                        )
-                                      )
-                                    : "",
+                                  salePrice: String(
+                                    Math.round(
+                                      Number(chosen.purchasePrice) * 1.15
+                                    )
+                                  ),
                                 }
                               : {}),
                           });
@@ -666,10 +809,7 @@ function SalesPageContent() {
                         {filteredModalUnits.map((u) => (
                           <option key={u.id} value={u.serialNumber}>
                             {u.serialNumber} · {u.product?.name || "Unit"} [
-                            {u.condition}]
-                            {isOwner
-                              ? ` · Cost ৳${Number(u.purchasePrice)}`
-                              : ""}
+                            {u.condition}] · Cost ৳{Number(u.purchasePrice)}
                           </option>
                         ))}
                       </select>
@@ -803,7 +943,7 @@ function SalesPageContent() {
                   ৳{draftDue.toFixed(2)}
                 </strong>
               </span>
-              {isOwner && draftTotalCost > 0 && (
+              {draftTotalCost > 0 && (
                 <span className="rounded-full bg-[#E7F4ED] px-2 py-0.5 text-[11px] font-semibold text-[#0D7A47]">
                   Est. Margin: ৳{draftProfit.toFixed(2)}
                 </span>
@@ -820,9 +960,12 @@ function SalesPageContent() {
               <button
                 type="submit"
                 disabled={submittingSale}
-                className="rounded-full bg-[#0D7A47] px-5 py-2 font-semibold text-white hover:bg-[#096138] disabled:opacity-60 cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#0D7A47] px-5 py-2 font-semibold text-white hover:bg-[#096138] disabled:opacity-60 cursor-pointer"
               >
-                {submittingSale ? "Creating..." : "Create Sale"}
+                {submittingSale && (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                )}
+                <span>{submittingSale ? "Creating..." : "Create Sale"}</span>
               </button>
             </div>
           </div>
@@ -919,9 +1062,10 @@ function SalesPageContent() {
               <button
                 type="submit"
                 disabled={collecting}
-                className="rounded-full bg-[#0D7A47] px-5 py-2 font-semibold text-white hover:bg-[#096138] disabled:opacity-60 cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#0D7A47] px-5 py-2 font-semibold text-white hover:bg-[#096138] disabled:opacity-60 cursor-pointer"
               >
-                {collecting ? "Recording..." : "Record Payment"}
+                {collecting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                <span>{collecting ? "Recording..." : "Record Payment"}</span>
               </button>
             </div>
           </form>
@@ -1027,12 +1171,10 @@ function SalesPageContent() {
                         <p className="font-semibold text-zinc-900">
                           ৳{salePrice.toFixed(2)}
                         </p>
-                        {isOwner && (
-                          <p className="text-[10.5px] text-zinc-400">
-                            Cost ৳{costPrice.toFixed(2)} · Margin ৳
-                            {(salePrice - costPrice).toFixed(2)}
-                          </p>
-                        )}
+                        <p className="text-[10.5px] text-zinc-400">
+                          Cost ৳{costPrice.toFixed(2)} · Margin ৳
+                          {(salePrice - costPrice).toFixed(2)}
+                        </p>
                       </div>
                     </div>
                   );
@@ -1062,17 +1204,15 @@ function SalesPageContent() {
                 <span>Balance Due</span>
                 <span>৳{Number(inspectedSale.dueAmount).toFixed(2)}</span>
               </div>
-              {isOwner && (
-                <div className="flex justify-between text-[#0D7A47] font-semibold border-t border-zinc-100 pt-1.5">
-                  <span>Invoice Profit</span>
-                  <span>
-                    ৳
-                    {(
-                      Number(inspectedSale.totalAmount) - inspectedTotalCost
-                    ).toFixed(2)}
-                  </span>
-                </div>
-              )}
+              <div className="flex justify-between text-[#0D7A47] font-semibold border-t border-zinc-100 pt-1.5">
+                <span>Invoice Profit</span>
+                <span>
+                  ৳
+                  {(
+                    Number(inspectedSale.totalAmount) - inspectedTotalCost
+                  ).toFixed(2)}
+                </span>
+              </div>
             </div>
 
             {/* Payment History */}
@@ -1138,7 +1278,10 @@ function SalesPageContent() {
               <input
                 type="text"
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setPage(1);
+                }}
                 placeholder="Search..."
                 aria-label="Search invoice, customer, phone"
                 className="flex-1 bg-transparent text-xs text-zinc-800 outline-none min-w-0"
@@ -1163,7 +1306,10 @@ function SalesPageContent() {
                 )}
                 <select
                   value={customerFilter}
-                  onChange={(e) => setCustomerFilter(e.target.value)}
+                  onChange={(e) => {
+                    setCustomerFilter(e.target.value);
+                    setPage(1);
+                  }}
                   aria-label="Filter by customer"
                   title="Filter by customer"
                   className="absolute inset-0 h-full w-full opacity-0 cursor-pointer"
@@ -1179,7 +1325,10 @@ function SalesPageContent() {
 
               <select
                 value={customerFilter}
-                onChange={(e) => setCustomerFilter(e.target.value)}
+                onChange={(e) => {
+                  setCustomerFilter(e.target.value);
+                  setPage(1);
+                }}
                 aria-label="Filter by customer"
                 className="hidden sm:block sm:w-36 rounded-full border border-zinc-200/80 bg-[#F5F6F8] px-3 py-1.5 text-xs font-medium text-zinc-700 outline-none focus:border-[#0D7A47] truncate"
               >
@@ -1193,7 +1342,10 @@ function SalesPageContent() {
 
               <button
                 type="button"
-                onClick={() => setDueOnly((prev) => !prev)}
+                onClick={() => {
+                  setDueOnly((prev) => !prev);
+                  setPage(1);
+                }}
                 aria-label="Due Only"
                 title="Due Only"
                 className={`flex h-8 w-8 sm:h-auto sm:w-auto shrink-0 items-center justify-center gap-1.5 rounded-full sm:px-3 sm:py-1.5 text-xs font-medium transition-colors cursor-pointer ${
@@ -1225,7 +1377,10 @@ function SalesPageContent() {
                 <input
                   type="date"
                   value={filterDate}
-                  onChange={(e) => setFilterDate(e.target.value)}
+                  onChange={(e) => {
+                    setFilterDate(e.target.value);
+                    setPage(1);
+                  }}
                   aria-label="Filter by date"
                   title="Filter by date"
                   className="absolute inset-0 h-full w-full opacity-0 cursor-pointer"
@@ -1236,14 +1391,20 @@ function SalesPageContent() {
                 <input
                   type="date"
                   value={filterDate}
-                  onChange={(e) => setFilterDate(e.target.value)}
+                  onChange={(e) => {
+                    setFilterDate(e.target.value);
+                    setPage(1);
+                  }}
                   aria-label="Filter by date"
                   className="rounded-full border border-zinc-200/80 bg-[#F5F6F8] px-3 py-1.5 text-xs text-zinc-700 outline-none focus:border-[#0D7A47]"
                 />
                 {filterDate && (
                   <button
                     type="button"
-                    onClick={() => setFilterDate("")}
+                    onClick={() => {
+                      setFilterDate("");
+                      setPage(1);
+                    }}
                     aria-label="Clear date filter"
                     className="rounded-full p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-800 cursor-pointer"
                   >
@@ -1259,7 +1420,10 @@ function SalesPageContent() {
               {customerFilter && (
                 <button
                   type="button"
-                  onClick={() => setCustomerFilter("")}
+                  onClick={() => {
+                    setCustomerFilter("");
+                    setPage(1);
+                  }}
                   className="inline-flex items-center gap-1 rounded-full bg-[#E7F4ED] px-2.5 py-0.5 text-[11px] font-medium text-[#0D7A47] cursor-pointer"
                 >
                   <span>
@@ -1272,7 +1436,10 @@ function SalesPageContent() {
               {filterDate && (
                 <button
                   type="button"
-                  onClick={() => setFilterDate("")}
+                  onClick={() => {
+                    setFilterDate("");
+                    setPage(1);
+                  }}
                   className="inline-flex items-center gap-1 rounded-full bg-[#E7F4ED] px-2.5 py-0.5 text-[11px] font-medium text-[#0D7A47] cursor-pointer"
                 >
                   <span>{filterDate}</span>
@@ -1478,6 +1645,18 @@ function SalesPageContent() {
             </tbody>
           </table>
         </div>
+
+        {!loading && meta.total > 0 && (
+          <PaginationControls
+            meta={meta}
+            onPageChange={setPage}
+            onLimitChange={(nextLimit) => {
+              setPageSize(nextLimit);
+              setPage(1);
+            }}
+            itemLabel="invoices"
+          />
+        )}
       </div>
     </AppShell>
   );

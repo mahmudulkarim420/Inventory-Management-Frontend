@@ -205,13 +205,9 @@ export function TopNav({
   const [dueInvoices, setDueInvoices] = useState<SaleInvoice[]>([]);
   const [alertsLoaded, setAlertsLoaded] = useState(false);
   const [alertsRefreshing, setAlertsRefreshing] = useState(false);
-  const { user: authUser, isOwner, setAuthUser } = useAuth();
+  const { user: authUser, setAuthUser } = useAuth();
   const totalAlertCount = lowStockProducts.length + dueInvoices.length;
-  const visibleNavItems = isOwner
-    ? NAV_ITEMS
-    : NAV_ITEMS.filter(
-        (item) => item.id !== "reports" && item.id !== "expenses"
-      );
+  const visibleNavItems = NAV_ITEMS;
 
   const alertsCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const accountCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -272,7 +268,7 @@ export function TopNav({
     return () => {
       window.removeEventListener("resize", onResize);
     };
-  }, [currentTab, isOwner]);
+  }, [currentTab]);
 
   // Fetch live low stock products and pending customer due invoices
   useEffect(() => {

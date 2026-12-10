@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
@@ -8,6 +8,7 @@ import {
   Banknote,
   Calendar,
   CreditCard,
+  Loader2,
   Plus,
   Printer,
   RefreshCw,
@@ -21,9 +22,21 @@ import { AppShell } from "@/components/layout/AppShell";
 import { AnimatedModal } from "@/components/ui/AnimatedModal";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { BackendNotice } from "@/components/ui/BackendNotice";
+import {
+  NormalizedPaginationMeta,
+  PaginationControls,
+  resolvePaginatedList,
+} from "@/components/ui/PaginationControls";
 import { MobileRowsSkeleton, TableRowsSkeleton } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/ToastProvider";
-import { ApiError } from "@/lib/api";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
+import {
+  ApiError,
+  buildQueryCacheKey,
+  getActionErrorMessage,
+  getQueryCache,
+  setQueryCache,
+} from "@/lib/api";
 import {
   Customer,
   customerService,
@@ -58,21 +71,48 @@ function getPaymentTypeInfo(notes?: string | null): {
   };
 }
 
+interface PaymentsCacheEntry {
+  payments: PaymentRecord[];
+  meta: NormalizedPaginationMeta;
+  dueSales: SaleInvoice[];
+  customers: Customer[];
+}
+
 function PaymentsPageContent() {
   const toast = useToast();
   const searchParams = useSearchParams();
   const initialCustomerId = searchParams.get("customerId") ?? "";
 
-  const [payments, setPayments] = useState<PaymentRecord[]>([]);
-  const [dueSales, setDueSales] = useState<SaleInvoice[]>([]);
-  const [customers, setCustomers] = useState<Customer[]>([]);
-
   // Filters
   const [customerFilter, setCustomerFilter] = useState(initialCustomerId);
   const [invoiceQuery, setInvoiceQuery] = useState("");
+  const debouncedInvoiceQuery = useDebouncedValue(invoiceQuery.trim(), 300);
   const [methodFilter, setMethodFilter] = useState<"ALL" | PaymentMethod>("ALL");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
-  const [loading, setLoading] = useState(true);
+  const initialCache = getQueryCache<PaymentsCacheEntry>(
+    buildQueryCacheKey("payments", {
+      page: 1,
+      limit: 10,
+      customerId: initialCustomerId || undefined,
+    })
+  );
+
+  const [payments, setPayments] = useState<PaymentRecord[]>(
+    () => initialCache?.payments ?? []
+  );
+  const [meta, setMeta] = useState<NormalizedPaginationMeta>(
+    () => initialCache?.meta ?? { page: 1, limit: 10, total: 0, totalPages: 1 }
+  );
+  const [dueSales, setDueSales] = useState<SaleInvoice[]>(
+    () => initialCache?.dueSales ?? []
+  );
+  const [customers, setCustomers] = useState<Customer[]>(
+    () => initialCache?.customers ?? []
+  );
+
+  const [loading, setLoading] = useState(() => !initialCache);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<{ msg: string; auth: boolean } | null>(
     null
@@ -86,10 +126,23 @@ function PaymentsPageContent() {
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("CASH");
   const [notes, setNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const submitLockRef = useRef(false);
 
   // Invoice Detail / Print Modal (GET /sales/:id)
   const [inspectedSale, setInspectedSale] = useState<SaleInvoice | null>(null);
   const [inspectLoading, setInspectLoading] = useState(false);
+
+  const cacheKey = useMemo(
+    () =>
+      buildQueryCacheKey("payments", {
+        page,
+        limit: pageSize,
+        customerId: customerFilter || undefined,
+        paymentMethod: methodFilter !== "ALL" ? methodFilter : undefined,
+        search: debouncedInvoiceQuery || undefined,
+      }),
+    [page, pageSize, customerFilter, methodFilter, debouncedInvoiceQuery]
+  );
 
   const fetchAll = useCallback(
     async (silent = false) => {
@@ -98,18 +151,38 @@ function PaymentsPageContent() {
         const [pay, sal, cus] = await Promise.all([
           paymentService.getAll({
             customerId: customerFilter || undefined,
+            paymentMethod: methodFilter !== "ALL" ? methodFilter : undefined,
+            search: debouncedInvoiceQuery || undefined,
+            page,
+            limit: pageSize,
           }),
-          saleService.getAll({ dueOnly: true }),
-          customerService.getAll(),
+          saleService.getAll({ dueOnly: true, limit: 100 }),
+          customerService.getAll({ limit: 100 }),
         ]);
+        const rawPayments = Array.isArray(pay.data) ? pay.data : [];
+        const resolved = resolvePaginatedList(
+          rawPayments,
+          pay.meta,
+          page,
+          pageSize
+        );
+        const dueList = Array.isArray(sal.data) ? sal.data : [];
+        const customerList = Array.isArray(cus.data) ? cus.data : [];
         setError(null);
-        setPayments(Array.isArray(pay.data) ? pay.data : []);
-        setDueSales(Array.isArray(sal.data) ? sal.data : []);
-        setCustomers(Array.isArray(cus.data) ? cus.data : []);
+        setPayments(resolved.items);
+        setMeta(resolved.meta);
+        setDueSales(dueList);
+        setCustomers(customerList);
+        setQueryCache<PaymentsCacheEntry>(cacheKey, {
+          payments: resolved.items,
+          meta: resolved.meta,
+          dueSales: dueList,
+          customers: customerList,
+        });
       } catch (err) {
         const isAuth = err instanceof ApiError && err.status === 401;
         setError({
-          msg: err instanceof Error ? err.message : "Failed to load payments.",
+          msg: getActionErrorMessage(err, "Failed to load payments."),
           auth: isAuth,
         });
       } finally {
@@ -117,30 +190,68 @@ function PaymentsPageContent() {
         setRefreshing(false);
       }
     },
-    [customerFilter]
+    [
+      customerFilter,
+      methodFilter,
+      debouncedInvoiceQuery,
+      page,
+      pageSize,
+      cacheKey,
+    ]
   );
 
   useEffect(() => {
     let active = true;
+    const cached = getQueryCache<PaymentsCacheEntry>(cacheKey);
+    if (cached) {
+      queueMicrotask(() => {
+        if (!active) return;
+        setPayments(cached.payments);
+        setMeta(cached.meta);
+        setDueSales(cached.dueSales);
+        setCustomers(cached.customers);
+        setLoading(false);
+      });
+    }
     Promise.all([
       paymentService.getAll({
         customerId: customerFilter || undefined,
+        paymentMethod: methodFilter !== "ALL" ? methodFilter : undefined,
+        search: debouncedInvoiceQuery || undefined,
+        page,
+        limit: pageSize,
       }),
-      saleService.getAll({ dueOnly: true }),
-      customerService.getAll(),
+      saleService.getAll({ dueOnly: true, limit: 100 }),
+      customerService.getAll({ limit: 100 }),
     ])
       .then(([pay, sal, cus]) => {
         if (!active) return;
+        const rawPayments = Array.isArray(pay.data) ? pay.data : [];
+        const resolved = resolvePaginatedList(
+          rawPayments,
+          pay.meta,
+          page,
+          pageSize
+        );
+        const dueList = Array.isArray(sal.data) ? sal.data : [];
+        const customerList = Array.isArray(cus.data) ? cus.data : [];
         setError(null);
-        setPayments(Array.isArray(pay.data) ? pay.data : []);
-        setDueSales(Array.isArray(sal.data) ? sal.data : []);
-        setCustomers(Array.isArray(cus.data) ? cus.data : []);
+        setPayments(resolved.items);
+        setMeta(resolved.meta);
+        setDueSales(dueList);
+        setCustomers(customerList);
+        setQueryCache<PaymentsCacheEntry>(cacheKey, {
+          payments: resolved.items,
+          meta: resolved.meta,
+          dueSales: dueList,
+          customers: customerList,
+        });
       })
       .catch((err) => {
         if (!active) return;
         const isAuth = err instanceof ApiError && err.status === 401;
         setError({
-          msg: err instanceof Error ? err.message : "Failed to load payments.",
+          msg: getActionErrorMessage(err, "Failed to load payments."),
           auth: isAuth,
         });
       })
@@ -150,7 +261,14 @@ function PaymentsPageContent() {
     return () => {
       active = false;
     };
-  }, [customerFilter]);
+  }, [
+    customerFilter,
+    methodFilter,
+    debouncedInvoiceQuery,
+    page,
+    pageSize,
+    cacheKey,
+  ]);
 
   // Prioritize customers with pending dues for Step 1 of Record Payment modal
   const customersWithDueSummary = useMemo(() => {
@@ -211,6 +329,7 @@ function PaymentsPageContent() {
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitLockRef.current || submitting) return;
     if (!saleId) {
       toast.error("Please select an invoice to pay.");
       return;
@@ -225,6 +344,7 @@ function PaymentsPageContent() {
       return;
     }
 
+    submitLockRef.current = true;
     setSubmitting(true);
     try {
       const res = await paymentService.create({
@@ -233,18 +353,38 @@ function PaymentsPageContent() {
         paymentMethod,
         notes: notes.trim() || undefined,
       });
+      const updatedInv = res.data?.updatedInvoice;
+      const targetSale = dueSales.find((s) => s.id === saleId);
+      const matchedCustomer = customers.find(
+        (c) => c.id === (targetSale?.customerId || updatedInv?.customerId)
+      );
+      if (res.data?.payment) {
+        const enrichedPayment: PaymentRecord = {
+          ...res.data.payment,
+          sale: res.data.payment.sale ?? updatedInv ?? targetSale,
+          customer: res.data.payment.customer ?? matchedCustomer,
+        };
+        setPayments((prev) => [enrichedPayment, ...prev]);
+        setMeta((prev) => ({ ...prev, total: prev.total + 1 }));
+      }
+      if (updatedInv) {
+        setDueSales((prev) =>
+          Number(updatedInv.dueAmount || 0) <= 0
+            ? prev.filter((s) => s.id !== updatedInv.id)
+            : prev.map((s) => (s.id === updatedInv.id ? updatedInv : s))
+        );
+      }
       setShowForm(false);
       toast.success(
         `Payment recorded for ${
-          res.data?.updatedInvoice?.invoiceNumber || "invoice"
+          updatedInv?.invoiceNumber || "invoice"
         }.`
       );
-      await fetchAll(true);
+      void fetchAll(true);
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to record payment."
-      );
+      toast.error(getActionErrorMessage(err, "Failed to record payment."));
     } finally {
+      submitLockRef.current = false;
       setSubmitting(false);
     }
   };
@@ -263,24 +403,7 @@ function PaymentsPageContent() {
     }
   };
 
-  const filteredPayments = useMemo(() => {
-    const q = invoiceQuery.trim().toLowerCase();
-    return payments.filter((p) => {
-      if (methodFilter !== "ALL" && p.paymentMethod !== methodFilter) {
-        return false;
-      }
-      if (!q) return true;
-      const inv = (p.sale?.invoiceNumber || "").toLowerCase();
-      const custName = (p.customer?.name || "").toLowerCase();
-      const custPhone = (p.customer?.phone || "").toLowerCase();
-      return (
-        inv.includes(q) ||
-        p.saleId.toLowerCase().includes(q) ||
-        custName.includes(q) ||
-        custPhone.includes(q)
-      );
-    });
-  }, [payments, methodFilter, invoiceQuery]);
+  const filteredPayments = payments;
 
   const stats = useMemo(() => {
     let totalCollected = 0;
@@ -306,11 +429,11 @@ function PaymentsPageContent() {
       totalCollected,
       cashTotal,
       digitalTotal,
-      count: filteredPayments.length,
+      count: meta.total > 0 ? meta.total : filteredPayments.length,
       totalDue,
       dueInvoiceCount: dueSales.length,
     };
-  }, [filteredPayments, dueSales]);
+  }, [filteredPayments, dueSales, meta.total]);
 
   return (
     <AppShell
@@ -549,9 +672,10 @@ function PaymentsPageContent() {
             <button
               type="submit"
               disabled={dueSales.length === 0 || submitting}
-              className="rounded-full bg-[#0D7A47] px-5 py-2 text-xs font-semibold text-white hover:bg-[#096138] disabled:opacity-50 cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#0D7A47] px-5 py-2 text-xs font-semibold text-white hover:bg-[#096138] disabled:opacity-50 cursor-pointer"
             >
-              {submitting ? "Saving..." : "Save Payment"}
+              {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              <span>{submitting ? "Saving..." : "Save Payment"}</span>
             </button>
           </div>
         </form>
@@ -663,7 +787,10 @@ function PaymentsPageContent() {
                 <input
                   type="text"
                   value={invoiceQuery}
-                  onChange={(e) => setInvoiceQuery(e.target.value)}
+                  onChange={(e) => {
+                    setInvoiceQuery(e.target.value);
+                    setPage(1);
+                  }}
                   placeholder="Search INV-..."
                   aria-label="Search by Invoice number"
                   className="flex-1 bg-transparent text-xs text-zinc-800 outline-none min-w-0"
@@ -688,7 +815,10 @@ function PaymentsPageContent() {
                   )}
                   <select
                     value={customerFilter}
-                    onChange={(e) => setCustomerFilter(e.target.value)}
+                    onChange={(e) => {
+                      setCustomerFilter(e.target.value);
+                      setPage(1);
+                    }}
                     aria-label="Filter by customer"
                     title="Filter by customer"
                     className="absolute inset-0 h-full w-full opacity-0 cursor-pointer"
@@ -718,9 +848,10 @@ function PaymentsPageContent() {
                   )}
                   <select
                     value={methodFilter}
-                    onChange={(e) =>
-                      setMethodFilter(e.target.value as "ALL" | PaymentMethod)
-                    }
+                    onChange={(e) => {
+                      setMethodFilter(e.target.value as "ALL" | PaymentMethod);
+                      setPage(1);
+                    }}
                     aria-label="Filter by payment method"
                     title="Filter by payment method"
                     className="absolute inset-0 h-full w-full opacity-0 cursor-pointer"
@@ -738,7 +869,10 @@ function PaymentsPageContent() {
               {/* Desktop Customer Select (sm+) */}
               <select
                 value={customerFilter}
-                onChange={(e) => setCustomerFilter(e.target.value)}
+                onChange={(e) => {
+                  setCustomerFilter(e.target.value);
+                  setPage(1);
+                }}
                 aria-label="Filter by customer"
                 className="hidden sm:block sm:w-40 shrink-0 rounded-full border border-zinc-200/80 bg-[#F5F6F8] px-3 py-1.5 text-xs font-medium text-zinc-700 outline-none focus:border-[#0D7A47] truncate"
               >
@@ -757,7 +891,10 @@ function PaymentsPageContent() {
                 <button
                   key={m}
                   type="button"
-                  onClick={() => setMethodFilter(m)}
+                  onClick={() => {
+                    setMethodFilter(m);
+                    setPage(1);
+                  }}
                   className={`rounded-full px-3 py-1.5 text-[11px] font-medium cursor-pointer transition-colors ${
                     methodFilter === m
                       ? "bg-[#0D7A47] text-white"
@@ -775,7 +912,10 @@ function PaymentsPageContent() {
               {customerFilter && (
                 <button
                   type="button"
-                  onClick={() => setCustomerFilter("")}
+                  onClick={() => {
+                    setCustomerFilter("");
+                    setPage(1);
+                  }}
                   className="inline-flex items-center gap-1 rounded-full bg-[#E7F4ED] px-2.5 py-0.5 text-[11px] font-medium text-[#0D7A47] cursor-pointer"
                 >
                   <span>
@@ -788,7 +928,10 @@ function PaymentsPageContent() {
               {methodFilter !== "ALL" && (
                 <button
                   type="button"
-                  onClick={() => setMethodFilter("ALL")}
+                  onClick={() => {
+                    setMethodFilter("ALL");
+                    setPage(1);
+                  }}
                   className="inline-flex items-center gap-1 rounded-full bg-[#E7F4ED] px-2.5 py-0.5 text-[11px] font-medium text-[#0D7A47] cursor-pointer"
                 >
                   <span>{methodFilter}</span>
@@ -947,6 +1090,18 @@ function PaymentsPageContent() {
             </tbody>
           </table>
         </div>
+
+        {!loading && meta.total > 0 && (
+          <PaginationControls
+            meta={meta}
+            onPageChange={setPage}
+            onLimitChange={(nextLimit) => {
+              setPageSize(nextLimit);
+              setPage(1);
+            }}
+            itemLabel="payments"
+          />
+        )}
       </div>
     </AppShell>
   );

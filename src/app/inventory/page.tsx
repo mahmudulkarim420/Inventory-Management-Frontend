@@ -7,8 +7,6 @@ import {
   Boxes,
   Building2,
   Calendar,
-  ChevronLeft,
-  ChevronRight,
   Eye,
   Plus,
   RefreshCw,
@@ -18,13 +16,24 @@ import {
   UserCheck,
 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
-import { useAuth } from "@/components/auth/AuthGuard";
 import { AnimatedModal } from "@/components/ui/AnimatedModal";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { BackendNotice } from "@/components/ui/BackendNotice";
+import {
+  NormalizedPaginationMeta,
+  PaginationControls,
+  resolvePaginatedList,
+} from "@/components/ui/PaginationControls";
 import { MobileRowsSkeleton, TableRowsSkeleton } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/ToastProvider";
-import { ApiError } from "@/lib/api";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
+import {
+  ApiError,
+  buildQueryCacheKey,
+  getActionErrorMessage,
+  getQueryCache,
+  setQueryCache,
+} from "@/lib/api";
 import {
   inventoryService,
   InventoryUnit,
@@ -89,14 +98,16 @@ function ConditionBadge({ condition }: { condition: ProductCondition }) {
   );
 }
 
+interface InventoryCacheEntry {
+  units: InventoryUnit[];
+  meta: NormalizedPaginationMeta;
+  products: Product[];
+}
+
 function InventoryPageContent() {
   const toast = useToast();
   const searchParams = useSearchParams();
   const initialProductId = searchParams.get("productId") ?? "";
-  const { isOwner } = useAuth();
-
-  const [units, setUnits] = useState<InventoryUnit[]>([]);
-  const [products, setProducts] = useState<Product[]>([]);
 
   // Live backend filter state
   const [statusFilter, setStatusFilter] = useState<"ALL" | ItemStatus>("ALL");
@@ -105,17 +116,35 @@ function InventoryPageContent() {
   >("ALL");
   const [productFilter, setProductFilter] = useState<string>(initialProductId);
   const [searchQuery, setSearchQuery] = useState("");
-  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const debouncedSearch = useDebouncedValue(searchQuery.trim(), 300);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
+
+  const initialCache = getQueryCache<InventoryCacheEntry>(
+    buildQueryCacheKey("inventory", {
+      page: 1,
+      limit: 10,
+      productId: initialProductId || undefined,
+    })
+  );
+
+  const [units, setUnits] = useState<InventoryUnit[]>(
+    () => initialCache?.units ?? []
+  );
+  const [meta, setMeta] = useState<NormalizedPaginationMeta>(
+    () => initialCache?.meta ?? { page: 1, limit: 10, total: 0, totalPages: 1 }
+  );
+  const [products, setProducts] = useState<Product[]>(
+    () => initialCache?.products ?? []
+  );
 
   const activeFilterCount =
     (statusFilter !== "ALL" ? 1 : 0) +
     (conditionFilter !== "ALL" ? 1 : 0) +
     (productFilter ? 1 : 0);
 
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !initialCache);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<{ msg: string; auth: boolean } | null>(
     null
@@ -127,12 +156,18 @@ function InventoryPageContent() {
   );
   const [inspectLoading, setInspectLoading] = useState(false);
 
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setDebouncedSearch(searchQuery.trim());
-    }, 280);
-    return () => clearTimeout(timer);
-  }, [searchQuery]);
+  const cacheKey = useMemo(
+    () =>
+      buildQueryCacheKey("inventory", {
+        page,
+        limit: pageSize,
+        status: statusFilter !== "ALL" ? statusFilter : undefined,
+        condition: conditionFilter !== "ALL" ? conditionFilter : undefined,
+        productId: productFilter || undefined,
+        search: debouncedSearch || undefined,
+      }),
+    [page, pageSize, statusFilter, conditionFilter, productFilter, debouncedSearch]
+  );
 
   const fetchInventory = useCallback(
     async (silent = false) => {
@@ -144,19 +179,32 @@ function InventoryPageContent() {
             condition: conditionFilter !== "ALL" ? conditionFilter : undefined,
             productId: productFilter || undefined,
             search: debouncedSearch || undefined,
+            page,
+            limit: pageSize,
           }),
-          productService.getAll(),
+          productService.getAll({ limit: 100 }),
         ]);
+        const rawUnits = Array.isArray(invRes.data) ? invRes.data : [];
+        const resolved = resolvePaginatedList(
+          rawUnits,
+          invRes.meta,
+          page,
+          pageSize
+        );
+        const productList = Array.isArray(prodRes.data) ? prodRes.data : [];
         setError(null);
-        setUnits(Array.isArray(invRes.data) ? invRes.data : []);
-        setProducts(Array.isArray(prodRes.data) ? prodRes.data : []);
+        setUnits(resolved.items);
+        setMeta(resolved.meta);
+        setProducts(productList);
+        setQueryCache<InventoryCacheEntry>(cacheKey, {
+          units: resolved.items,
+          meta: resolved.meta,
+          products: productList,
+        });
       } catch (err) {
         const isAuth = err instanceof ApiError && err.status === 401;
         setError({
-          msg:
-            err instanceof Error
-              ? err.message
-              : "Unable to reach inventory backend.",
+          msg: getActionErrorMessage(err, "Unable to reach inventory backend."),
           auth: isAuth,
         });
       } finally {
@@ -164,34 +212,65 @@ function InventoryPageContent() {
         setRefreshing(false);
       }
     },
-    [statusFilter, conditionFilter, productFilter, debouncedSearch]
+    [
+      statusFilter,
+      conditionFilter,
+      productFilter,
+      debouncedSearch,
+      page,
+      pageSize,
+      cacheKey,
+    ]
   );
 
   useEffect(() => {
     let active = true;
+    const cached = getQueryCache<InventoryCacheEntry>(cacheKey);
+    if (cached) {
+      queueMicrotask(() => {
+        if (!active) return;
+        setUnits(cached.units);
+        setMeta(cached.meta);
+        setProducts(cached.products);
+        setLoading(false);
+      });
+    }
     Promise.all([
       inventoryService.getAll({
         status: statusFilter !== "ALL" ? statusFilter : undefined,
         condition: conditionFilter !== "ALL" ? conditionFilter : undefined,
         productId: productFilter || undefined,
         search: debouncedSearch || undefined,
+        page,
+        limit: pageSize,
       }),
-      productService.getAll(),
+      productService.getAll({ limit: 100 }),
     ])
       .then(([invRes, prodRes]) => {
         if (!active) return;
+        const rawUnits = Array.isArray(invRes.data) ? invRes.data : [];
+        const resolved = resolvePaginatedList(
+          rawUnits,
+          invRes.meta,
+          page,
+          pageSize
+        );
+        const productList = Array.isArray(prodRes.data) ? prodRes.data : [];
         setError(null);
-        setUnits(Array.isArray(invRes.data) ? invRes.data : []);
-        setProducts(Array.isArray(prodRes.data) ? prodRes.data : []);
+        setUnits(resolved.items);
+        setMeta(resolved.meta);
+        setProducts(productList);
+        setQueryCache<InventoryCacheEntry>(cacheKey, {
+          units: resolved.items,
+          meta: resolved.meta,
+          products: productList,
+        });
       })
       .catch((err) => {
         if (!active) return;
         const isAuth = err instanceof ApiError && err.status === 401;
         setError({
-          msg:
-            err instanceof Error
-              ? err.message
-              : "Unable to reach inventory backend.",
+          msg: getActionErrorMessage(err, "Unable to reach inventory backend."),
           auth: isAuth,
         });
       })
@@ -201,20 +280,31 @@ function InventoryPageContent() {
     return () => {
       active = false;
     };
-  }, [statusFilter, conditionFilter, productFilter, debouncedSearch]);
+  }, [
+    statusFilter,
+    conditionFilter,
+    productFilter,
+    debouncedSearch,
+    page,
+    pageSize,
+    cacheKey,
+  ]);
 
   const handleStatusChange = async (
     id: string,
     status: "AVAILABLE" | "DAMAGED"
   ) => {
+    const previousUnits = units;
+    setUnits((prev) =>
+      prev.map((u) => (u.id === id ? { ...u, status } : u))
+    );
     try {
       await inventoryService.updateStatus(id, status);
       toast.success(`Updated unit status to ${status}.`);
-      await fetchInventory(true);
+      void fetchInventory(true);
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to update status."
-      );
+      setUnits(previousUnits);
+      toast.error(getActionErrorMessage(err, "Failed to update status."));
     }
   };
 
@@ -251,33 +341,6 @@ function InventoryPageContent() {
   const inspectedWarranty = inspectedUnit
     ? getWarrantyInfo(inspectedUnit)
     : null;
-
-  const totalPages = Math.max(1, Math.ceil(units.length / pageSize));
-  const currentPage = Math.min(page, totalPages);
-
-  const paginatedUnits = useMemo(() => {
-    const start = (currentPage - 1) * pageSize;
-    return units.slice(start, start + pageSize);
-  }, [units, currentPage, pageSize]);
-
-  const pageNumbers = useMemo(() => {
-    const pages: Array<number | "ellipsis"> = [];
-    if (totalPages <= 5) {
-      for (let i = 1; i <= totalPages; i++) pages.push(i);
-      return pages;
-    }
-    pages.push(1);
-    if (currentPage > 3) pages.push("ellipsis");
-    const start = Math.max(2, currentPage - 1);
-    const end = Math.min(totalPages - 1, currentPage + 1);
-    for (let i = start; i <= end; i++) pages.push(i);
-    if (currentPage < totalPages - 2) pages.push("ellipsis");
-    pages.push(totalPages);
-    return pages;
-  }, [currentPage, totalPages]);
-
-  const rangeStart = units.length === 0 ? 0 : (currentPage - 1) * pageSize + 1;
-  const rangeEnd = Math.min(units.length, currentPage * pageSize);
 
   return (
     <AppShell
@@ -316,26 +379,20 @@ function InventoryPageContent() {
         />
       )}
 
-      {/* Dynamic Backend KPI Strip (Available Stock Value restricted to OWNER) */}
-      <div
-        className={`grid gap-3 sm:gap-4 ${
-          isOwner ? "grid-cols-2 lg:grid-cols-4" : "grid-cols-3"
-        }`}
-      >
-        {isOwner && (
-          <div className="gsap-bento-card rounded-[20px] sm:rounded-[22px] bg-gradient-to-br from-[#0A7843] to-[#086336] p-3.5 sm:p-5 text-white shadow-[0_8px_20px_rgba(13,122,71,0.2)]">
-            <p className="text-[11px] sm:text-[11.5px] font-medium text-emerald-100/85">
-              Available Stock Value
-            </p>
-            <div className="mt-1 sm:mt-1.5 text-[19px] sm:text-[26px] font-bold">
-              <AnimatedNumber
-                value={stats.availableValue}
-                decimals={2}
-                prefix="৳"
-              />
-            </div>
+      {/* Dynamic Backend KPI Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <div className="gsap-bento-card rounded-[20px] sm:rounded-[22px] bg-gradient-to-br from-[#0A7843] to-[#086336] p-3.5 sm:p-5 text-white shadow-[0_8px_20px_rgba(13,122,71,0.2)]">
+          <p className="text-[11px] sm:text-[11.5px] font-medium text-emerald-100/85">
+            Available Stock Value
+          </p>
+          <div className="mt-1 sm:mt-1.5 text-[19px] sm:text-[26px] font-bold">
+            <AnimatedNumber
+              value={stats.availableValue}
+              decimals={2}
+              prefix="৳"
+            />
           </div>
-        )}
+        </div>
         <div className="gsap-bento-card bento-card p-3.5 sm:p-5">
           <p className="text-[11px] sm:text-[11.5px] font-medium text-zinc-400">
             Available Units
@@ -404,19 +461,17 @@ function InventoryPageContent() {
                 <p className="text-zinc-400 mb-1">Status</p>
                 <StatusBadge status={inspectedUnit.status} />
               </div>
-              {isOwner && (
-                <div>
-                  <p className="text-zinc-400">Purchase Price</p>
-                  <p className="mt-0.5 font-semibold text-zinc-900 tabular-nums">
-                    ৳
-                    {Number(inspectedUnit.purchasePrice).toLocaleString(
-                      "en-US",
-                      { minimumFractionDigits: 2 }
-                    )}
-                  </p>
-                </div>
-              )}
-              <div className={isOwner ? "" : "col-span-2"}>
+              <div>
+                <p className="text-zinc-400">Purchase Price</p>
+                <p className="mt-0.5 font-semibold text-zinc-900 tabular-nums">
+                  ৳
+                  {Number(inspectedUnit.purchasePrice).toLocaleString(
+                    "en-US",
+                    { minimumFractionDigits: 2 }
+                  )}
+                </p>
+              </div>
+              <div>
                 <p className="text-zinc-400 flex items-center gap-1">
                   <ShieldCheck className="h-3 w-3 text-[#0D7A47]" />
                   <span>Warranty</span>
@@ -683,7 +738,7 @@ function InventoryPageContent() {
               No inventory units match your filters.
             </p>
           ) : (
-            paginatedUnits.map((unit) => {
+            units.map((unit) => {
               const warranty = getWarrantyInfo(unit);
               return (
                 <div
@@ -704,14 +759,12 @@ function InventoryPageContent() {
                       </p>
                     </button>
                     <div className="flex items-center gap-1.5 shrink-0">
-                      {isOwner && (
-                        <span className="text-[13px] font-semibold text-zinc-900 tabular-nums">
-                          ৳
-                          {Number(unit.purchasePrice).toLocaleString("en-US", {
-                            minimumFractionDigits: 2,
-                          })}
-                        </span>
-                      )}
+                      <span className="text-[13px] font-semibold text-zinc-900 tabular-nums">
+                        ৳
+                        {Number(unit.purchasePrice).toLocaleString("en-US", {
+                          minimumFractionDigits: 2,
+                        })}
+                      </span>
                       <button
                         type="button"
                         onClick={() =>
@@ -731,7 +784,7 @@ function InventoryPageContent() {
                         ? ` · ${unit.purchase.supplier.name}`
                         : ""}
                     </span>
-                    {unit.status === "SOLD" || !isOwner ? (
+                    {unit.status === "SOLD" ? (
                       <StatusBadge status={unit.status} />
                     ) : (
                       <select
@@ -767,24 +820,24 @@ function InventoryPageContent() {
                 <th className="pb-3">Condition</th>
                 <th className="pb-3">Warranty</th>
                 <th className="pb-3">Status</th>
-                {isOwner && <th className="pb-3 text-right">Purchase Price</th>}
+                <th className="pb-3 text-right">Purchase Price</th>
                 <th className="pb-3 text-right">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-100">
               {loading ? (
-                <TableRowsSkeleton rows={6} cols={isOwner ? 8 : 7} />
+                <TableRowsSkeleton rows={6} cols={8} />
               ) : units.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={isOwner ? 8 : 7}
+                    colSpan={8}
                     className="py-8 text-center text-sm text-zinc-400"
                   >
                     No inventory units match your filters.
                   </td>
                 </tr>
               ) : (
-                paginatedUnits.map((unit) => {
+                units.map((unit) => {
                   const warranty = getWarrantyInfo(unit);
                   return (
                     <tr key={unit.id} className="hover:bg-zinc-50/70">
@@ -820,7 +873,7 @@ function InventoryPageContent() {
                         {warranty.label}
                       </td>
                       <td className="py-3 pr-4">
-                        {unit.status === "SOLD" || !isOwner ? (
+                        {unit.status === "SOLD" ? (
                           <StatusBadge status={unit.status} />
                         ) : (
                           <select
@@ -839,14 +892,12 @@ function InventoryPageContent() {
                           </select>
                         )}
                       </td>
-                      {isOwner && (
-                        <td className="py-3 pr-4 text-right text-[13px] font-semibold text-zinc-900 tabular-nums">
-                          ৳
-                          {Number(unit.purchasePrice).toLocaleString("en-US", {
-                            minimumFractionDigits: 2,
-                          })}
-                        </td>
-                      )}
+                      <td className="py-3 pr-4 text-right text-[13px] font-semibold text-zinc-900 tabular-nums">
+                        ৳
+                        {Number(unit.purchasePrice).toLocaleString("en-US", {
+                          minimumFractionDigits: 2,
+                        })}
+                      </td>
                       <td className="py-3 text-right">
                         <button
                           type="button"
@@ -869,89 +920,16 @@ function InventoryPageContent() {
         </div>
 
         {/* Pagination Footer */}
-        {!loading && units.length > 0 && (
-          <div className="mt-4 pt-3.5 border-t border-zinc-100 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between text-xs text-zinc-500">
-            <div className="flex items-center justify-between sm:justify-start gap-3">
-              <span className="tabular-nums">
-                Showing{" "}
-                <strong className="font-semibold text-zinc-800">
-                  {rangeStart}–{rangeEnd}
-                </strong>{" "}
-                of{" "}
-                <strong className="font-semibold text-zinc-800">
-                  {units.length}
-                </strong>{" "}
-                units
-              </span>
-              <div className="flex items-center gap-1.5">
-                <label htmlFor="inv-page-size" className="text-zinc-400">
-                  Rows
-                </label>
-                <select
-                  id="inv-page-size"
-                  value={pageSize}
-                  onChange={(e) => {
-                    setPageSize(Number(e.target.value));
-                    setPage(1);
-                  }}
-                  className="rounded-full border border-zinc-200 bg-[#FAFBFB] px-2.5 py-1 text-xs font-medium text-zinc-700 outline-none focus:border-[#0D7A47]"
-                >
-                  {[10, 20, 50].map((size) => (
-                    <option key={size} value={size}>
-                      {size}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-center sm:justify-end gap-1">
-              <button
-                type="button"
-                disabled={currentPage <= 1}
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-                aria-label="Previous page"
-                className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50 disabled:opacity-40"
-              >
-                <ChevronLeft className="h-4 w-4" />
-              </button>
-
-              {pageNumbers.map((item, idx) =>
-                item === "ellipsis" ? (
-                  <span
-                    key={`ellipsis-${idx}`}
-                    className="px-1.5 text-zinc-400 select-none"
-                  >
-                    …
-                  </span>
-                ) : (
-                  <button
-                    key={item}
-                    type="button"
-                    onClick={() => setPage(item)}
-                    aria-current={currentPage === item ? "page" : undefined}
-                    className={`inline-flex h-8 min-w-[32px] items-center justify-center rounded-full px-2.5 text-xs font-semibold tabular-nums transition-colors ${
-                      currentPage === item
-                        ? "bg-[#0D7A47] text-white shadow-2xs"
-                        : "border border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50"
-                    }`}
-                  >
-                    {item}
-                  </button>
-                )
-              )}
-
-              <button
-                type="button"
-                disabled={currentPage >= totalPages}
-                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                aria-label="Next page"
-                className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50 disabled:opacity-40"
-              >
-                <ChevronRight className="h-4 w-4" />
-              </button>
-            </div>
-          </div>
+        {!loading && meta.total > 0 && (
+          <PaginationControls
+            meta={meta}
+            onPageChange={setPage}
+            onLimitChange={(nextLimit) => {
+              setPageSize(nextLimit);
+              setPage(1);
+            }}
+            itemLabel="units"
+          />
         )}
       </div>
     </AppShell>

@@ -11,7 +11,6 @@ interface StockValuationCardProps {
   availableUnits: number;
   newUnits: number;
   usedUnits: number;
-  hideValuation?: boolean;
   onInspect?: () => void;
 }
 
@@ -20,7 +19,6 @@ export function StockValuationCard({
   availableUnits,
   newUnits,
   usedUnits,
-  hideValuation = false,
   onInspect,
 }: StockValuationCardProps) {
   const cardRef = useRef<HTMLDivElement>(null);
@@ -101,10 +99,10 @@ export function StockValuationCard({
       <div className="flex items-start justify-between gap-3">
         <div>
           <h2 className="text-[15.5px] font-semibold text-zinc-900 leading-tight">
-            {hideValuation ? "Available Stock Units" : "Stock Valuation"}
+            Stock Valuation
           </h2>
           <p className="mt-0.5 text-[12px] text-zinc-400">
-            {hideValuation ? "Serialized units in shop" : "Available inventory cost"}
+            Available inventory cost
           </p>
         </div>
         <CardExpandButton
@@ -146,23 +144,15 @@ export function StockValuationCard({
 
         <div className="relative z-10 mt-5">
           <p className="text-[11.5px] font-medium text-emerald-100/85">
-            {hideValuation ? "Ready for Sale" : "Available Stock Value"}
+            Available Stock Value
           </p>
           <div className="mt-1 text-[27px] sm:text-[29px] font-bold tracking-tight leading-none">
-            {hideValuation ? (
-              <AnimatedNumber
-                value={availableUnits}
-                suffix=" Units"
-                duration={1.0}
-              />
-            ) : (
-              <AnimatedNumber
-                value={totalValuation}
-                decimals={2}
-                prefix="৳ "
-                duration={1.15}
-              />
-            )}
+            <AnimatedNumber
+              value={totalValuation}
+              decimals={2}
+              prefix="৳ "
+              duration={1.15}
+            />
           </div>
         </div>
 

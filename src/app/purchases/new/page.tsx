@@ -1,14 +1,14 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Plus, Trash2, Truck } from "lucide-react";
+import { ArrowLeft, Loader2, Plus, Trash2, Truck } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { BackendNotice } from "@/components/ui/BackendNotice";
 import { FormCardSkeleton } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/ToastProvider";
-import { ApiError } from "@/lib/api";
+import { ApiError, getActionErrorMessage } from "@/lib/api";
 import {
   Product,
   ProductCondition,
@@ -42,6 +42,7 @@ export default function NewPurchasePage() {
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const submitLockRef = useRef(false);
   const [error, setError] = useState<{ msg: string; auth: boolean } | null>(
     null
   );
@@ -58,7 +59,10 @@ export default function NewPurchasePage() {
 
   useEffect(() => {
     let active = true;
-    Promise.all([supplierService.getAll(), productService.getAll()])
+    Promise.all([
+      supplierService.getAll({ limit: 100 }),
+      productService.getAll({ limit: 100 }),
+    ])
       .then(([supRes, prodRes]) => {
         if (!active) return;
         const supList = Array.isArray(supRes.data) ? supRes.data : [];
@@ -107,6 +111,7 @@ export default function NewPurchasePage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitLockRef.current || submitting) return;
     if (!supplierId) {
       toast.error("Select a supplier first.");
       return;
@@ -120,6 +125,7 @@ export default function NewPurchasePage() {
       return;
     }
 
+    submitLockRef.current = true;
     setSubmitting(true);
     try {
       await purchaseService.create({
@@ -142,10 +148,9 @@ export default function NewPurchasePage() {
       );
       router.push("/inventory");
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to record purchase."
-      );
+      toast.error(getActionErrorMessage(err, "Failed to record purchase."));
     } finally {
+      submitLockRef.current = false;
       setSubmitting(false);
     }
   };
@@ -375,9 +380,12 @@ export default function NewPurchasePage() {
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="rounded-full bg-[#0D7A47] px-5 py-2 text-xs font-semibold text-white hover:bg-[#096138] disabled:opacity-60"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[#0D7A47] px-5 py-2 text-xs font-semibold text-white hover:bg-[#096138] disabled:opacity-60 cursor-pointer"
                 >
-                  {submitting ? "Recording..." : "Save Purchase Order"}
+                  {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                  <span>
+                    {submitting ? "Recording..." : "Save Purchase Order"}
+                  </span>
                 </button>
               </div>
             </div>

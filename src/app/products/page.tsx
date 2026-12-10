@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -9,6 +9,7 @@ import {
   Eye,
   LayoutGrid,
   List,
+  Loader2,
   PackagePlus,
   Pencil,
   RefreshCw,
@@ -17,17 +18,28 @@ import {
   Trash2,
 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
-import { useAuth } from "@/components/auth/AuthGuard";
 import { AnimatedModal } from "@/components/ui/AnimatedModal";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { BackendNotice } from "@/components/ui/BackendNotice";
+import {
+  NormalizedPaginationMeta,
+  PaginationControls,
+  resolvePaginatedList,
+} from "@/components/ui/PaginationControls";
 import {
   CardGridSkeleton,
   MobileRowsSkeleton,
   TableRowsSkeleton,
 } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/ToastProvider";
-import { ApiError } from "@/lib/api";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
+import {
+  ApiError,
+  buildQueryCacheKey,
+  getActionErrorMessage,
+  getQueryCache,
+  setQueryCache,
+} from "@/lib/api";
 import { InventoryUnit, Product, productService } from "@/services/backend";
 
 const PART_CATEGORIES = [
@@ -54,18 +66,36 @@ function dedupeCategories(list: Product[]): string[] {
   return Array.from(seen).sort((a, b) => a.localeCompare(b));
 }
 
+interface ProductsCacheEntry {
+  products: Product[];
+  meta: NormalizedPaginationMeta;
+  allCategories?: string[];
+}
+
 export default function ProductsPage() {
   const toast = useToast();
-  const { isOwner } = useAuth();
 
-  const [products, setProducts] = useState<Product[]>([]);
-  const [allCategories, setAllCategories] = useState<string[]>([]);
+  const initialCache = getQueryCache<ProductsCacheEntry>(
+    buildQueryCacheKey("products", { page: 1, limit: 10 })
+  );
+
+  const [products, setProducts] = useState<Product[]>(
+    () => initialCache?.products ?? []
+  );
+  const [meta, setMeta] = useState<NormalizedPaginationMeta>(
+    () => initialCache?.meta ?? { page: 1, limit: 10, total: 0, totalPages: 1 }
+  );
+  const [allCategories, setAllCategories] = useState<string[]>(
+    () => initialCache?.allCategories ?? []
+  );
   const [selectedCategory, setSelectedCategory] = useState<string>("ALL");
   const [viewMode, setViewMode] = useState<"grid" | "table">("grid");
   const [query, setQuery] = useState("");
-  const [debouncedQuery, setDebouncedQuery] = useState("");
+  const debouncedQuery = useDebouncedValue(query.trim(), 300);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !initialCache);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<{ msg: string; auth: boolean } | null>(
     null
@@ -74,6 +104,7 @@ export default function ProductsPage() {
   // Create / Edit Product Modal
   const [modalOpen, setModalOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const submitLockRef = useRef(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [name, setName] = useState("");
   const [category, setCategory] = useState("");
@@ -84,6 +115,7 @@ export default function ProductsPage() {
   // Delete confirmation modal (OWNER only)
   const [deleteTarget, setDeleteTarget] = useState<Product | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const deleteLockRef = useRef(false);
 
   // Product Available Units Modal (GET /products/:id)
   const [inspectedProduct, setInspectedProduct] = useState<
@@ -91,12 +123,16 @@ export default function ProductsPage() {
   >(null);
   const [inspectLoading, setInspectLoading] = useState(false);
 
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setDebouncedQuery(query.trim());
-    }, 280);
-    return () => clearTimeout(timer);
-  }, [query]);
+  const cacheKey = useMemo(
+    () =>
+      buildQueryCacheKey("products", {
+        page,
+        limit: pageSize,
+        search: debouncedQuery || undefined,
+        category: selectedCategory !== "ALL" ? selectedCategory : undefined,
+      }),
+    [page, pageSize, debouncedQuery, selectedCategory]
+  );
 
   const fetchProducts = useCallback(
     async (silent = false) => {
@@ -105,17 +141,28 @@ export default function ProductsPage() {
         const res = await productService.getAll({
           search: debouncedQuery || undefined,
           category: selectedCategory !== "ALL" ? selectedCategory : undefined,
+          page,
+          limit: pageSize,
         });
         const list = Array.isArray(res.data) ? res.data : [];
+        const resolved = resolvePaginatedList(list, res.meta, page, pageSize);
         setError(null);
-        setProducts(list);
+        setProducts(resolved.items);
+        setMeta(resolved.meta);
+        let nextCategories = allCategories;
         if (selectedCategory === "ALL" && !debouncedQuery) {
-          setAllCategories(dedupeCategories(list));
+          nextCategories = dedupeCategories(list);
+          setAllCategories(nextCategories);
         }
+        setQueryCache<ProductsCacheEntry>(cacheKey, {
+          products: resolved.items,
+          meta: resolved.meta,
+          allCategories: nextCategories,
+        });
       } catch (err) {
         const isAuth = err instanceof ApiError && err.status === 401;
         setError({
-          msg: err instanceof Error ? err.message : "Failed to load products.",
+          msg: getActionErrorMessage(err, "Failed to load products."),
           auth: isAuth,
         });
       } finally {
@@ -123,30 +170,53 @@ export default function ProductsPage() {
         setRefreshing(false);
       }
     },
-    [debouncedQuery, selectedCategory]
+    [debouncedQuery, selectedCategory, page, pageSize, allCategories, cacheKey]
   );
 
   useEffect(() => {
     let active = true;
+    const cached = getQueryCache<ProductsCacheEntry>(cacheKey);
+    if (cached) {
+      queueMicrotask(() => {
+        if (!active) return;
+        setProducts(cached.products);
+        setMeta(cached.meta);
+        if (cached.allCategories && cached.allCategories.length > 0) {
+          setAllCategories(cached.allCategories);
+        }
+        setLoading(false);
+      });
+    }
     productService
       .getAll({
         search: debouncedQuery || undefined,
         category: selectedCategory !== "ALL" ? selectedCategory : undefined,
+        page,
+        limit: pageSize,
       })
       .then((res) => {
         if (!active) return;
         const list = Array.isArray(res.data) ? res.data : [];
+        const resolved = resolvePaginatedList(list, res.meta, page, pageSize);
         setError(null);
-        setProducts(list);
+        setProducts(resolved.items);
+        setMeta(resolved.meta);
+        let cats: string[] | undefined;
         if (selectedCategory === "ALL" && !debouncedQuery) {
-          setAllCategories(dedupeCategories(list));
+          cats = dedupeCategories(list);
+          setAllCategories(cats);
         }
+        setQueryCache<ProductsCacheEntry>(cacheKey, {
+          products: resolved.items,
+          meta: resolved.meta,
+          allCategories: cats,
+        });
       })
       .catch((err) => {
         if (!active) return;
         const isAuth = err instanceof ApiError && err.status === 401;
         setError({
-          msg: err instanceof Error ? err.message : "Failed to load products.",
+          msg: getActionErrorMessage(err, "Failed to load products."),
           auth: isAuth,
         });
       })
@@ -156,7 +226,7 @@ export default function ProductsPage() {
     return () => {
       active = false;
     };
-  }, [debouncedQuery, selectedCategory]);
+  }, [debouncedQuery, selectedCategory, page, pageSize, cacheKey]);
 
   const openCreateModal = () => {
     setEditingProduct(null);
@@ -180,12 +250,14 @@ export default function ProductsPage() {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitLockRef.current || submitting) return;
     const normalizedCat = normalizeCategory(category);
     if (normalizedCat.length < 2) {
       toast.error("Category must be at least 2 characters.");
       return;
     }
 
+    submitLockRef.current = true;
     setSubmitting(true);
     try {
       if (editingProduct) {
@@ -206,6 +278,7 @@ export default function ProductsPage() {
             a.localeCompare(b)
           )
         );
+        setModalOpen(false);
         toast.success(`Updated product "${res.data.name}".`);
       } else {
         const res = await productService.create({
@@ -219,42 +292,59 @@ export default function ProductsPage() {
           { ...res.data, stock: { totalAvailable: 0, new: 0, used: 0 } },
           ...prev,
         ]);
+        setMeta((prev) => ({ ...prev, total: prev.total + 1 }));
         setAllCategories((prev) =>
           Array.from(new Set([...prev, normalizedCat])).sort((a, b) =>
             a.localeCompare(b)
           )
         );
+        setModalOpen(false);
         toast.success(`Added product "${res.data.name}".`);
       }
-      setModalOpen(false);
+      void fetchProducts(true);
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to save product."
-      );
+      toast.error(getActionErrorMessage(err, "Failed to save product."));
     } finally {
+      submitLockRef.current = false;
       setSubmitting(false);
     }
   };
 
   const confirmDelete = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || deleteLockRef.current || deleting) return;
+    const target = deleteTarget;
+    const previousProducts = products;
+    const previousMeta = meta;
+
+    deleteLockRef.current = true;
     setDeleting(true);
+    // Optimistically remove immediately and close dialog
+    setProducts((prev) => prev.filter((p) => p.id !== target.id));
+    setMeta((prev) => ({
+      ...prev,
+      total: Math.max(0, prev.total - 1),
+    }));
+    setDeleteTarget(null);
+
     try {
-      await productService.remove(deleteTarget.id);
-      setProducts((prev) => prev.filter((p) => p.id !== deleteTarget.id));
-      toast.success(`Deleted product "${deleteTarget.name}".`);
-      setDeleteTarget(null);
+      await productService.remove(target.id);
+      toast.success(`Deleted product "${target.name}".`);
+      void fetchProducts(true);
     } catch (err) {
-      const raw = err instanceof Error ? err.message : "";
+      // Roll back optimistic removal on backend failure
+      setProducts(previousProducts);
+      setMeta(previousMeta);
+      const raw = getActionErrorMessage(err, "Cannot delete product.");
       const isConstraint =
         /foreign key|constraint|referenced|inventory|purchase/i.test(raw) ||
-        (err instanceof ApiError && (err.status === 409 || err.status === 500));
+        (err instanceof ApiError && (err.status === 409 || err.status === 400 || err.status === 500));
       toast.error(
         isConstraint
           ? "Cannot delete this product because it already has serialized inventory or purchase history."
-          : raw || "Delete requires OWNER role."
+          : raw
       );
     } finally {
+      deleteLockRef.current = false;
       setDeleting(false);
     }
   };
@@ -284,12 +374,12 @@ export default function ProductsPage() {
       0
     );
     return {
-      totalProducts: products.length,
+      totalProducts: meta.total > 0 ? meta.total : products.length,
       totalAvailable,
       totalNew,
       totalUsed,
     };
-  }, [products]);
+  }, [products, meta.total]);
 
   return (
     <AppShell
@@ -373,7 +463,10 @@ export default function ProductsPage() {
             <input
               type="text"
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setPage(1);
+              }}
               placeholder="Search name, brand, model..."
               className="flex-1 bg-transparent text-xs text-zinc-800 outline-none min-w-0"
             />
@@ -415,7 +508,10 @@ export default function ProductsPage() {
               <button
                 key={cat}
                 type="button"
-                onClick={() => setSelectedCategory(cat)}
+                onClick={() => {
+                  setSelectedCategory(cat);
+                  setPage(1);
+                }}
                 className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
                   selectedCategory === cat
                     ? "bg-[#0D7A47] text-white shadow-xs"
@@ -538,19 +634,22 @@ export default function ProductsPage() {
             <button
               type="submit"
               disabled={submitting}
-              className="rounded-full bg-[#0D7A47] px-5 py-2 text-xs font-semibold text-white hover:bg-[#096138] disabled:opacity-60 cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#0D7A47] px-5 py-2 text-xs font-semibold text-white hover:bg-[#096138] disabled:opacity-60 cursor-pointer"
             >
-              {submitting
-                ? "Saving..."
-                : editingProduct
-                  ? "Update Product"
-                  : "Save Product"}
+              {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              <span>
+                {submitting
+                  ? "Saving..."
+                  : editingProduct
+                    ? "Update Product"
+                    : "Save Product"}
+              </span>
             </button>
           </div>
         </form>
       </AnimatedModal>
 
-      {/* Delete Confirmation Modal (OWNER Only) */}
+      {/* Delete Confirmation Modal */}
       <AnimatedModal
         open={Boolean(deleteTarget)}
         onClose={() => setDeleteTarget(null)}
@@ -581,9 +680,10 @@ export default function ProductsPage() {
                 type="button"
                 disabled={deleting}
                 onClick={() => void confirmDelete()}
-                className="rounded-full bg-red-600 px-5 py-2 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-60 cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-full bg-red-600 px-5 py-2 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-60 cursor-pointer"
               >
-                {deleting ? "Deleting..." : "Delete Product"}
+                {deleting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                <span>{deleting ? "Deleting..." : "Delete Product"}</span>
               </button>
             </div>
           </div>
@@ -671,14 +771,14 @@ export default function ProductsPage() {
                         </span>
                       </div>
                     </div>
-                    {isOwner && (
+                    {
                       <span className="font-semibold text-zinc-900 tabular-nums shrink-0">
                         ৳
                         {Number(unit.purchasePrice).toLocaleString("en-US", {
                           minimumFractionDigits: 2,
                         })}
                       </span>
-                    )}
+                    }
                   </div>
                 ))
               )}
@@ -753,16 +853,14 @@ export default function ProductsPage() {
                       >
                         <Pencil className="h-3.5 w-3.5" />
                       </button>
-                      {isOwner && (
-                        <button
-                          type="button"
-                          onClick={() => setDeleteTarget(prod)}
-                          aria-label={`Delete ${prod.name}`}
-                          className="rounded-full p-1.5 text-zinc-400 hover:bg-red-50 hover:text-red-600 transition-colors cursor-pointer"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        onClick={() => setDeleteTarget(prod)}
+                        aria-label={`Delete ${prod.name}`}
+                        className="rounded-full p-1.5 text-zinc-400 hover:bg-red-50 hover:text-red-600 transition-colors cursor-pointer"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
                     </div>
                   </div>
 
@@ -845,16 +943,14 @@ export default function ProductsPage() {
                         >
                           <Pencil className="h-3.5 w-3.5" />
                         </button>
-                        {isOwner && (
-                          <button
-                            type="button"
-                            onClick={() => setDeleteTarget(prod)}
-                            aria-label={`Delete ${prod.name}`}
-                            className="rounded-full p-1.5 text-zinc-400 hover:bg-red-50 hover:text-red-600 cursor-pointer"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          onClick={() => setDeleteTarget(prod)}
+                          aria-label={`Delete ${prod.name}`}
+                          className="rounded-full p-1.5 text-zinc-400 hover:bg-red-50 hover:text-red-600 cursor-pointer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
                       </div>
                     </div>
 
@@ -983,16 +1079,14 @@ export default function ProductsPage() {
                             >
                               <Pencil className="h-3.5 w-3.5" />
                             </button>
-                            {isOwner && (
-                              <button
-                                type="button"
-                                onClick={() => setDeleteTarget(prod)}
-                                aria-label={`Delete ${prod.name}`}
-                                className="rounded-full p-1.5 text-zinc-400 hover:bg-red-50 hover:text-red-600 cursor-pointer"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
-                            )}
+                            <button
+                              type="button"
+                              onClick={() => setDeleteTarget(prod)}
+                              aria-label={`Delete ${prod.name}`}
+                              className="rounded-full p-1.5 text-zinc-400 hover:bg-red-50 hover:text-red-600 cursor-pointer"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
                           </div>
                         </td>
                       </tr>
@@ -1002,6 +1096,20 @@ export default function ProductsPage() {
               </tbody>
             </table>
           </div>
+        </div>
+      )}
+
+      {!loading && meta.total > 0 && (
+        <div className="bento-card px-4 sm:px-6 pb-4">
+          <PaginationControls
+            meta={meta}
+            onPageChange={setPage}
+            onLimitChange={(nextLimit) => {
+              setPageSize(nextLimit);
+              setPage(1);
+            }}
+            itemLabel="products"
+          />
         </div>
       )}
     </AppShell>

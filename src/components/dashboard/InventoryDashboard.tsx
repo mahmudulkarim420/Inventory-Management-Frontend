@@ -6,13 +6,11 @@ import gsap from "gsap";
 import {
   DashboardReportSummary,
   InventoryUnit,
-  Product,
   ProfitLossReport,
   PurchaseOrder,
   SaleInvoice,
   Supplier,
   inventoryService,
-  productService,
   purchaseService,
   reportService,
   saleService,
@@ -39,6 +37,11 @@ import { StockMovementCard } from "@/components/dashboard/StockMovementCard";
 import { StockTargetCard } from "@/components/dashboard/StockTargetCard";
 import { PendingRestockCard } from "@/components/dashboard/PendingRestockCard";
 import { InventoryHistoryCard } from "@/components/dashboard/InventoryHistoryCard";
+import {
+  buildQueryCacheKey,
+  getQueryCache,
+  setQueryCache,
+} from "@/lib/api";
 import { useToast } from "@/components/ui/ToastProvider";
 
 const AVATAR_STYLES = [
@@ -153,8 +156,7 @@ function mapSuppliers(list: Supplier[]): SupplierProfile[] {
 
 function buildMovementCharts(
   purchases: PurchaseOrder[],
-  sales: SaleInvoice[],
-  isOwner: boolean
+  sales: SaleInvoice[]
 ): {
   monthlyData: MonthlyBarDatum[];
   annualData: MonthlyBarDatum[];
@@ -276,10 +278,19 @@ function buildMovementCharts(
   }));
   const outboundSeries: StockFlowPoint[] = buckets.map((b) => ({
     label: b.label,
-    value: isOwner ? b.purchaseAmount : b.salesCollectedAmount,
+    value: b.purchaseAmount,
   }));
 
   return { monthlyData, annualData, inboundSeries, outboundSeries };
+}
+
+interface DashboardCacheEntry {
+  liveReport: DashboardReportSummary | null;
+  profitLossReport: ProfitLossReport | null;
+  inventoryUnits: InventoryUnit[];
+  suppliers: SupplierProfile[];
+  purchases: PurchaseOrder[];
+  sales: SaleInvoice[];
 }
 
 let hasAnimatedDashboard = false;
@@ -287,108 +298,128 @@ let hasAnimatedDashboard = false;
 export function InventoryDashboard() {
   const router = useRouter();
   const toast = useToast();
-  const { user, isOwner, loading: authLoading } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const [activeSideSection, setActiveSideSection] =
     useState<SideSectionId>("overview");
   const [selectedRange, setSelectedRange] = useState<DateRangePresetId>("all");
 
-  const [dataLoading, setDataLoading] = useState(true);
+  const cacheKey = useMemo(
+    () =>
+      buildQueryCacheKey("dashboard", {
+        range: selectedRange,
+      }),
+    [selectedRange]
+  );
+
+  const initialCache = getQueryCache<DashboardCacheEntry>(
+    buildQueryCacheKey("dashboard", {
+      range: "all",
+    })
+  );
+
+  const [dataLoading, setDataLoading] = useState(() => !initialCache);
   const [liveReport, setLiveReport] = useState<DashboardReportSummary | null>(
-    null
+    () => initialCache?.liveReport ?? null
   );
   const [profitLossReport, setProfitLossReport] =
-    useState<ProfitLossReport | null>(null);
-  const [inventoryUnits, setInventoryUnits] = useState<InventoryUnit[]>([]);
-  const [products, setProducts] = useState<Product[]>([]);
-  const [suppliers, setSuppliers] = useState<SupplierProfile[]>([]);
-  const [purchases, setPurchases] = useState<PurchaseOrder[]>([]);
-  const [sales, setSales] = useState<SaleInvoice[]>([]);
+    useState<ProfitLossReport | null>(
+      () => initialCache?.profitLossReport ?? null
+    );
+  const [inventoryUnits, setInventoryUnits] = useState<InventoryUnit[]>(
+    () => initialCache?.inventoryUnits ?? []
+  );
+  const [suppliers, setSuppliers] = useState<SupplierProfile[]>(
+    () => initialCache?.suppliers ?? []
+  );
+  const [purchases, setPurchases] = useState<PurchaseOrder[]>(
+    () => initialCache?.purchases ?? []
+  );
+  const [sales, setSales] = useState<SaleInvoice[]>(
+    () => initialCache?.sales ?? []
+  );
 
   const rootRef = useRef<HTMLDivElement>(null);
 
   const userName = useMemo(() => {
-    const raw =
-      user?.name || user?.email?.split("@")[0] || (isOwner ? "Owner" : "Staff");
-    return raw.trim().split(/\s+/)[0] || (isOwner ? "Owner" : "Staff");
-  }, [user, isOwner]);
+    const raw = user?.name || user?.email?.split("@")[0] || "Owner";
+    return raw.trim().split(/\s+/)[0] || "Owner";
+  }, [user]);
 
   useEffect(() => {
     if (authLoading || !user) return;
     let active = true;
     const bounds = getPeriodBounds(selectedRange);
-
-    if (isOwner) {
-      Promise.allSettled([
-        reportService.getDashboard(),
-        reportService.getProfitLoss(bounds.startDate, bounds.endDate),
-        inventoryService.getAll(),
-        supplierService.getAll(),
-        purchaseService.getAll(bounds),
-        saleService.getAll(bounds),
-      ]).then((results) => {
+    const cached = getQueryCache<DashboardCacheEntry>(cacheKey);
+    if (cached) {
+      queueMicrotask(() => {
         if (!active) return;
-        const [dashRes, plRes, invRes, supRes, purRes, saleRes] = results;
-
-        if (dashRes.status === "fulfilled" && dashRes.value.data) {
-          setLiveReport(dashRes.value.data);
-        }
-        if (plRes.status === "fulfilled" && plRes.value.data) {
-          setProfitLossReport(plRes.value.data);
-        }
-        if (invRes.status === "fulfilled" && Array.isArray(invRes.value.data)) {
-          setInventoryUnits(invRes.value.data);
-        }
-        if (supRes.status === "fulfilled" && Array.isArray(supRes.value.data)) {
-          setSuppliers(mapSuppliers(supRes.value.data));
-        }
-        if (purRes.status === "fulfilled" && Array.isArray(purRes.value.data)) {
-          setPurchases(purRes.value.data);
-        }
-        if (saleRes.status === "fulfilled" && Array.isArray(saleRes.value.data)) {
-          setSales(saleRes.value.data);
-        }
-        setDataLoading(false);
-      });
-    } else {
-      Promise.allSettled([
-        inventoryService.getAll(),
-        productService.getAll(),
-        supplierService.getAll(),
-        purchaseService.getAll(bounds),
-        saleService.getAll(bounds),
-      ]).then((results) => {
-        if (!active) return;
-        const [invRes, prodRes, supRes, purRes, saleRes] = results;
-
-        setLiveReport(null);
-        setProfitLossReport(null);
-
-        if (invRes.status === "fulfilled" && Array.isArray(invRes.value.data)) {
-          setInventoryUnits(invRes.value.data);
-        }
-        if (
-          prodRes.status === "fulfilled" &&
-          Array.isArray(prodRes.value.data)
-        ) {
-          setProducts(prodRes.value.data);
-        }
-        if (supRes.status === "fulfilled" && Array.isArray(supRes.value.data)) {
-          setSuppliers(mapSuppliers(supRes.value.data));
-        }
-        if (purRes.status === "fulfilled" && Array.isArray(purRes.value.data)) {
-          setPurchases(purRes.value.data);
-        }
-        if (saleRes.status === "fulfilled" && Array.isArray(saleRes.value.data)) {
-          setSales(saleRes.value.data);
-        }
+        setLiveReport(cached.liveReport);
+        setProfitLossReport(cached.profitLossReport);
+        setInventoryUnits(cached.inventoryUnits);
+        setSuppliers(cached.suppliers);
+        setPurchases(cached.purchases);
+        setSales(cached.sales);
         setDataLoading(false);
       });
     }
 
+    Promise.allSettled([
+      reportService.getDashboard(),
+      reportService.getProfitLoss(bounds.startDate, bounds.endDate),
+      inventoryService.getAll({ limit: 100 }),
+      supplierService.getAll({ limit: 100 }),
+      purchaseService.getAll({ ...bounds, limit: 100 }),
+      saleService.getAll({ ...bounds, limit: 100 }),
+    ]).then((results) => {
+      if (!active) return;
+      const [dashRes, plRes, invRes, supRes, purRes, saleRes] = results;
+
+      const nextLive =
+        dashRes.status === "fulfilled" && dashRes.value.data
+          ? dashRes.value.data
+          : null;
+      const nextPl =
+        plRes.status === "fulfilled" && plRes.value.data
+          ? plRes.value.data
+          : null;
+      const nextInv =
+        invRes.status === "fulfilled" && Array.isArray(invRes.value.data)
+          ? invRes.value.data
+          : [];
+      const nextSup =
+        supRes.status === "fulfilled" && Array.isArray(supRes.value.data)
+          ? mapSuppliers(supRes.value.data)
+          : [];
+      const nextPur =
+        purRes.status === "fulfilled" && Array.isArray(purRes.value.data)
+          ? purRes.value.data
+          : [];
+      const nextSales =
+        saleRes.status === "fulfilled" && Array.isArray(saleRes.value.data)
+          ? saleRes.value.data
+          : [];
+
+      if (nextLive) setLiveReport(nextLive);
+      if (nextPl) setProfitLossReport(nextPl);
+      if (invRes.status === "fulfilled") setInventoryUnits(nextInv);
+      if (supRes.status === "fulfilled") setSuppliers(nextSup);
+      if (purRes.status === "fulfilled") setPurchases(nextPur);
+      if (saleRes.status === "fulfilled") setSales(nextSales);
+      setQueryCache<DashboardCacheEntry>(cacheKey, {
+        liveReport: nextLive,
+        profitLossReport: nextPl,
+        inventoryUnits: nextInv,
+        suppliers: nextSup,
+        purchases: nextPur,
+        sales: nextSales,
+      });
+      setDataLoading(false);
+    });
+
     return () => {
       active = false;
     };
-  }, [authLoading, user, isOwner, selectedRange]);
+  }, [authLoading, user, selectedRange, cacheKey]);
 
   // Subtle GPU transform entrance (keeps opacity: 1 from frame 1 for instant LCP and zero CLS)
   useEffect(() => {
@@ -453,8 +484,8 @@ export function InventoryDashboard() {
   );
 
   const { monthlyData, annualData, inboundSeries, outboundSeries } = useMemo(
-    () => buildMovementCharts(purchases, sales, isOwner),
-    [purchases, sales, isOwner]
+    () => buildMovementCharts(purchases, sales),
+    [purchases, sales]
   );
 
   const availableStock = useMemo(
@@ -478,18 +509,14 @@ export function InventoryDashboard() {
     [availableStock]
   );
 
-  const totalValuation =
-    isOwner && liveReport
-      ? liveReport.stock.totalStockValuation
-      : computedValuation;
-  const availableUnits =
-    isOwner && liveReport
-      ? liveReport.stock.totalAvailableUnits
-      : availableStock.length;
-  const newUnits =
-    isOwner && liveReport ? liveReport.stock.newUnits : computedNewUnits;
-  const usedUnits =
-    isOwner && liveReport ? liveReport.stock.usedUnits : computedUsedUnits;
+  const totalValuation = liveReport
+    ? liveReport.stock.totalStockValuation
+    : computedValuation;
+  const availableUnits = liveReport
+    ? liveReport.stock.totalAvailableUnits
+    : availableStock.length;
+  const newUnits = liveReport ? liveReport.stock.newUnits : computedNewUnits;
+  const usedUnits = liveReport ? liveReport.stock.usedUnits : computedUsedUnits;
 
   // Period-aware Sales & Purchases metrics
   const periodSalesRevenue = useMemo(
@@ -513,24 +540,13 @@ export function InventoryDashboard() {
     [sales]
   );
 
-  const outOfStockProducts = useMemo(
-    () =>
-      products.filter((p) => {
-        if (typeof p.stock?.totalAvailable === "number") {
-          return p.stock.totalAvailable === 0;
-        }
-        return availableStock.filter((u) => u.productId === p.id).length === 0;
-      }).length,
-    [products, availableStock]
-  );
-
   const salesCollected =
-    isOwner && selectedRange === "all" && liveReport
+    selectedRange === "all" && liveReport
       ? liveReport.sales.totalCollected
       : periodSalesCollected;
 
   const invoiceCount =
-    isOwner && selectedRange === "all" && liveReport
+    selectedRange === "all" && liveReport
       ? liveReport.sales.totalInvoices
       : sales.length;
   const invoicesBadge = `${invoiceCount} ${
@@ -538,22 +554,21 @@ export function InventoryDashboard() {
   }`;
 
   const salesRevenue =
-    isOwner && selectedRange === "all" && liveReport
+    selectedRange === "all" && liveReport
       ? liveReport.sales.totalRevenue
       : periodSalesRevenue;
 
   const purchaseCost =
-    isOwner && selectedRange === "all" && liveReport
+    selectedRange === "all" && liveReport
       ? liveReport.purchases.totalPurchaseCost
       : periodPurchaseCost;
 
   const customerDue =
-    isOwner && selectedRange === "all" && liveReport
+    selectedRange === "all" && liveReport
       ? liveReport.sales.totalCustomerDue
       : periodCustomerDue;
 
   const ownerProfitSecondary = useMemo(() => {
-    if (!isOwner) return undefined;
     if (profitLossReport) {
       return `Net Profit ৳${formatBdt(profitLossReport.summary.netProfit)} · Expenses ৳${formatBdt(profitLossReport.summary.totalExpenses)}`;
     }
@@ -561,7 +576,7 @@ export function InventoryDashboard() {
       return `Operating Expenses ৳${formatBdt(liveReport.expenses.totalExpenses)}`;
     }
     return undefined;
-  }, [isOwner, profitLossReport, liveReport]);
+  }, [profitLossReport, liveReport]);
 
   return (
     <AuthGuard>
@@ -596,41 +611,23 @@ export function InventoryDashboard() {
             />
 
             <main className="flex-1 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-[minmax(280px,1fr)_minmax(0,1.65fr)_minmax(290px,1fr)] gap-5">
-              {/* Column 1: Stock Valuation/Units + Sales Collected (or Total Products for Staff) */}
+              {/* Column 1: Stock Valuation + Sales Collected */}
               <div className="flex flex-col gap-5">
                 <StockValuationCard
                   totalValuation={totalValuation}
                   availableUnits={availableUnits}
                   newUnits={newUnits}
                   usedUnits={usedUnits}
-                  hideValuation={!isOwner}
                   onInspect={() => router.push("/inventory")}
                 />
-                {isOwner ? (
-                  <WeeklyRestockCard
-                    label="Sales Collected"
-                    value={salesCollected}
-                    prefix="৳"
-                    decimals={2}
-                    badgeText={invoicesBadge}
-                    secondaryText={ownerProfitSecondary}
-                  />
-                ) : (
-                  <WeeklyRestockCard
-                    label="Total Products"
-                    value={products.length}
-                    prefix=""
-                    decimals={0}
-                    badgeText={
-                      outOfStockProducts > 0
-                        ? `${outOfStockProducts} Out of Stock`
-                        : "All In Stock"
-                    }
-                    secondaryText={`${dueInvoiceCount} Pending Due ${
-                      dueInvoiceCount === 1 ? "Invoice" : "Invoices"
-                    }`}
-                  />
-                )}
+                <WeeklyRestockCard
+                  label="Sales Collected"
+                  value={salesCollected}
+                  prefix="৳"
+                  decimals={2}
+                  badgeText={invoicesBadge}
+                  secondaryText={ownerProfitSecondary}
+                />
               </div>
 
               {/* Column 2: Stock Movement Rectangular Bar Chart */}
@@ -638,9 +635,7 @@ export function InventoryDashboard() {
                 <StockMovementCard
                   monthlyData={monthlyData}
                   annualData={annualData}
-                  onInspect={() =>
-                    router.push(isOwner ? "/reports" : "/inventory")
-                  }
+                  onInspect={() => router.push("/reports")}
                 />
               </div>
 
@@ -648,16 +643,14 @@ export function InventoryDashboard() {
               <div className="md:col-span-2 xl:col-span-1 xl:row-span-2 flex flex-col gap-5">
                 <StockTargetCard
                   inboundBalance={salesRevenue}
-                  outboundBalance={isOwner ? purchaseCost : salesCollected}
+                  outboundBalance={purchaseCost}
                   inboundSeries={inboundSeries}
                   outboundSeries={outboundSeries}
-                  isStaff={!isOwner}
-                  onInspect={() => router.push(isOwner ? "/reports" : "/sales")}
+                  onInspect={() => router.push("/reports")}
                 />
                 <PendingRestockCard
                   customerDueValue={customerDue}
                   dueInvoiceCount={dueInvoiceCount}
-                  isStaff={!isOwner}
                   suppliers={suppliers}
                   totalSupplierCount={suppliers.length}
                   onInspectDue={() => router.push("/payments")}
@@ -669,7 +662,6 @@ export function InventoryDashboard() {
               <div className="md:col-span-2 xl:col-span-2">
                 <InventoryHistoryCard
                   items={recentHistoryItems}
-                  hideValuation={!isOwner}
                   loading={dataLoading}
                   onInspectAll={() => router.push("/inventory")}
                 />

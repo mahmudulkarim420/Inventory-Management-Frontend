@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -9,6 +9,7 @@ import {
   Clock,
   CreditCard,
   Eye,
+  Loader2,
   Mail,
   MapPin,
   Pencil,
@@ -21,13 +22,24 @@ import {
   Users,
 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
-import { useAuth } from "@/components/auth/AuthGuard";
 import { AnimatedModal } from "@/components/ui/AnimatedModal";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { BackendNotice } from "@/components/ui/BackendNotice";
+import {
+  NormalizedPaginationMeta,
+  PaginationControls,
+  resolvePaginatedList,
+} from "@/components/ui/PaginationControls";
 import { CardGridSkeleton } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/ToastProvider";
-import { ApiError } from "@/lib/api";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
+import {
+  ApiError,
+  buildQueryCacheKey,
+  getActionErrorMessage,
+  getQueryCache,
+  setQueryCache,
+} from "@/lib/api";
 import {
   Customer,
   customerService,
@@ -41,16 +53,31 @@ type CustomerDetails = Customer & {
   totalDue?: number;
 };
 
+interface CustomersCacheEntry {
+  customers: Customer[];
+  meta: NormalizedPaginationMeta;
+}
+
 export default function CustomersPage() {
   const toast = useToast();
-  const { isOwner } = useAuth();
 
-  const [customers, setCustomers] = useState<Customer[]>([]);
+  const initialCache = getQueryCache<CustomersCacheEntry>(
+    buildQueryCacheKey("customers", { page: 1, limit: 10 })
+  );
+
+  const [customers, setCustomers] = useState<Customer[]>(
+    () => initialCache?.customers ?? []
+  );
+  const [meta, setMeta] = useState<NormalizedPaginationMeta>(
+    () => initialCache?.meta ?? { page: 1, limit: 10, total: 0, totalPages: 1 }
+  );
   const [query, setQuery] = useState("");
-  const [debouncedQuery, setDebouncedQuery] = useState("");
+  const debouncedQuery = useDebouncedValue(query.trim(), 300);
   const [hasDueOnly, setHasDueOnly] = useState(false);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !initialCache);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<{ msg: string; auth: boolean } | null>(
     null
@@ -59,6 +86,7 @@ export default function CustomersPage() {
   // Create / Edit Modal
   const [showForm, setShowForm] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const submitLockRef = useRef(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
@@ -68,6 +96,7 @@ export default function CustomersPage() {
   // Delete confirmation modal (OWNER only)
   const [deleteTarget, setDeleteTarget] = useState<Customer | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const deleteLockRef = useRef(false);
 
   // Customer Account Ledger Modal (GET /customers/:id)
   const [inspectedCustomer, setInspectedCustomer] =
@@ -77,24 +106,45 @@ export default function CustomersPage() {
     "purchases"
   );
 
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setDebouncedQuery(query.trim());
-    }, 280);
-    return () => clearTimeout(timer);
-  }, [query]);
+  const cacheKey = useMemo(
+    () =>
+      buildQueryCacheKey("customers", {
+        page,
+        limit: pageSize,
+        search: debouncedQuery || undefined,
+        hasDueOnly: hasDueOnly ? "true" : undefined,
+      }),
+    [page, pageSize, debouncedQuery, hasDueOnly]
+  );
 
   const fetchCustomers = useCallback(
     async (silent = false) => {
       if (!silent) setRefreshing(true);
       try {
-        const res = await customerService.getAll(debouncedQuery || undefined);
+        const res = await customerService.getAll({
+          search: debouncedQuery || undefined,
+          hasDueOnly: hasDueOnly || undefined,
+          page,
+          limit: pageSize,
+        });
+        const rawList = Array.isArray(res.data) ? res.data : [];
+        const resolved = resolvePaginatedList(
+          rawList,
+          res.meta,
+          page,
+          pageSize
+        );
         setError(null);
-        setCustomers(Array.isArray(res.data) ? res.data : []);
+        setCustomers(resolved.items);
+        setMeta(resolved.meta);
+        setQueryCache<CustomersCacheEntry>(cacheKey, {
+          customers: resolved.items,
+          meta: resolved.meta,
+        });
       } catch (err) {
         const isAuth = err instanceof ApiError && err.status === 401;
         setError({
-          msg: err instanceof Error ? err.message : "Failed to load customers.",
+          msg: getActionErrorMessage(err, "Failed to load customers."),
           auth: isAuth,
         });
       } finally {
@@ -102,23 +152,49 @@ export default function CustomersPage() {
         setRefreshing(false);
       }
     },
-    [debouncedQuery]
+    [debouncedQuery, hasDueOnly, page, pageSize, cacheKey]
   );
 
   useEffect(() => {
     let active = true;
+    const cached = getQueryCache<CustomersCacheEntry>(cacheKey);
+    if (cached) {
+      queueMicrotask(() => {
+        if (!active) return;
+        setCustomers(cached.customers);
+        setMeta(cached.meta);
+        setLoading(false);
+      });
+    }
     customerService
-      .getAll(debouncedQuery || undefined)
+      .getAll({
+        search: debouncedQuery || undefined,
+        hasDueOnly: hasDueOnly || undefined,
+        page,
+        limit: pageSize,
+      })
       .then((res) => {
         if (!active) return;
+        const rawList = Array.isArray(res.data) ? res.data : [];
+        const resolved = resolvePaginatedList(
+          rawList,
+          res.meta,
+          page,
+          pageSize
+        );
         setError(null);
-        setCustomers(Array.isArray(res.data) ? res.data : []);
+        setCustomers(resolved.items);
+        setMeta(resolved.meta);
+        setQueryCache<CustomersCacheEntry>(cacheKey, {
+          customers: resolved.items,
+          meta: resolved.meta,
+        });
       })
       .catch((err) => {
         if (!active) return;
         const isAuth = err instanceof ApiError && err.status === 401;
         setError({
-          msg: err instanceof Error ? err.message : "Failed to load customers.",
+          msg: getActionErrorMessage(err, "Failed to load customers."),
           auth: isAuth,
         });
       })
@@ -128,7 +204,7 @@ export default function CustomersPage() {
     return () => {
       active = false;
     };
-  }, [debouncedQuery]);
+  }, [debouncedQuery, hasDueOnly, page, pageSize, cacheKey]);
 
   const openCreateModal = () => {
     setEditingId(null);
@@ -150,6 +226,8 @@ export default function CustomersPage() {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitLockRef.current || submitting) return;
+    submitLockRef.current = true;
     setSubmitting(true);
     try {
       const payload = {
@@ -163,6 +241,7 @@ export default function CustomersPage() {
         setCustomers((prev) =>
           prev.map((c) => (c.id === editingId ? { ...c, ...res.data } : c))
         );
+        setShowForm(false);
         toast.success(`Updated customer "${res.data.name}".`);
       } else {
         const res = await customerService.create(payload);
@@ -170,37 +249,49 @@ export default function CustomersPage() {
           { ...res.data, totalPurchased: 0, totalDue: 0 },
           ...prev,
         ]);
+        setMeta((prev) => ({ ...prev, total: prev.total + 1 }));
+        setShowForm(false);
         toast.success(`Added customer "${res.data.name}".`);
       }
-      setShowForm(false);
+      void fetchCustomers(true);
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to save customer."
-      );
+      toast.error(getActionErrorMessage(err, "Failed to save customer."));
     } finally {
+      submitLockRef.current = false;
       setSubmitting(false);
     }
   };
 
   const confirmDelete = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || deleteLockRef.current || deleting) return;
+    const target = deleteTarget;
+    const previousCustomers = customers;
+    const previousMeta = meta;
+
+    deleteLockRef.current = true;
     setDeleting(true);
+    setCustomers((prev) => prev.filter((c) => c.id !== target.id));
+    setMeta((prev) => ({ ...prev, total: Math.max(0, prev.total - 1) }));
+    setDeleteTarget(null);
+
     try {
-      await customerService.remove(deleteTarget.id);
-      setCustomers((prev) => prev.filter((c) => c.id !== deleteTarget.id));
-      toast.success(`Deleted customer "${deleteTarget.name}".`);
-      setDeleteTarget(null);
+      await customerService.remove(target.id);
+      toast.success(`Deleted customer "${target.name}".`);
+      void fetchCustomers(true);
     } catch (err) {
-      const raw = err instanceof Error ? err.message : "";
+      setCustomers(previousCustomers);
+      setMeta(previousMeta);
+      const raw = getActionErrorMessage(err, "Failed to delete customer.");
       const isConstraint =
         /foreign key|constraint|referenced|sale|payment/i.test(raw) ||
-        (err instanceof ApiError && (err.status === 409 || err.status === 500));
+        (err instanceof ApiError && (err.status === 409 || err.status === 400 || err.status === 500));
       toast.error(
         isConstraint
           ? "Cannot delete this customer because they already have sales or payment history."
-          : raw || "Delete requires OWNER role."
+          : raw
       );
     } finally {
+      deleteLockRef.current = false;
       setDeleting(false);
     }
   };
@@ -239,12 +330,12 @@ export default function CustomersPage() {
       (c) => Number(c.totalDue || 0) > 0
     ).length;
     return {
-      totalCustomers: customers.length,
+      totalCustomers: meta.total > 0 ? meta.total : customers.length,
       totalSales,
       totalDue,
       customersWithDue,
     };
-  }, [customers]);
+  }, [customers, meta.total]);
 
   const inspectedTotalPurchased = useMemo(() => {
     if (!inspectedCustomer?.sales) return 0;
@@ -433,19 +524,22 @@ export default function CustomersPage() {
             <button
               type="submit"
               disabled={submitting}
-              className="rounded-full bg-[#0D7A47] px-5 py-2 text-xs font-semibold text-white hover:bg-[#096138] disabled:opacity-60 cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#0D7A47] px-5 py-2 text-xs font-semibold text-white hover:bg-[#096138] disabled:opacity-60 cursor-pointer"
             >
-              {submitting
-                ? "Saving..."
-                : editingId
-                  ? "Update Customer"
-                  : "Save Customer"}
+              {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              <span>
+                {submitting
+                  ? "Saving..."
+                  : editingId
+                    ? "Update Customer"
+                    : "Save Customer"}
+              </span>
             </button>
           </div>
         </form>
       </AnimatedModal>
 
-      {/* Delete Confirmation Modal (OWNER Only) */}
+      {/* Delete Confirmation Modal */}
       <AnimatedModal
         open={Boolean(deleteTarget)}
         onClose={() => setDeleteTarget(null)}
@@ -475,9 +569,10 @@ export default function CustomersPage() {
                 type="button"
                 disabled={deleting}
                 onClick={() => void confirmDelete()}
-                className="rounded-full bg-red-600 px-5 py-2 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-60 cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-full bg-red-600 px-5 py-2 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-60 cursor-pointer"
               >
-                {deleting ? "Deleting..." : "Delete Customer"}
+                {deleting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                <span>{deleting ? "Deleting..." : "Delete Customer"}</span>
               </button>
             </div>
           </div>
@@ -746,14 +841,20 @@ export default function CustomersPage() {
           <input
             type="text"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setPage(1);
+            }}
             placeholder="Search name or phone..."
             className="flex-1 bg-transparent text-xs text-zinc-800 outline-none min-w-0"
           />
         </div>
         <button
           type="button"
-          onClick={() => setHasDueOnly((prev) => !prev)}
+          onClick={() => {
+            setHasDueOnly((prev) => !prev);
+            setPage(1);
+          }}
           aria-label="Has Due Only"
           title="Filter customers with due balance"
           className={`inline-flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-full transition-colors cursor-pointer ${
@@ -825,16 +926,14 @@ export default function CustomersPage() {
                     >
                       <Pencil className="h-3.5 w-3.5" />
                     </button>
-                    {isOwner && (
-                      <button
-                        type="button"
-                        onClick={() => setDeleteTarget(c)}
-                        aria-label={`Delete ${c.name}`}
-                        className="rounded-full p-1.5 text-zinc-400 hover:bg-red-50 hover:text-red-600 transition-colors cursor-pointer"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => setDeleteTarget(c)}
+                      aria-label={`Delete ${c.name}`}
+                      className="rounded-full p-1.5 text-zinc-400 hover:bg-red-50 hover:text-red-600 transition-colors cursor-pointer"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
                   </div>
                 </div>
 
@@ -881,6 +980,20 @@ export default function CustomersPage() {
           })
         )}
       </div>
+      )}
+
+      {!loading && meta.total > 0 && (
+        <div className="bento-card px-4 sm:px-6 pb-4">
+          <PaginationControls
+            meta={meta}
+            onPageChange={setPage}
+            onLimitChange={(nextLimit) => {
+              setPageSize(nextLimit);
+              setPage(1);
+            }}
+            itemLabel="customers"
+          />
+        </div>
       )}
     </AppShell>
   );

@@ -3,15 +3,83 @@ const DEFAULT_API_BASE = "/api/v1";
 export const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL || DEFAULT_API_BASE;
 
+export interface PaginationMeta {
+  page?: number;
+  limit?: number;
+  total?: number;
+  totalPages?: number;
+}
+
 export interface ApiResponse<T> {
   success: boolean;
   message: string;
   data: T;
-  meta?: {
-    page?: number;
-    limit?: number;
-    total?: number;
-  };
+  meta?: PaginationMeta;
+}
+
+interface CacheEntry<T> {
+  value: T;
+  ts: number;
+}
+
+const queryMemoryCache = new Map<string, CacheEntry<unknown>>();
+const DEFAULT_CACHE_TTL_MS = 120_000;
+
+export function getQueryCache<T>(
+  key: string,
+  maxAgeMs = DEFAULT_CACHE_TTL_MS
+): T | undefined {
+  const entry = queryMemoryCache.get(key);
+  if (!entry) return undefined;
+  if (Date.now() - entry.ts > maxAgeMs) {
+    queryMemoryCache.delete(key);
+    return undefined;
+  }
+  return entry.value as T;
+}
+
+export function setQueryCache<T>(key: string, value: T): void {
+  queryMemoryCache.set(key, { value, ts: Date.now() });
+}
+
+export function invalidateQueryCache(prefix?: string): void {
+  if (!prefix) {
+    queryMemoryCache.clear();
+    return;
+  }
+  for (const key of queryMemoryCache.keys()) {
+    if (key.startsWith(prefix)) {
+      queryMemoryCache.delete(key);
+    }
+  }
+}
+
+export function buildQueryCacheKey(
+  scope: string,
+  params?: Record<string, string | number | boolean | undefined | null>
+): string {
+  if (!params) return `${scope}:all`;
+  const entries = Object.entries(params)
+    .filter(([, v]) => v !== undefined && v !== null && v !== "")
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([k, v]) => `${k}=${String(v)}`);
+  return entries.length > 0 ? `${scope}:${entries.join("&")}` : `${scope}:all`;
+}
+
+export function getActionErrorMessage(err: unknown, fallback: string): string {
+  if (err instanceof ApiError) {
+    if (err.status === 409) {
+      return err.message || "Duplicate record already exists.";
+    }
+    if (err.status === 400) {
+      return (
+        err.message ||
+        "Invalid request or record is linked to existing history."
+      );
+    }
+    return err.message || fallback;
+  }
+  return err instanceof Error ? err.message : fallback;
 }
 
 const ACCESS_TOKEN_KEY = "stockora_access_token";
@@ -157,6 +225,17 @@ async function performRequest<T>(
       json?.message || `Request failed with status ${res.status}`,
       res.status
     );
+  }
+
+  const method = (options.method || "GET").toUpperCase();
+  if (method !== "GET" && method !== "HEAD") {
+    const scope = path.split("?")[0]?.split("/").filter(Boolean)[0];
+    if (scope === "auth") {
+      invalidateQueryCache();
+    } else if (scope) {
+      invalidateQueryCache(`${scope}:`);
+      invalidateQueryCache("dashboard:");
+    }
   }
 
   return (

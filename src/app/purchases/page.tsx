@@ -16,21 +16,34 @@ import {
   Copy,
   Eye,
   Layers,
+  Loader2,
   Plus,
   RefreshCw,
+  Search,
   ShieldCheck,
   Sparkles,
   Trash2,
   UserCheck,
 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
-import { useAuth } from "@/components/auth/AuthGuard";
 import { AnimatedModal } from "@/components/ui/AnimatedModal";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { BackendNotice } from "@/components/ui/BackendNotice";
+import {
+  NormalizedPaginationMeta,
+  PaginationControls,
+  resolvePaginatedList,
+} from "@/components/ui/PaginationControls";
 import { MobileRowsSkeleton, TableRowsSkeleton } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/ToastProvider";
-import { ApiError } from "@/lib/api";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
+import {
+  ApiError,
+  buildQueryCacheKey,
+  getActionErrorMessage,
+  getQueryCache,
+  setQueryCache,
+} from "@/lib/api";
 import {
   Product,
   ProductCondition,
@@ -79,21 +92,48 @@ function createUniqueSerial(used: Set<string>): string {
   return `SN-${datePart}-${Date.now().toString(36).slice(-4).toUpperCase()}`;
 }
 
+interface PurchasesCacheEntry {
+  purchases: PurchaseOrder[];
+  meta: NormalizedPaginationMeta;
+  suppliers: Supplier[];
+  products: Product[];
+}
+
 function PurchasesPageContent() {
   const toast = useToast();
   const searchParams = useSearchParams();
   const initialSupplierId = searchParams.get("supplierId") ?? "";
-  const { isOwner } = useAuth();
-
-  const [purchases, setPurchases] = useState<PurchaseOrder[]>([]);
-  const [suppliers, setSuppliers] = useState<Supplier[]>([]);
-  const [products, setProducts] = useState<Product[]>([]);
 
   // Live backend filter state
   const [supplierFilter, setSupplierFilter] = useState(initialSupplierId);
   const [filterDate, setFilterDate] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
+  const debouncedSearch = useDebouncedValue(searchQuery.trim(), 300);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
-  const [loading, setLoading] = useState(true);
+  const initialCache = getQueryCache<PurchasesCacheEntry>(
+    buildQueryCacheKey("purchases", {
+      page: 1,
+      limit: 10,
+      supplierId: initialSupplierId || undefined,
+    })
+  );
+
+  const [purchases, setPurchases] = useState<PurchaseOrder[]>(
+    () => initialCache?.purchases ?? []
+  );
+  const [meta, setMeta] = useState<NormalizedPaginationMeta>(
+    () => initialCache?.meta ?? { page: 1, limit: 10, total: 0, totalPages: 1 }
+  );
+  const [suppliers, setSuppliers] = useState<Supplier[]>(
+    () => initialCache?.suppliers ?? []
+  );
+  const [products, setProducts] = useState<Product[]>(
+    () => initialCache?.products ?? []
+  );
+
+  const [loading, setLoading] = useState(() => !initialCache);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<{ msg: string; auth: boolean } | null>(
     null
@@ -102,6 +142,7 @@ function PurchasesPageContent() {
   // Create Purchase Modal (auto-opens if navigated with ?supplierId=)
   const [showForm, setShowForm] = useState(Boolean(initialSupplierId));
   const [submitting, setSubmitting] = useState(false);
+  const submitLockRef = useRef(false);
   const [supplierId, setSupplierId] = useState(initialSupplierId);
   const [invoiceNumber, setInvoiceNumber] = useState("");
   const [purchaseDate, setPurchaseDate] = useState(() =>
@@ -135,6 +176,19 @@ function PurchasesPageContent() {
     };
   }, [filterDate]);
 
+  const cacheKey = useMemo(
+    () =>
+      buildQueryCacheKey("purchases", {
+        page,
+        limit: pageSize,
+        supplierId: supplierFilter || undefined,
+        startDate: dateBounds.startIso,
+        endDate: dateBounds.endIso,
+        search: debouncedSearch || undefined,
+      }),
+    [page, pageSize, supplierFilter, dateBounds, debouncedSearch]
+  );
+
   const fetchAll = useCallback(
     async (silent = false) => {
       if (!silent) setRefreshing(true);
@@ -144,18 +198,37 @@ function PurchasesPageContent() {
             supplierId: supplierFilter || undefined,
             startDate: dateBounds.startIso,
             endDate: dateBounds.endIso,
+            search: debouncedSearch || undefined,
+            page,
+            limit: pageSize,
           }),
-          supplierService.getAll(),
-          productService.getAll(),
+          supplierService.getAll({ limit: 100 }),
+          productService.getAll({ limit: 100 }),
         ]);
+        const rawList = Array.isArray(pur.data) ? pur.data : [];
+        const resolved = resolvePaginatedList(
+          rawList,
+          pur.meta,
+          page,
+          pageSize
+        );
+        const supplierList = Array.isArray(sup.data) ? sup.data : [];
+        const productList = Array.isArray(prod.data) ? prod.data : [];
         setError(null);
-        setPurchases(Array.isArray(pur.data) ? pur.data : []);
-        setSuppliers(Array.isArray(sup.data) ? sup.data : []);
-        setProducts(Array.isArray(prod.data) ? prod.data : []);
+        setPurchases(resolved.items);
+        setMeta(resolved.meta);
+        setSuppliers(supplierList);
+        setProducts(productList);
+        setQueryCache<PurchasesCacheEntry>(cacheKey, {
+          purchases: resolved.items,
+          meta: resolved.meta,
+          suppliers: supplierList,
+          products: productList,
+        });
       } catch (err) {
         const isAuth = err instanceof ApiError && err.status === 401;
         setError({
-          msg: err instanceof Error ? err.message : "Failed to load purchases.",
+          msg: getActionErrorMessage(err, "Failed to load purchases."),
           auth: isAuth,
         });
       } finally {
@@ -163,32 +236,62 @@ function PurchasesPageContent() {
         setRefreshing(false);
       }
     },
-    [supplierFilter, dateBounds]
+    [supplierFilter, dateBounds, debouncedSearch, page, pageSize, cacheKey]
   );
 
   useEffect(() => {
     let active = true;
+    const cached = getQueryCache<PurchasesCacheEntry>(cacheKey);
+    if (cached) {
+      queueMicrotask(() => {
+        if (!active) return;
+        setPurchases(cached.purchases);
+        setMeta(cached.meta);
+        setSuppliers(cached.suppliers);
+        setProducts(cached.products);
+        setLoading(false);
+      });
+    }
     Promise.all([
       purchaseService.getAll({
         supplierId: supplierFilter || undefined,
         startDate: dateBounds.startIso,
         endDate: dateBounds.endIso,
+        search: debouncedSearch || undefined,
+        page,
+        limit: pageSize,
       }),
-      supplierService.getAll(),
-      productService.getAll(),
+      supplierService.getAll({ limit: 100 }),
+      productService.getAll({ limit: 100 }),
     ])
       .then(([pur, sup, prod]) => {
         if (!active) return;
+        const rawList = Array.isArray(pur.data) ? pur.data : [];
+        const resolved = resolvePaginatedList(
+          rawList,
+          pur.meta,
+          page,
+          pageSize
+        );
+        const supplierList = Array.isArray(sup.data) ? sup.data : [];
+        const productList = Array.isArray(prod.data) ? prod.data : [];
         setError(null);
-        setPurchases(Array.isArray(pur.data) ? pur.data : []);
-        setSuppliers(Array.isArray(sup.data) ? sup.data : []);
-        setProducts(Array.isArray(prod.data) ? prod.data : []);
+        setPurchases(resolved.items);
+        setMeta(resolved.meta);
+        setSuppliers(supplierList);
+        setProducts(productList);
+        setQueryCache<PurchasesCacheEntry>(cacheKey, {
+          purchases: resolved.items,
+          meta: resolved.meta,
+          suppliers: supplierList,
+          products: productList,
+        });
       })
       .catch((err) => {
         if (!active) return;
         const isAuth = err instanceof ApiError && err.status === 401;
         setError({
-          msg: err instanceof Error ? err.message : "Failed to load purchases.",
+          msg: getActionErrorMessage(err, "Failed to load purchases."),
           auth: isAuth,
         });
       })
@@ -198,7 +301,7 @@ function PurchasesPageContent() {
     return () => {
       active = false;
     };
-  }, [supplierFilter, dateBounds]);
+  }, [supplierFilter, dateBounds, debouncedSearch, page, pageSize, cacheKey]);
 
   const handleInspect = async (id: string) => {
     setInspectLoading(true);
@@ -341,11 +444,13 @@ function PurchasesPageContent() {
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitLockRef.current || submitting) return;
     if (!supplierId) {
       toast.error("Select a supplier first.");
       return;
     }
 
+    submitLockRef.current = true;
     setSubmitting(true);
     try {
       const res = await purchaseService.create({
@@ -365,6 +470,13 @@ function PurchasesPageContent() {
             : undefined,
         })),
       });
+      const matchedSupplier = suppliers.find((s) => s.id === supplierId);
+      const createdOrder: PurchaseOrder = {
+        ...res.data,
+        supplier: res.data.supplier ?? matchedSupplier,
+      };
+      setPurchases((prev) => [createdOrder, ...prev]);
+      setMeta((prev) => ({ ...prev, total: prev.total + 1 }));
       setInvoiceNumber("");
       setNotes("");
       setDraftItems([{ ...EMPTY_ITEM }]);
@@ -374,12 +486,11 @@ function PurchasesPageContent() {
           (res.data.items?.length ?? draftItems.length) === 1 ? "" : "s"
         } added to stock).`
       );
-      await fetchAll(true);
+      void fetchAll(true);
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to save purchase."
-      );
+      toast.error(getActionErrorMessage(err, "Failed to save purchase."));
     } finally {
+      submitLockRef.current = false;
       setSubmitting(false);
     }
   };
@@ -404,10 +515,10 @@ function PurchasesPageContent() {
     );
     return {
       totalSpend,
-      orderCount: purchases.length,
+      orderCount: meta.total > 0 ? meta.total : purchases.length,
       totalUnits,
     };
-  }, [purchases]);
+  }, [purchases, meta.total]);
 
   return (
     <AppShell
@@ -447,26 +558,20 @@ function PurchasesPageContent() {
         />
       )}
 
-      {/* Dynamic KPI Strip (Total Purchase Spend restricted to OWNER) */}
-      <div
-        className={`grid gap-3 sm:gap-4 ${
-          isOwner ? "grid-cols-2 sm:grid-cols-3" : "grid-cols-2"
-        }`}
-      >
-        {isOwner && (
-          <div className="col-span-2 sm:col-span-1 gsap-bento-card rounded-[20px] sm:rounded-[22px] bg-gradient-to-br from-[#0A7843] to-[#086336] p-4 sm:p-5 text-white shadow-[0_8px_20px_rgba(13,122,71,0.2)]">
-            <p className="text-[11.5px] font-medium text-emerald-100/85">
-              Total Purchase Spend
-            </p>
-            <div className="mt-1.5 text-[22px] sm:text-[26px] font-bold">
-              <AnimatedNumber
-                value={stats.totalSpend}
-                decimals={2}
-                prefix="৳"
-              />
-            </div>
+      {/* Dynamic KPI Strip */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
+        <div className="col-span-2 sm:col-span-1 gsap-bento-card rounded-[20px] sm:rounded-[22px] bg-gradient-to-br from-[#0A7843] to-[#086336] p-4 sm:p-5 text-white shadow-[0_8px_20px_rgba(13,122,71,0.2)]">
+          <p className="text-[11.5px] font-medium text-emerald-100/85">
+            Total Purchase Spend
+          </p>
+          <div className="mt-1.5 text-[22px] sm:text-[26px] font-bold">
+            <AnimatedNumber
+              value={stats.totalSpend}
+              decimals={2}
+              prefix="৳"
+            />
           </div>
-        )}
+        </div>
         <div className="gsap-bento-card bento-card p-3.5 sm:p-5">
           <p className="text-[11px] sm:text-[11.5px] font-medium text-zinc-400">
             Purchase Orders
@@ -846,9 +951,10 @@ function PurchasesPageContent() {
               <button
                 type="submit"
                 disabled={submitting}
-                className="rounded-full bg-[#0D7A47] px-5 py-2 text-xs font-semibold text-white hover:bg-[#096138] disabled:opacity-60 cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#0D7A47] px-5 py-2 text-xs font-semibold text-white hover:bg-[#096138] disabled:opacity-60 cursor-pointer"
               >
-                {submitting ? "Saving..." : "Save Purchase"}
+                {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                <span>{submitting ? "Saving..." : "Save Purchase"}</span>
               </button>
             </div>
           </div>
@@ -921,15 +1027,13 @@ function PurchasesPageContent() {
                     <span>Recorded By: {inspectedPurchase.createdBy.name}</span>
                   </p>
                 )}
-                {isOwner && (
-                  <p className="font-bold text-[#0D7A47] text-sm pt-0.5 tabular-nums">
-                    Total: ৳
-                    {Number(inspectedPurchase.totalAmount).toLocaleString(
-                      "en-US",
-                      { minimumFractionDigits: 2 }
-                    )}
-                  </p>
-                )}
+                <p className="font-bold text-[#0D7A47] text-sm pt-0.5 tabular-nums">
+                  Total: ৳
+                  {Number(inspectedPurchase.totalAmount).toLocaleString(
+                    "en-US",
+                    { minimumFractionDigits: 2 }
+                  )}
+                </p>
               </div>
             </div>
 
@@ -978,14 +1082,12 @@ function PurchasesPageContent() {
                         </span>
                       </div>
                     </div>
-                    {isOwner && (
-                      <span className="font-semibold text-zinc-900 tabular-nums shrink-0">
-                        ৳
-                        {Number(unit.purchasePrice).toLocaleString("en-US", {
-                          minimumFractionDigits: 2,
-                        })}
-                      </span>
-                    )}
+                    <span className="font-semibold text-zinc-900 tabular-nums shrink-0">
+                      ৳
+                      {Number(unit.purchasePrice).toLocaleString("en-US", {
+                        minimumFractionDigits: 2,
+                      })}
+                    </span>
                   </div>
                 ))}
               </div>
@@ -996,33 +1098,57 @@ function PurchasesPageContent() {
 
       {/* Purchases List + Server-Side Filters */}
       <div className="gsap-bento-card bento-card p-4 sm:p-6">
-        <div className="flex items-center justify-between gap-2 pb-4 border-b border-zinc-100">
-          <select
-            value={supplierFilter}
-            onChange={(e) => setSupplierFilter(e.target.value)}
-            aria-label="Filter by supplier"
-            className="w-[112px] sm:w-36 shrink-0 rounded-full border border-zinc-200/80 bg-[#F5F6F8] px-2.5 py-1 sm:py-1.5 text-[11px] sm:text-xs font-medium text-zinc-700 outline-none focus:border-[#0D7A47] truncate"
-          >
-            <option value="">All Suppliers</option>
-            {suppliers.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </select>
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-zinc-100">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
+            <div className="flex items-center gap-1.5 rounded-full bg-[#F5F6F8] px-3 py-1 sm:py-1.5 border border-zinc-200/70 min-w-0 flex-1 sm:max-w-[220px]">
+              <Search className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setPage(1);
+                }}
+                placeholder="Search invoice or supplier..."
+                className="flex-1 bg-transparent text-xs text-zinc-800 outline-none min-w-0"
+              />
+            </div>
+            <select
+              value={supplierFilter}
+              onChange={(e) => {
+                setSupplierFilter(e.target.value);
+                setPage(1);
+              }}
+              aria-label="Filter by supplier"
+              className="w-[112px] sm:w-36 shrink-0 rounded-full border border-zinc-200/80 bg-[#F5F6F8] px-2.5 py-1 sm:py-1.5 text-[11px] sm:text-xs font-medium text-zinc-700 outline-none focus:border-[#0D7A47] truncate"
+            >
+              <option value="">All Suppliers</option>
+              {suppliers.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+          </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
             <input
               type="date"
               value={filterDate}
-              onChange={(e) => setFilterDate(e.target.value)}
+              onChange={(e) => {
+                setFilterDate(e.target.value);
+                setPage(1);
+              }}
               aria-label="Filter by date"
               className="w-[122px] sm:w-auto rounded-full border border-zinc-200/80 bg-[#F5F6F8] px-2.5 sm:px-3 py-1 sm:py-1.5 text-[11px] sm:text-xs text-zinc-700 outline-none focus:border-[#0D7A47]"
             />
             {filterDate && (
               <button
                 type="button"
-                onClick={() => setFilterDate("")}
+                onClick={() => {
+                  setFilterDate("");
+                  setPage(1);
+                }}
                 aria-label="Clear date filter"
                 className="rounded-full px-2 py-1 text-[11px] font-medium text-zinc-500 hover:bg-zinc-100 hover:text-zinc-800 cursor-pointer"
               >
@@ -1059,14 +1185,12 @@ function PurchasesPageContent() {
                     </p>
                   </div>
                   <div className="text-right shrink-0 ml-2">
-                    {isOwner && (
-                      <p className="text-[13px] font-semibold text-zinc-900 tabular-nums">
-                        ৳
-                        {Number(p.totalAmount).toLocaleString("en-US", {
-                          minimumFractionDigits: 2,
-                        })}
-                      </p>
-                    )}
+                    <p className="text-[13px] font-semibold text-zinc-900 tabular-nums">
+                      ৳
+                      {Number(p.totalAmount).toLocaleString("en-US", {
+                        minimumFractionDigits: 2,
+                      })}
+                    </p>
                     <p className="text-[11px] text-zinc-400">
                       {new Date(p.purchaseDate).toLocaleDateString()}
                     </p>
@@ -1086,17 +1210,17 @@ function PurchasesPageContent() {
                 <th className="pb-3">Supplier</th>
                 <th className="pb-3">Units</th>
                 <th className="pb-3">Date</th>
-                {isOwner && <th className="pb-3 text-right">Total Cost</th>}
+                <th className="pb-3 text-right">Total Cost</th>
                 <th className="pb-3 text-right">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-100">
               {loading ? (
-                <TableRowsSkeleton rows={6} cols={isOwner ? 6 : 5} />
+                <TableRowsSkeleton rows={6} cols={6} />
               ) : purchases.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={isOwner ? 6 : 5}
+                    colSpan={6}
                     className="py-8 text-center text-sm text-zinc-400"
                   >
                     No purchase orders match your filters.
@@ -1130,14 +1254,12 @@ function PurchasesPageContent() {
                       <td className="py-3 pr-4 text-xs text-zinc-500">
                         {new Date(p.purchaseDate).toLocaleDateString()}
                       </td>
-                      {isOwner && (
-                        <td className="py-3 pr-4 text-right text-[13px] font-semibold text-zinc-900 tabular-nums">
-                          ৳
-                          {Number(p.totalAmount).toLocaleString("en-US", {
-                            minimumFractionDigits: 2,
-                          })}
-                        </td>
-                      )}
+                      <td className="py-3 pr-4 text-right text-[13px] font-semibold text-zinc-900 tabular-nums">
+                        ৳
+                        {Number(p.totalAmount).toLocaleString("en-US", {
+                          minimumFractionDigits: 2,
+                        })}
+                      </td>
                       <td
                         className="py-3 text-right"
                         onClick={(e) => e.stopPropagation()}
@@ -1159,6 +1281,18 @@ function PurchasesPageContent() {
             </tbody>
           </table>
         </div>
+
+        {!loading && meta.total > 0 && (
+          <PaginationControls
+            meta={meta}
+            onPageChange={setPage}
+            onLimitChange={(nextLimit) => {
+              setPageSize(nextLimit);
+              setPage(1);
+            }}
+            itemLabel="purchases"
+          />
+        )}
       </div>
     </AppShell>
   );

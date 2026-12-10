@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
-import { useAuth } from "@/components/auth/AuthContext";
 import { useRouteNavigation } from "@/components/layout/WorkspaceLayout";
 import {
   LayoutGrid,
@@ -35,18 +34,13 @@ const MOBILE_NAV_ROUTES = [
 
 export function MobileBottomNav() {
   const pathname = usePathname();
-  const { isOwner } = useAuth();
   const { pendingNav, startNavigation } = useRouteNavigation();
   const activeHref =
     pendingNav && pendingNav.fromPath === pathname
       ? pendingNav.href.split("?")[0].split("#")[0] || "/"
       : null;
   const activeRef = useRef<HTMLAnchorElement>(null);
-  const visibleRoutes = isOwner
-    ? MOBILE_NAV_ROUTES
-    : MOBILE_NAV_ROUTES.filter(
-        (tab) => tab.href !== "/reports" && tab.href !== "/expenses"
-      );
+  const visibleRoutes = MOBILE_NAV_ROUTES;
 
   useEffect(() => {
     const rafId = requestAnimationFrame(() => {

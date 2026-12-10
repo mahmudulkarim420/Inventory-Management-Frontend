@@ -8,7 +8,7 @@ import {
   setStoredUserProfile,
 } from "@/lib/api";
 
-export type UserRole = "OWNER" | "STAFF";
+export type UserRole = "OWNER";
 export type ProductCondition = "NEW" | "USED";
 export type ItemStatus = "AVAILABLE" | "SOLD" | "DAMAGED";
 export type PaymentMethod = "CASH" | "BKASH" | "NAGAD" | "BANK" | "CARD";
@@ -287,14 +287,27 @@ export const authService = {
   },
 };
 
+function appendPagination(
+  params: URLSearchParams,
+  filters?: { page?: number; limit?: number }
+) {
+  if (filters?.page) params.set("page", String(filters.page));
+  if (filters?.limit) params.set("limit", String(filters.limit));
+}
+
 export const productService = {
-  getAll(filters?: { search?: string; category?: string } | string) {
+  getAll(
+    filters?:
+      | { search?: string; category?: string; page?: number; limit?: number }
+      | string
+  ) {
     if (typeof filters === "string") {
       return apiFetch<Product[]>(`/products${filters}`);
     }
     const params = new URLSearchParams();
     if (filters?.search) params.set("search", filters.search);
     if (filters?.category) params.set("category", filters.category);
+    appendPagination(params, filters);
     const qs = params.toString() ? `?${params.toString()}` : "";
     return apiFetch<Product[]>(`/products${qs}`);
   },
@@ -343,6 +356,8 @@ export const inventoryService = {
           condition?: ProductCondition;
           status?: ItemStatus;
           search?: string;
+          page?: number;
+          limit?: number;
         }
       | string
   ) {
@@ -354,6 +369,7 @@ export const inventoryService = {
     if (filters?.condition) params.set("condition", filters.condition);
     if (filters?.status) params.set("status", filters.status);
     if (filters?.search) params.set("search", filters.search);
+    appendPagination(params, filters);
     const qs = params.toString() ? `?${params.toString()}` : "";
     return apiFetch<InventoryUnit[]>(`/inventory${qs}`);
   },
@@ -371,8 +387,16 @@ export const inventoryService = {
 };
 
 export const supplierService = {
-  getAll(search?: string) {
-    const qs = search ? `?search=${encodeURIComponent(search)}` : "";
+  getAll(
+    filters?: { search?: string; page?: number; limit?: number } | string
+  ) {
+    if (typeof filters === "string") {
+      return apiFetch<Supplier[]>(`/suppliers?search=${encodeURIComponent(filters)}`);
+    }
+    const params = new URLSearchParams();
+    if (filters?.search) params.set("search", filters.search);
+    appendPagination(params, filters);
+    const qs = params.toString() ? `?${params.toString()}` : "";
     return apiFetch<Supplier[]>(`/suppliers${qs}`);
   },
   getById(id: string) {
@@ -411,8 +435,19 @@ export const supplierService = {
 };
 
 export const customerService = {
-  getAll(search?: string) {
-    const qs = search ? `?search=${encodeURIComponent(search)}` : "";
+  getAll(
+    filters?:
+      | { search?: string; hasDueOnly?: boolean; page?: number; limit?: number }
+      | string
+  ) {
+    if (typeof filters === "string") {
+      return apiFetch<Customer[]>(`/customers?search=${encodeURIComponent(filters)}`);
+    }
+    const params = new URLSearchParams();
+    if (filters?.search) params.set("search", filters.search);
+    if (filters?.hasDueOnly) params.set("hasDueOnly", "true");
+    appendPagination(params, filters);
+    const qs = params.toString() ? `?${params.toString()}` : "";
     return apiFetch<Customer[]>(`/customers${qs}`);
   },
   getById(id: string) {
@@ -459,11 +494,16 @@ export const purchaseService = {
     supplierId?: string;
     startDate?: string;
     endDate?: string;
+    search?: string;
+    page?: number;
+    limit?: number;
   }) {
     const params = new URLSearchParams();
     if (filters?.supplierId) params.set("supplierId", filters.supplierId);
     if (filters?.startDate) params.set("startDate", filters.startDate);
     if (filters?.endDate) params.set("endDate", filters.endDate);
+    if (filters?.search) params.set("search", filters.search);
+    appendPagination(params, filters);
     const qs = params.toString() ? `?${params.toString()}` : "";
     return apiFetch<PurchaseOrder[]>(`/purchases${qs}`);
   },
@@ -496,12 +536,17 @@ export const saleService = {
     dueOnly?: boolean;
     startDate?: string;
     endDate?: string;
+    search?: string;
+    page?: number;
+    limit?: number;
   }) {
     const params = new URLSearchParams();
     if (filters?.customerId) params.set("customerId", filters.customerId);
     if (filters?.dueOnly) params.set("dueOnly", "true");
     if (filters?.startDate) params.set("startDate", filters.startDate);
     if (filters?.endDate) params.set("endDate", filters.endDate);
+    if (filters?.search) params.set("search", filters.search);
+    appendPagination(params, filters);
     const qs = params.toString() ? `?${params.toString()}` : "";
     return apiFetch<SaleInvoice[]>(`/sales${qs}`);
   },
@@ -525,10 +570,20 @@ export const saleService = {
 };
 
 export const paymentService = {
-  getAll(filters?: { customerId?: string; saleId?: string }) {
+  getAll(filters?: {
+    customerId?: string;
+    saleId?: string;
+    paymentMethod?: PaymentMethod;
+    search?: string;
+    page?: number;
+    limit?: number;
+  }) {
     const params = new URLSearchParams();
     if (filters?.customerId) params.set("customerId", filters.customerId);
     if (filters?.saleId) params.set("saleId", filters.saleId);
+    if (filters?.paymentMethod) params.set("paymentMethod", filters.paymentMethod);
+    if (filters?.search) params.set("search", filters.search);
+    appendPagination(params, filters);
     const qs = params.toString() ? `?${params.toString()}` : "";
     return apiFetch<PaymentRecord[]>(`/payments${qs}`);
   },
@@ -554,11 +609,16 @@ export const expenseService = {
     category?: string;
     startDate?: string;
     endDate?: string;
+    search?: string;
+    page?: number;
+    limit?: number;
   }) {
     const params = new URLSearchParams();
     if (filters?.category) params.set("category", filters.category);
     if (filters?.startDate) params.set("startDate", filters.startDate);
     if (filters?.endDate) params.set("endDate", filters.endDate);
+    if (filters?.search) params.set("search", filters.search);
+    appendPagination(params, filters);
     const qs = params.toString() ? `?${params.toString()}` : "";
     return apiFetch<ExpenseRecord[]>(`/expenses${qs}`);
   },

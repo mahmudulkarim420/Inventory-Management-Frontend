@@ -1,10 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   Calendar,
-  CheckCircle2,
+  Loader2,
   Plus,
   RefreshCw,
   Search,
@@ -14,13 +14,24 @@ import {
   X,
 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
-import { useAuth } from "@/components/auth/AuthGuard";
 import { AnimatedModal } from "@/components/ui/AnimatedModal";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { BackendNotice } from "@/components/ui/BackendNotice";
+import {
+  NormalizedPaginationMeta,
+  PaginationControls,
+  resolvePaginatedList,
+} from "@/components/ui/PaginationControls";
 import { ListRowsSkeleton } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/ToastProvider";
-import { ApiError } from "@/lib/api";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
+import {
+  ApiError,
+  buildQueryCacheKey,
+  getActionErrorMessage,
+  getQueryCache,
+  setQueryCache,
+} from "@/lib/api";
 import { ExpenseRecord, expenseService } from "@/services/backend";
 
 const DEFAULT_CATEGORIES = [
@@ -45,28 +56,46 @@ function mergeCategories(
   return Array.from(set);
 }
 
+interface ExpensesCacheEntry {
+  expenses: ExpenseRecord[];
+  meta: NormalizedPaginationMeta;
+  knownCategories: string[];
+}
+
 export default function ExpensesPage() {
   const toast = useToast();
-  const { isOwner, loading: authLoading } = useAuth();
 
-  const [expenses, setExpenses] = useState<ExpenseRecord[]>([]);
-  const [knownCategories, setKnownCategories] = useState<string[]>([
-    ...DEFAULT_CATEGORIES,
-  ]);
-  const [loading, setLoading] = useState(true);
+  const initialCache = getQueryCache<ExpensesCacheEntry>(
+    buildQueryCacheKey("expenses", { page: 1, limit: 10 })
+  );
+
+  const [expenses, setExpenses] = useState<ExpenseRecord[]>(
+    () => initialCache?.expenses ?? []
+  );
+  const [meta, setMeta] = useState<NormalizedPaginationMeta>(
+    () => initialCache?.meta ?? { page: 1, limit: 10, total: 0, totalPages: 1 }
+  );
+  const [knownCategories, setKnownCategories] = useState<string[]>(
+    () => initialCache?.knownCategories ?? [...DEFAULT_CATEGORIES]
+  );
+  const [loading, setLoading] = useState(() => !initialCache);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<{ msg: string; auth: boolean } | null>(
     null
   );
 
-  // Filters synced with backend query params (?category=&startDate=&endDate=)
+  // Filters synced with backend query params (?category=&startDate=&endDate=&search=&page=&limit=)
   const [categoryFilter, setCategoryFilter] = useState<string>("ALL");
   const [filterDate, setFilterDate] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
+  const debouncedSearch = useDebouncedValue(searchQuery.trim(), 300);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
-  // Create form state (shared by OWNER modal & STAFF dedicated entry card)
+  // Create form state
   const [showForm, setShowForm] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const submitLockRef = useRef(false);
   const [title, setTitle] = useState("");
   const [category, setCategory] = useState("RENT");
   const [amount, setAmount] = useState("");
@@ -74,11 +103,11 @@ export default function ExpensesPage() {
     new Date().toISOString().slice(0, 10)
   );
   const [notes, setNotes] = useState("");
-  const [lastRecorded, setLastRecorded] = useState<ExpenseRecord | null>(null);
 
-  // Delete confirmation modal (OWNER only)
+  // Delete confirmation modal
   const [deleteTarget, setDeleteTarget] = useState<ExpenseRecord | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const deleteLockRef = useRef(false);
 
   const activeFilters = useMemo(() => {
     const startIso = filterDate
@@ -91,24 +120,39 @@ export default function ExpensesPage() {
       category: categoryFilter !== "ALL" ? categoryFilter : undefined,
       startDate: startIso,
       endDate: endIso,
+      search: debouncedSearch || undefined,
+      page,
+      limit: pageSize,
     };
-  }, [categoryFilter, filterDate]);
+  }, [categoryFilter, filterDate, debouncedSearch, page, pageSize]);
+
+  const cacheKey = useMemo(
+    () => buildQueryCacheKey("expenses", activeFilters),
+    [activeFilters]
+  );
 
   const fetchExpenses = useCallback(
     async (silent = false) => {
-      if (!isOwner) return;
       if (!silent) setRefreshing(true);
       try {
         const res = await expenseService.getAll(activeFilters);
         const list = Array.isArray(res.data) ? res.data : [];
+        const resolved = resolvePaginatedList(list, res.meta, page, pageSize);
+        const mergedCats = mergeCategories(knownCategories, list);
         setError(null);
-        setExpenses(list);
-        setKnownCategories((prev) => mergeCategories(prev, list));
+        setExpenses(resolved.items);
+        setMeta(resolved.meta);
+        setKnownCategories(mergedCats);
+        setQueryCache<ExpensesCacheEntry>(cacheKey, {
+          expenses: resolved.items,
+          meta: resolved.meta,
+          knownCategories: mergedCats,
+        });
       } catch (err) {
         const isAuth =
           err instanceof ApiError && (err.status === 401 || err.status === 403);
         setError({
-          msg: err instanceof Error ? err.message : "Failed to load expenses.",
+          msg: getActionErrorMessage(err, "Failed to load expenses."),
           auth: isAuth,
         });
       } finally {
@@ -116,27 +160,46 @@ export default function ExpensesPage() {
         setRefreshing(false);
       }
     },
-    [activeFilters, isOwner]
+    [activeFilters, page, pageSize, knownCategories, cacheKey]
   );
 
   useEffect(() => {
-    if (authLoading || !isOwner) return;
     let active = true;
+    const cached = getQueryCache<ExpensesCacheEntry>(cacheKey);
+    if (cached) {
+      queueMicrotask(() => {
+        if (!active) return;
+        setExpenses(cached.expenses);
+        setMeta(cached.meta);
+        setKnownCategories(cached.knownCategories);
+        setLoading(false);
+      });
+    }
     expenseService
       .getAll(activeFilters)
       .then((res) => {
         if (!active) return;
         const list = Array.isArray(res.data) ? res.data : [];
+        const resolved = resolvePaginatedList(list, res.meta, page, pageSize);
         setError(null);
-        setExpenses(list);
-        setKnownCategories((prev) => mergeCategories(prev, list));
+        setExpenses(resolved.items);
+        setMeta(resolved.meta);
+        setKnownCategories((prev) => {
+          const merged = mergeCategories(prev, list);
+          setQueryCache<ExpensesCacheEntry>(cacheKey, {
+            expenses: resolved.items,
+            meta: resolved.meta,
+            knownCategories: merged,
+          });
+          return merged;
+        });
       })
       .catch((err) => {
         if (!active) return;
         const isAuth =
           err instanceof ApiError && (err.status === 401 || err.status === 403);
         setError({
-          msg: err instanceof Error ? err.message : "Failed to load expenses.",
+          msg: getActionErrorMessage(err, "Failed to load expenses."),
           auth: isAuth,
         });
       })
@@ -146,7 +209,7 @@ export default function ExpensesPage() {
     return () => {
       active = false;
     };
-  }, [activeFilters, authLoading, isOwner]);
+  }, [activeFilters, page, pageSize, cacheKey]);
 
   const openCreateModal = () => {
     setTitle("");
@@ -159,6 +222,7 @@ export default function ExpensesPage() {
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitLockRef.current || submitting) return;
     const numericAmount = Number(amount);
     if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
       toast.error("Amount must be greater than 0.");
@@ -170,6 +234,7 @@ export default function ExpensesPage() {
       return;
     }
 
+    submitLockRef.current = true;
     setSubmitting(true);
     try {
       const res = await expenseService.create({
@@ -181,52 +246,50 @@ export default function ExpensesPage() {
           : undefined,
         notes: notes.trim() || undefined,
       });
-      setLastRecorded(res.data);
+      setExpenses((prev) => [res.data, ...prev]);
+      setMeta((prev) => ({ ...prev, total: prev.total + 1 }));
       setTitle("");
       setAmount("");
       setNotes("");
       setShowForm(false);
       setKnownCategories((prev) => mergeCategories(prev, [res.data]));
       toast.success(`Recorded expense "${res.data.title}".`);
-      if (isOwner) {
-        await fetchExpenses(true);
-      }
+      void fetchExpenses(true);
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to record expense."
-      );
+      toast.error(getActionErrorMessage(err, "Failed to record expense."));
     } finally {
+      submitLockRef.current = false;
       setSubmitting(false);
     }
   };
 
   const confirmDelete = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || deleteLockRef.current || deleting) return;
+    const target = deleteTarget;
+    const previousExpenses = expenses;
+    const previousMeta = meta;
+
+    deleteLockRef.current = true;
     setDeleting(true);
+    setExpenses((prev) => prev.filter((x) => x.id !== target.id));
+    setMeta((prev) => ({ ...prev, total: Math.max(0, prev.total - 1) }));
+    setDeleteTarget(null);
+
     try {
-      await expenseService.remove(deleteTarget.id);
-      setExpenses((prev) => prev.filter((x) => x.id !== deleteTarget.id));
-      toast.success(`Deleted expense "${deleteTarget.title}".`);
-      setDeleteTarget(null);
+      await expenseService.remove(target.id);
+      toast.success(`Deleted expense "${target.title}".`);
+      void fetchExpenses(true);
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Delete requires OWNER role."
-      );
+      setExpenses(previousExpenses);
+      setMeta(previousMeta);
+      toast.error(getActionErrorMessage(err, "Failed to delete expense."));
     } finally {
+      deleteLockRef.current = false;
       setDeleting(false);
     }
   };
 
-  const visibleExpenses = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return expenses;
-    return expenses.filter(
-      (exp) =>
-        exp.title.toLowerCase().includes(q) ||
-        exp.category.toLowerCase().includes(q) ||
-        (exp.notes ? exp.notes.toLowerCase().includes(q) : false)
-    );
-  }, [expenses, searchQuery]);
+  const visibleExpenses = expenses;
 
   const categoryOptions = useMemo(
     () => ["ALL", ...knownCategories],
@@ -264,6 +327,7 @@ export default function ExpensesPage() {
     setCategoryFilter("ALL");
     setFilterDate("");
     setSearchQuery("");
+    setPage(1);
   };
 
   const expenseFormFields = (
@@ -364,35 +428,32 @@ export default function ExpensesPage() {
       subtitle="Track shop operating costs, utility bills, rent, and overhead expenses"
       inlineActionsOnMobile
       actions={
-        isOwner ? (
-          <div className="flex items-center gap-1.5 sm:gap-2">
-            <button
-              type="button"
-              onClick={() => void fetchExpenses()}
-              disabled={refreshing}
-              aria-label="Refresh expenses"
-              title="Refresh expenses"
-              className="inline-flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-full border border-zinc-200/80 bg-white text-zinc-600 hover:bg-zinc-50 disabled:opacity-60 cursor-pointer"
-            >
-              <RefreshCw
-                className={`h-3.5 w-3.5 sm:h-4 sm:w-4 ${refreshing ? "animate-spin text-[#0D7A47]" : ""}`}
-              />
-            </button>
-            <button
-              type="button"
-              onClick={openCreateModal}
-              className="inline-flex shrink-0 items-center gap-1 sm:gap-1.5 rounded-full bg-[#0D7A47] px-3 py-1.5 sm:px-4 sm:py-2 text-[11.5px] sm:text-[13px] font-semibold text-white hover:bg-[#096138] cursor-pointer whitespace-nowrap"
-            >
-              <Plus className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-              <span>Add Expense</span>
-            </button>
-          </div>
-        ) : undefined
+        <div className="flex items-center gap-1.5 sm:gap-2">
+          <button
+            type="button"
+            onClick={() => void fetchExpenses()}
+            disabled={refreshing}
+            aria-label="Refresh expenses"
+            title="Refresh expenses"
+            className="inline-flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-full border border-zinc-200/80 bg-white text-zinc-600 hover:bg-zinc-50 disabled:opacity-60 cursor-pointer"
+          >
+            <RefreshCw
+              className={`h-3.5 w-3.5 sm:h-4 sm:w-4 ${refreshing ? "animate-spin text-[#0D7A47]" : ""}`}
+            />
+          </button>
+          <button
+            type="button"
+            onClick={openCreateModal}
+            className="inline-flex shrink-0 items-center gap-1 sm:gap-1.5 rounded-full bg-[#0D7A47] px-3 py-1.5 sm:px-4 sm:py-2 text-[11.5px] sm:text-[13px] font-semibold text-white hover:bg-[#096138] cursor-pointer whitespace-nowrap"
+          >
+            <Plus className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+            <span>Add Expense</span>
+          </button>
+        </div>
       }
     >
-      {isOwner ? (
-        <>
-          {error && (
+      <>
+        {error && (
             <BackendNotice
               message={error.msg}
               isAuthError={error.auth}
@@ -400,7 +461,7 @@ export default function ExpensesPage() {
             />
           )}
 
-          {/* Live KPI Strip (OWNER) */}
+          {/* Live KPI Strip */}
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-5">
             <div className="col-span-2 sm:col-span-1 gsap-bento-card rounded-[20px] sm:rounded-[24px] bg-gradient-to-br from-[#0A7843] to-[#086336] p-4 sm:p-5 text-white">
               <p className="text-[11.5px] sm:text-xs font-medium text-emerald-100/85">
@@ -416,7 +477,9 @@ export default function ExpensesPage() {
                   Expense Entries
                 </p>
                 <div className="mt-1.5 sm:mt-2 text-[22px] sm:text-[30px] font-bold text-zinc-900">
-                  <AnimatedNumber value={visibleExpenses.length} />
+                  <AnimatedNumber
+                    value={meta.total > 0 ? meta.total : visibleExpenses.length}
+                  />
                 </div>
               </div>
               <span className="flex h-9 w-9 sm:h-12 sm:w-12 shrink-0 items-center justify-center rounded-xl sm:rounded-2xl bg-[#E7F4ED] text-[#0D7A47]">
@@ -446,7 +509,7 @@ export default function ExpensesPage() {
             </div>
           </div>
 
-          {/* Add Expense Modal (OWNER) */}
+          {/* Add Expense Modal */}
           <AnimatedModal
             open={showForm}
             onClose={() => setShowForm(false)}
@@ -467,15 +530,16 @@ export default function ExpensesPage() {
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="rounded-full bg-[#0D7A47] px-5 py-2 text-xs font-semibold text-white hover:bg-[#096138] disabled:opacity-60 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[#0D7A47] px-5 py-2 text-xs font-semibold text-white hover:bg-[#096138] disabled:opacity-60 cursor-pointer"
                 >
-                  {submitting ? "Saving..." : "Save Expense"}
+                  {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                  <span>{submitting ? "Saving..." : "Save Expense"}</span>
                 </button>
               </div>
             </form>
           </AnimatedModal>
 
-          {/* Delete Confirmation Modal (OWNER) */}
+          {/* Delete Confirmation Modal */}
           <AnimatedModal
             open={Boolean(deleteTarget)}
             onClose={() => setDeleteTarget(null)}
@@ -509,9 +573,10 @@ export default function ExpensesPage() {
                     type="button"
                     disabled={deleting}
                     onClick={() => void confirmDelete()}
-                    className="rounded-full bg-red-600 px-5 py-2 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-60 cursor-pointer"
+                    className="inline-flex items-center gap-1.5 rounded-full bg-red-600 px-5 py-2 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-60 cursor-pointer"
                   >
-                    {deleting ? "Deleting..." : "Delete Expense"}
+                    {deleting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                    <span>{deleting ? "Deleting..." : "Delete Expense"}</span>
                   </button>
                 </div>
               </div>
@@ -528,7 +593,10 @@ export default function ExpensesPage() {
                     <button
                       key={cat}
                       type="button"
-                      onClick={() => setCategoryFilter(cat)}
+                      onClick={() => {
+                        setCategoryFilter(cat);
+                        setPage(1);
+                      }}
                       className={`rounded-full px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
                         categoryFilter === cat
                           ? "bg-[#0D7A47] text-white"
@@ -547,7 +615,10 @@ export default function ExpensesPage() {
                     <input
                       type="text"
                       value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
+                      onChange={(e) => {
+                        setSearchQuery(e.target.value);
+                        setPage(1);
+                      }}
                       placeholder="Search..."
                       aria-label="Filter expense title or notes"
                       className="flex-1 bg-transparent text-xs text-zinc-800 outline-none min-w-0"
@@ -572,7 +643,10 @@ export default function ExpensesPage() {
                       )}
                       <select
                         value={categoryFilter}
-                        onChange={(e) => setCategoryFilter(e.target.value)}
+                        onChange={(e) => {
+                          setCategoryFilter(e.target.value);
+                          setPage(1);
+                        }}
                         aria-label="Filter by category"
                         title="Filter by category"
                         className="absolute inset-0 h-full w-full opacity-0 cursor-pointer"
@@ -602,7 +676,10 @@ export default function ExpensesPage() {
                       <input
                         type="date"
                         value={filterDate}
-                        onChange={(e) => setFilterDate(e.target.value)}
+                        onChange={(e) => {
+                          setFilterDate(e.target.value);
+                          setPage(1);
+                        }}
                         aria-label="Filter by date"
                         title="Filter by date"
                         className="absolute inset-0 h-full w-full opacity-0 cursor-pointer"
@@ -616,7 +693,10 @@ export default function ExpensesPage() {
                       type="date"
                       aria-label="Filter by date"
                       value={filterDate}
-                      onChange={(e) => setFilterDate(e.target.value)}
+                      onChange={(e) => {
+                        setFilterDate(e.target.value);
+                        setPage(1);
+                      }}
                       className="rounded-full border border-zinc-200 bg-[#FAFBFB] px-3 py-1.5 text-xs text-zinc-700 outline-none focus:border-[#0D7A47]"
                     />
                     {hasActiveFilters && (
@@ -637,7 +717,10 @@ export default function ExpensesPage() {
                   {categoryFilter !== "ALL" && (
                     <button
                       type="button"
-                      onClick={() => setCategoryFilter("ALL")}
+                      onClick={() => {
+                        setCategoryFilter("ALL");
+                        setPage(1);
+                      }}
                       className="inline-flex items-center gap-1 rounded-full bg-[#E7F4ED] px-2.5 py-0.5 text-[11px] font-medium text-[#0D7A47] cursor-pointer"
                     >
                       <span>{categoryFilter}</span>
@@ -647,7 +730,10 @@ export default function ExpensesPage() {
                   {filterDate && (
                     <button
                       type="button"
-                      onClick={() => setFilterDate("")}
+                      onClick={() => {
+                        setFilterDate("");
+                        setPage(1);
+                      }}
                       className="inline-flex items-center gap-1 rounded-full bg-[#E7F4ED] px-2.5 py-0.5 text-[11px] font-medium text-[#0D7A47] cursor-pointer"
                     >
                       <span>{filterDate}</span>
@@ -710,54 +796,20 @@ export default function ExpensesPage() {
                 ))
               )}
             </div>
-          </div>
-        </>
-      ) : (
-        /* Focused Expense Entry Card for STAFF (no GET/DELETE calls, avoids 403) */
-        <div className="gsap-bento-card bento-card p-5 sm:p-6 max-w-2xl space-y-5">
-          <div className="flex items-center gap-3 pb-4 border-b border-zinc-100">
-            <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#E7F4ED] text-[#0D7A47]">
-              <Wallet className="h-5 w-5" />
-            </span>
-            <div>
-              <h2 className="text-[16px] font-semibold text-zinc-900">
-                Record Shop Expense
-              </h2>
-              <p className="text-xs text-zinc-500">
-                Log daily operating expenses such as transport, utilities, or
-                supplies
-              </p>
-            </div>
-          </div>
 
-          {lastRecorded && (
-            <div className="flex items-center justify-between gap-3 rounded-2xl bg-[#EFF8F3] border border-emerald-200/80 px-4 py-3 text-xs text-[#0D7A47]">
-              <span className="flex items-center gap-2 font-medium">
-                <CheckCircle2 className="h-4 w-4 shrink-0" />
-                <span>
-                  Recorded &ldquo;{lastRecorded.title}&rdquo; (
-                  {lastRecorded.category}) — ৳
-                  {Number(lastRecorded.amount).toFixed(2)}
-                </span>
-              </span>
-            </div>
-          )}
-
-          <form onSubmit={handleCreate} className="space-y-4">
-            {expenseFormFields}
-            <div className="flex items-center justify-end pt-2">
-              <button
-                type="submit"
-                disabled={submitting}
-                className="inline-flex items-center gap-1.5 rounded-full bg-[#0D7A47] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#096138] disabled:opacity-60 cursor-pointer"
-              >
-                <Plus className="h-4 w-4" />
-                <span>{submitting ? "Recording..." : "Record Expense"}</span>
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
+            {!loading && meta.total > 0 && (
+              <PaginationControls
+                meta={meta}
+                onPageChange={setPage}
+                onLimitChange={(nextLimit) => {
+                  setPageSize(nextLimit);
+                  setPage(1);
+                }}
+                itemLabel="expenses"
+              />
+            )}
+          </div>
+      </>
     </AppShell>
   );
 }

@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import {
   ArrowRight,
   Calendar,
@@ -11,7 +10,6 @@ import {
   Layers,
   Printer,
   RefreshCw,
-  ShieldAlert,
   TrendingUp,
   X,
 } from "lucide-react";
@@ -54,9 +52,8 @@ export function ReportsDashboard({
   titleMuted = "Reports",
   subtitle = "Profit & Loss statement, stock valuation, cashflow, and cost breakdown",
 }: ReportsDashboardProps) {
-  const router = useRouter();
   const toast = useToast();
-  const { isOwner, loading: authLoading } = useAuth();
+  const { loading: authLoading } = useAuth();
 
   const [summary, setSummary] = useState<DashboardReportSummary | null>(null);
   const [pnl, setPnl] = useState<ProfitLossReport | null>(null);
@@ -81,13 +78,6 @@ export function ReportsDashboard({
         : undefined,
     };
   }, [startDate, endDate]);
-
-  // Redirect STAFF users cleanly away from Owner-only reports
-  useEffect(() => {
-    if (!authLoading && !isOwner) {
-      router.replace("/");
-    }
-  }, [authLoading, isOwner, router]);
 
   const applyPreset = (next: PeriodPreset) => {
     setPreset(next);
@@ -120,7 +110,6 @@ export function ReportsDashboard({
 
   const loadData = useCallback(
     async (silent = false) => {
-      if (!isOwner) return;
       if (!silent) setRefreshing(true);
       try {
         const [dashRes, pnlRes, expRes] = await Promise.all([
@@ -139,7 +128,7 @@ export function ReportsDashboard({
           msg:
             err instanceof Error
               ? err.message
-              : "Financial reports require an OWNER backend session.",
+              : "Unable to load financial reports.",
           auth: isAuth,
         });
       } finally {
@@ -147,11 +136,11 @@ export function ReportsDashboard({
         setRefreshing(false);
       }
     },
-    [startIso, endIso, isOwner]
+    [startIso, endIso]
   );
 
   useEffect(() => {
-    if (authLoading || !isOwner) return;
+    if (authLoading) return;
     let active = true;
     Promise.all([
       reportService.getDashboard(),
@@ -173,7 +162,7 @@ export function ReportsDashboard({
           msg:
             err instanceof Error
               ? err.message
-              : "Financial reports require an OWNER backend session.",
+              : "Unable to load financial reports.",
           auth: isAuth,
         });
       })
@@ -183,7 +172,7 @@ export function ReportsDashboard({
     return () => {
       active = false;
     };
-  }, [startIso, endIso, authLoading, isOwner]);
+  }, [startIso, endIso, authLoading]);
 
   const handleExportCsv = () => {
     const rows: Array<[string, string | number]> = [
@@ -272,78 +261,52 @@ export function ReportsDashboard({
       subtitle={subtitle}
       inlineActionsOnMobile
       actions={
-        isOwner ? (
-          <div className="flex items-center gap-1.5 sm:gap-2 print:hidden">
-            <button
-              type="button"
-              onClick={() => void loadData()}
-              disabled={refreshing}
-              aria-label="Refresh reports"
-              title="Refresh reports"
-              className="inline-flex h-8 w-8 sm:h-9 sm:w-auto sm:px-3.5 shrink-0 items-center justify-center gap-1.5 rounded-full border border-zinc-200 bg-white text-[13px] font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-60 cursor-pointer"
-            >
-              <RefreshCw
-                className={`h-3.5 w-3.5 ${refreshing ? "animate-spin text-[#0D7A47]" : ""}`}
-              />
-              <span className="hidden sm:inline">Refresh</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleExportCsv}
-              disabled={!summary && !pnl}
-              aria-label="Export CSV"
-              title="Export CSV"
-              className="inline-flex h-8 w-8 sm:h-9 sm:w-auto sm:px-3.5 shrink-0 items-center justify-center gap-1.5 rounded-full border border-zinc-200 bg-white text-[13px] font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-50 cursor-pointer"
-            >
-              <Download className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Export CSV</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => window.print()}
-              disabled={!summary && !pnl}
-              aria-label="Print Statement"
-              title="Print Statement"
-              className="inline-flex h-8 w-8 sm:h-9 sm:w-auto sm:px-4 shrink-0 items-center justify-center gap-1.5 rounded-full bg-[#0D7A47] text-[13px] font-semibold text-white hover:bg-[#096138] disabled:opacity-50 cursor-pointer"
-            >
-              <Printer className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Print Statement</span>
-            </button>
-          </div>
-        ) : undefined
+        <div className="flex items-center gap-1.5 sm:gap-2 print:hidden">
+          <button
+            type="button"
+            onClick={() => void loadData()}
+            disabled={refreshing}
+            aria-label="Refresh reports"
+            title="Refresh reports"
+            className="inline-flex h-8 w-8 sm:h-9 sm:w-auto sm:px-3.5 shrink-0 items-center justify-center gap-1.5 rounded-full border border-zinc-200 bg-white text-[13px] font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-60 cursor-pointer"
+          >
+            <RefreshCw
+              className={`h-3.5 w-3.5 ${refreshing ? "animate-spin text-[#0D7A47]" : ""}`}
+            />
+            <span className="hidden sm:inline">Refresh</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            disabled={!summary && !pnl}
+            aria-label="Export CSV"
+            title="Export CSV"
+            className="inline-flex h-8 w-8 sm:h-9 sm:w-auto sm:px-3.5 shrink-0 items-center justify-center gap-1.5 rounded-full border border-zinc-200 bg-white text-[13px] font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-50 cursor-pointer"
+          >
+            <Download className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Export CSV</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => window.print()}
+            disabled={!summary && !pnl}
+            aria-label="Print Statement"
+            title="Print Statement"
+            className="inline-flex h-8 w-8 sm:h-9 sm:w-auto sm:px-4 shrink-0 items-center justify-center gap-1.5 rounded-full bg-[#0D7A47] text-[13px] font-semibold text-white hover:bg-[#096138] disabled:opacity-50 cursor-pointer"
+          >
+            <Printer className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Print Statement</span>
+          </button>
+        </div>
       }
     >
-      {!isOwner ? (
-        <div className="gsap-bento-card bento-card p-8 max-w-lg mx-auto text-center space-y-4">
-          <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-50 text-amber-600">
-            <ShieldAlert className="h-6 w-6" />
-          </span>
-          <div>
-            <h2 className="text-base font-semibold text-zinc-900">
-              Owner Access Only
-            </h2>
-            <p className="mt-1 text-xs text-zinc-500">
-              Financial reports, Profit &amp; Loss statements, and stock
-              valuation analytics are restricted to store owners.
-            </p>
-          </div>
-          <Link
-            href="/"
-            className="inline-flex items-center gap-1.5 rounded-full bg-[#0D7A47] px-4 py-2 text-xs font-semibold text-white hover:bg-[#096138]"
-          >
-            <span>Return to Dashboard</span>
-            <ArrowRight className="h-3.5 w-3.5" />
-          </Link>
-        </div>
-      ) : (
-        <>
-          {error && (
-            <BackendNotice
-              message={error.msg}
-              isAuthError={error.auth}
-              onRetry={() => void loadData()}
-            />
-          )}
+      {error && (
+        <BackendNotice
+          message={error.msg}
+          isAuthError={error.auth}
+          onRetry={() => void loadData()}
+        />
+      )}
 
           {/* Print Header Summary (visible when printing) */}
           <div className="hidden print:block pb-3 border-b border-zinc-200">
@@ -812,8 +775,6 @@ export function ReportsDashboard({
               </div>
             )}
           </div>
-        </>
-      )}
     </AppShell>
   );
 }

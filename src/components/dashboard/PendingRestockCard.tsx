@@ -10,7 +10,6 @@ import { CardExpandButton } from "@/components/ui/CardExpandButton";
 interface PendingRestockCardProps {
   customerDueValue: number;
   dueInvoiceCount: number;
-  isStaff?: boolean;
   suppliers?: SupplierProfile[];
   totalSupplierCount?: number;
   onInspectDue?: () => void;
@@ -20,7 +19,6 @@ interface PendingRestockCardProps {
 export function PendingRestockCard({
   customerDueValue,
   dueInvoiceCount,
-  isStaff = false,
   suppliers = [],
   totalSupplierCount,
   onInspectDue,
@@ -73,7 +71,7 @@ export function PendingRestockCard({
       );
     });
     return () => ctx.revert();
-  }, [customerDueValue, dueInvoiceCount, isStaff]);
+  }, [customerDueValue, dueInvoiceCount]);
 
   const handleStackEnter = () => {
     if (!stackRef.current) return;
@@ -118,7 +116,7 @@ export function PendingRestockCard({
             </span>
             <div>
               <h2 className="text-[14.5px] font-semibold text-zinc-900 leading-tight">
-                {isStaff ? "Pending Due Invoices" : "Customer Due"}
+                Customer Due
               </h2>
               <p className="mt-0.5 text-[11.5px] text-zinc-400">
                 Pending invoice collections
@@ -135,18 +133,14 @@ export function PendingRestockCard({
 
         <div className="mt-4 flex items-center justify-between gap-2">
           <div className="text-[29px] font-bold tracking-tight text-zinc-900 leading-none">
-            {isStaff ? (
-              <AnimatedNumber value={dueInvoiceCount} duration={1.0} />
-            ) : (
-              <AnimatedNumber
-                value={customerDueValue}
-                decimals={2}
-                prefix="৳"
-                mutedDecimals
-                mutedDecimalClassName="text-zinc-400 font-semibold"
-                duration={1.05}
-              />
-            )}
+            <AnimatedNumber
+              value={customerDueValue}
+              decimals={2}
+              prefix="৳"
+              mutedDecimals
+              mutedDecimalClassName="text-zinc-400 font-semibold"
+              duration={1.05}
+            />
           </div>
           <span
             ref={badgeRef}

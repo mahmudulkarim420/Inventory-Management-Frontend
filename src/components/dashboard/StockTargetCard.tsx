@@ -12,7 +12,6 @@ interface StockTargetCardProps {
   outboundBalance: number;
   inboundSeries: StockFlowPoint[];
   outboundSeries: StockFlowPoint[];
-  isStaff?: boolean;
   onInspect?: () => void;
 }
 
@@ -53,7 +52,6 @@ export function StockTargetCard({
   outboundBalance,
   inboundSeries,
   outboundSeries,
-  isStaff = false,
   onInspect,
 }: StockTargetCardProps) {
   const [direction, setDirection] = useState<StockFlowDirection>("inbound");
@@ -148,14 +146,14 @@ export function StockTargetCard({
       <div className="flex items-start justify-between gap-3">
         <div>
           <h2 className="text-[15.5px] font-semibold text-zinc-900 leading-tight">
-            {isStaff ? "Sales Overview" : "Sales & Purchases"}
+            Sales &amp; Purchases
           </h2>
           <p className="mt-0.5 text-[12px] text-zinc-400">
-            {isStaff ? "Billed vs collected revenue" : "Revenue vs purchase cost"}
+            Revenue vs purchase cost
           </p>
         </div>
         <CardExpandButton
-          label={isStaff ? "View sales invoices" : "Inspect profit and loss analytics"}
+          label="Inspect profit and loss analytics"
           onClick={onInspect}
         />
       </div>
@@ -164,11 +162,7 @@ export function StockTargetCard({
       <div className="mt-1 text-center">
         <p className="text-[11.5px] font-medium text-zinc-400">
           {direction === "inbound"
-            ? isStaff
-              ? "Total Billed Sales"
-              : "Total Sales Revenue"
-            : isStaff
-            ? "Collected Payments"
+            ? "Total Sales Revenue"
             : "Total Purchase Cost"}
         </p>
         <div className="mt-0.5 text-[27px] font-bold tracking-tight text-zinc-900 leading-tight">
@@ -277,7 +271,7 @@ export function StockTargetCard({
               : "text-zinc-600 hover:text-zinc-900"
           }`}
         >
-          <span>{isStaff ? "Billed" : "Sales"}</span>
+          <span>Sales</span>
           <ArrowUp className="h-3.5 w-3.5" strokeWidth={2} />
         </button>
 
@@ -293,7 +287,7 @@ export function StockTargetCard({
               : "text-zinc-700 hover:text-zinc-900"
           }`}
         >
-          <span>{isStaff ? "Collected" : "Purchases"}</span>
+          <span>Purchases</span>
           <ArrowDown className="h-3.5 w-3.5" strokeWidth={2} />
         </button>
       </div>

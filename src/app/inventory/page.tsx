@@ -438,33 +438,50 @@ function InventoryPageContent() {
         </div>
       </div>
 
-      {/* Serial Number Lookup & Unit History Modal */}
+      {/* Serial / Batch Lookup & Unit History Modal */}
       <AnimatedModal
         open={Boolean(inspectedUnit) || inspectLoading}
         onClose={() => setInspectedUnit(null)}
         title={
           inspectedUnit
-            ? `Serial ${inspectedUnit.serialNumber}`
+            ? inspectedUnit.isSerialized === false
+              ? `Batch ${inspectedUnit.serialNumber}`
+              : `Serial ${inspectedUnit.serialNumber}`
             : "Loading Unit History..."
         }
         subtitle={
-          inspectedUnit?.product?.name || "Serialized unit lookup & audit trail"
+          inspectedUnit?.product?.name || "Stock unit lookup & audit trail"
         }
         icon={<Boxes className="h-4 w-4" />}
       >
         {inspectLoading && !inspectedUnit ? (
           <p className="py-8 text-center text-sm text-zinc-400">
-            Fetching serial unit history...
+            Fetching unit history...
           </p>
         ) : inspectedUnit ? (
           <div className="space-y-4 text-xs">
             {/* Unit Info Grid */}
             <div className="grid grid-cols-2 gap-3 rounded-2xl bg-[#F8F9FA] p-4">
               <div>
-                <p className="text-zinc-400">Serial Number</p>
-                <p className="mt-0.5 font-mono font-semibold text-[#0D7A47]">
-                  {inspectedUnit.serialNumber}
+                <p className="text-zinc-400">
+                  {inspectedUnit.isSerialized === false
+                    ? "Batch / SKU Code"
+                    : "Serial Number"}
                 </p>
+                <p className="mt-0.5 font-mono font-semibold text-[#0D7A47]">
+                  {inspectedUnit.isSerialized === false
+                    ? inspectedUnit.serialNumber
+                    : `SN: ${inspectedUnit.serialNumber}`}
+                </p>
+                {inspectedUnit.isSerialized === false && (
+                  <p className="mt-1 inline-flex rounded-full bg-indigo-50 border border-indigo-200/80 px-2 py-0.5 text-[10px] font-semibold text-indigo-700">
+                    BATCH • {Math.max(0, Number(inspectedUnit.quantity ?? 1))}{" "}
+                    {Number(inspectedUnit.quantity ?? 1) === 1
+                      ? "unit"
+                      : "units"}{" "}
+                    available
+                  </p>
+                )}
               </div>
               <div>
                 <p className="text-zinc-400">Product</p>
@@ -481,7 +498,7 @@ function InventoryPageContent() {
                 <StatusBadge status={inspectedUnit.status} />
               </div>
               <div>
-                <p className="text-zinc-400">Purchase Price</p>
+                <p className="text-zinc-400">Unit Cost</p>
                 <p className="mt-0.5 font-semibold text-zinc-900 tabular-nums">
                   ৳
                   {Number(inspectedUnit.purchasePrice).toLocaleString(
@@ -489,6 +506,18 @@ function InventoryPageContent() {
                     { minimumFractionDigits: 2 }
                   )}
                 </p>
+                {inspectedUnit.isSerialized === false && (
+                  <p className="mt-0.5 text-[11px] font-semibold text-[#0D7A47] tabular-nums">
+                    Batch Value: ৳
+                    {(
+                      Number(inspectedUnit.purchasePrice) *
+                      Math.max(0, Number(inspectedUnit.quantity ?? 1))
+                    ).toLocaleString("en-US", {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    })}
+                  </p>
+                )}
               </div>
               <div>
                 <p className="text-zinc-400 flex items-center gap-1">
@@ -761,6 +790,10 @@ function InventoryPageContent() {
           ) : (
             units.map((unit) => {
               const warranty = getWarrantyInfo(unit);
+              const isBatch = unit.isSerialized === false;
+              const qty = Math.max(0, Number(unit.quantity ?? 1));
+              const unitCost = Number(unit.purchasePrice || 0);
+              const batchValue = unitCost * qty;
               return (
                 <div
                   key={unit.id}
@@ -772,20 +805,45 @@ function InventoryPageContent() {
                       onClick={() => void handleInspectUnit(unit.serialNumber)}
                       className="text-left min-w-0 cursor-pointer"
                     >
-                      <p className="font-mono text-xs font-semibold text-[#0D7A47] truncate">
-                        {unit.serialNumber}
-                      </p>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`inline-flex items-center rounded-full px-2 py-0.5 font-mono text-[11px] font-semibold ${
+                            isBatch
+                              ? "bg-indigo-50 border border-indigo-200/80 text-indigo-700"
+                              : "bg-[#E7F4ED] text-[#0D7A47]"
+                          }`}
+                        >
+                          {isBatch
+                            ? `BATCH • ${qty} ${qty === 1 ? "unit" : "units"} available`
+                            : `SN: ${unit.serialNumber}`}
+                        </span>
+                      </div>
+                      {isBatch && (
+                        <p className="font-mono text-[10.5px] text-zinc-400 truncate mt-1">
+                          SKU: {unit.serialNumber}
+                        </p>
+                      )}
                       <p className="text-[13px] font-medium text-zinc-900 truncate mt-0.5">
                         {unit.product?.name || unit.productId}
                       </p>
                     </button>
                     <div className="flex items-center gap-1.5 shrink-0">
-                      <span className="text-[13px] font-semibold text-zinc-900 tabular-nums">
-                        ৳
-                        {Number(unit.purchasePrice).toLocaleString("en-US", {
-                          minimumFractionDigits: 2,
-                        })}
-                      </span>
+                      <div className="text-right tabular-nums">
+                        <span className="text-[13px] font-semibold text-zinc-900 block">
+                          ৳
+                          {unitCost.toLocaleString("en-US", {
+                            minimumFractionDigits: 2,
+                          })}
+                        </span>
+                        {isBatch && (
+                          <span className="text-[10.5px] text-zinc-500 block">
+                            Total ৳
+                            {batchValue.toLocaleString("en-US", {
+                              minimumFractionDigits: 2,
+                            })}
+                          </span>
+                        )}
+                      </div>
                       <button
                         type="button"
                         onClick={() =>
@@ -835,13 +893,13 @@ function InventoryPageContent() {
           <table className="w-full min-w-[760px] text-left border-collapse">
             <thead>
               <tr className="text-[11.5px] font-medium text-zinc-400">
-                <th className="pb-3">Serial Number</th>
+                <th className="pb-3">Serial / Batch</th>
                 <th className="pb-3">Product</th>
                 <th className="pb-3">Supplier</th>
                 <th className="pb-3">Condition</th>
                 <th className="pb-3">Warranty</th>
                 <th className="pb-3">Status</th>
-                <th className="pb-3 text-right">Purchase Price</th>
+                <th className="pb-3 text-right">Unit Cost / Value</th>
                 <th className="pb-3 text-right">Action</th>
               </tr>
             </thead>
@@ -860,6 +918,10 @@ function InventoryPageContent() {
               ) : (
                 units.map((unit) => {
                   const warranty = getWarrantyInfo(unit);
+                  const isBatch = unit.isSerialized === false;
+                  const qty = Math.max(0, Number(unit.quantity ?? 1));
+                  const unitCost = Number(unit.purchasePrice || 0);
+                  const batchValue = unitCost * qty;
                   return (
                     <tr key={unit.id} className="hover:bg-zinc-50/70">
                       <td className="py-3 pr-4">
@@ -868,9 +930,24 @@ function InventoryPageContent() {
                           onClick={() =>
                             void handleInspectUnit(unit.serialNumber)
                           }
-                          className="font-mono text-xs font-semibold text-[#0D7A47] hover:underline cursor-pointer"
+                          className="text-left group cursor-pointer"
                         >
-                          {unit.serialNumber}
+                          <span
+                            className={`inline-flex items-center rounded-full px-2.5 py-0.5 font-mono text-[11px] font-semibold transition-colors ${
+                              isBatch
+                                ? "bg-indigo-50 border border-indigo-200/80 text-indigo-700 group-hover:bg-indigo-100"
+                                : "bg-[#E7F4ED] text-[#0D7A47] group-hover:bg-[#d7eee2]"
+                            }`}
+                          >
+                            {isBatch
+                              ? `BATCH • ${qty} ${qty === 1 ? "unit" : "units"} available`
+                              : `SN: ${unit.serialNumber}`}
+                          </span>
+                          {isBatch && (
+                            <span className="mt-0.5 block font-mono text-[10.5px] text-zinc-400">
+                              {unit.serialNumber}
+                            </span>
+                          )}
                         </button>
                       </td>
                       <td className="py-3 pr-4">
@@ -914,10 +991,20 @@ function InventoryPageContent() {
                         )}
                       </td>
                       <td className="py-3 pr-4 text-right text-[13px] font-semibold text-zinc-900 tabular-nums">
-                        ৳
-                        {Number(unit.purchasePrice).toLocaleString("en-US", {
-                          minimumFractionDigits: 2,
-                        })}
+                        <span>
+                          ৳
+                          {unitCost.toLocaleString("en-US", {
+                            minimumFractionDigits: 2,
+                          })}
+                        </span>
+                        {isBatch && (
+                          <span className="block text-[10.5px] font-medium text-zinc-500">
+                            Batch: ৳
+                            {batchValue.toLocaleString("en-US", {
+                              minimumFractionDigits: 2,
+                            })}
+                          </span>
+                        )}
                       </td>
                       <td className="py-3 text-right">
                         <button

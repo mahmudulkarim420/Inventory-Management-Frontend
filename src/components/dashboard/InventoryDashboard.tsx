@@ -115,9 +115,12 @@ function mapUnitToHistoryItem(u: InventoryUnit): InventoryHistoryItem {
     DAMAGED: "Damaged",
   };
   const dt = new Date(u.createdAt);
+  const qty = Math.max(0, Number(u.quantity ?? 1));
+  const isBatch = u.isSerialized === false;
+  const effectiveQty = qty > 0 ? qty : 1;
   return {
     id: u.id,
-    sku: u.serialNumber,
+    sku: isBatch ? `BATCH: ${u.serialNumber} (${qty})` : `SN: ${u.serialNumber}`,
     name: u.product?.name || "Hardware Unit",
     category: "electronics",
     deltaPercent: u.condition === "NEW" ? "+NEW" : "USED",
@@ -126,10 +129,10 @@ function mapUnitToHistoryItem(u: InventoryUnit): InventoryHistoryItem {
       month: "short",
       year: "numeric",
     }),
-    time: u.condition,
+    time: isBatch ? `${u.condition} · ${qty} units` : u.condition,
     status: statusMap[u.status] ?? "In Stock",
-    quantity: 1,
-    valueUsd: Number(u.purchasePrice) || 0,
+    quantity: qty,
+    valueUsd: (Number(u.purchasePrice) || 0) * effectiveQty,
     warehouse: u.product?.category || "Hardware",
   };
 }
@@ -492,18 +495,35 @@ export function InventoryDashboard() {
     () => inventoryUnits.filter((u) => u.status === "AVAILABLE"),
     [inventoryUnits]
   );
+  const computedAvailableCount = useMemo(
+    () =>
+      availableStock.reduce(
+        (sum, u) => sum + Math.max(0, Number(u.quantity ?? 1)),
+        0
+      ),
+    [availableStock]
+  );
   const computedNewUnits = useMemo(
-    () => availableStock.filter((u) => u.condition === "NEW").length,
+    () =>
+      availableStock
+        .filter((u) => u.condition === "NEW")
+        .reduce((sum, u) => sum + Math.max(0, Number(u.quantity ?? 1)), 0),
     [availableStock]
   );
   const computedUsedUnits = useMemo(
-    () => availableStock.filter((u) => u.condition === "USED").length,
+    () =>
+      availableStock
+        .filter((u) => u.condition === "USED")
+        .reduce((sum, u) => sum + Math.max(0, Number(u.quantity ?? 1)), 0),
     [availableStock]
   );
   const computedValuation = useMemo(
     () =>
       availableStock.reduce(
-        (sum, u) => sum + (Number(u.purchasePrice) || 0),
+        (sum, u) =>
+          sum +
+          (Number(u.purchasePrice) || 0) *
+            Math.max(0, Number(u.quantity ?? 1)),
         0
       ),
     [availableStock]
@@ -514,7 +534,7 @@ export function InventoryDashboard() {
     : computedValuation;
   const availableUnits = liveReport
     ? liveReport.stock.totalAvailableUnits
-    : availableStock.length;
+    : computedAvailableCount;
   const newUnits = liveReport ? liveReport.stock.newUnits : computedNewUnits;
   const usedUnits = liveReport ? liveReport.stock.usedUnits : computedUsedUnits;
 

@@ -6,6 +6,8 @@ export interface DraftPurchaseItem {
   condition: ProductCondition;
   purchasePrice: string;
   warrantyDays: string;
+  isSerialized: boolean;
+  quantity: string;
 }
 
 export const EMPTY_PURCHASE_ITEM: DraftPurchaseItem = {
@@ -14,14 +16,16 @@ export const EMPTY_PURCHASE_ITEM: DraftPurchaseItem = {
   condition: "NEW",
   purchasePrice: "120",
   warrantyDays: "365",
+  isSerialized: true,
+  quantity: "1",
 };
 
 const SERIAL_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
 /**
- * Generate a unique SN-YYYYMMDD-XXXX serial number not present in `used`.
+ * Generate a unique SN-YYYYMMDD-XXXX or BATCH-YYYYMMDD-XXXX code not in `used`.
  */
-export function createUniqueSerial(used: Set<string>): string {
+export function createUniqueSerial(used: Set<string>, prefix = "SN"): string {
   const now = new Date();
   const y = now.getFullYear();
   const m = String(now.getMonth() + 1).padStart(2, "0");
@@ -33,12 +37,12 @@ export function createUniqueSerial(used: Set<string>): string {
     for (let i = 0; i < 4; i++) {
       suffix += SERIAL_CHARS[Math.floor(Math.random() * SERIAL_CHARS.length)];
     }
-    const candidate = `SN-${datePart}-${suffix}`;
+    const candidate = `${prefix}-${datePart}-${suffix}`;
     if (!used.has(candidate.toLowerCase())) {
       return candidate;
     }
   }
-  return `SN-${datePart}-${Date.now().toString(36).slice(-5).toUpperCase()}`;
+  return `${prefix}-${datePart}-${Date.now().toString(36).slice(-5).toUpperCase()}`;
 }
 
 /**
@@ -70,7 +74,32 @@ export function parseBulkSerialLines(
 }
 
 /**
- * Validate draft purchase items and detect missing fields or intra-batch duplicate serials.
+ * Compute total physical units represented across serialized & bulk-quantity draft rows.
+ */
+export function getDraftPurchaseUnitCount(items: DraftPurchaseItem[]): number {
+  return items.reduce((sum, item) => {
+    if (item.isSerialized) return sum + 1;
+    const qty = Math.floor(Number(item.quantity));
+    return sum + (Number.isFinite(qty) && qty > 0 ? qty : 1);
+  }, 0);
+}
+
+/**
+ * Compute total cost across all draft purchase rows (Unit Cost × Quantity).
+ */
+export function getDraftPurchaseTotal(items: DraftPurchaseItem[]): number {
+  return items.reduce((sum, item) => {
+    const price = Number(item.purchasePrice) || 0;
+    const qty = item.isSerialized
+      ? 1
+      : Math.max(1, Math.floor(Number(item.quantity) || 1));
+    return sum + price * qty;
+  }, 0);
+}
+
+/**
+ * Validate draft purchase items (both Serialized and Bulk Quantity modes)
+ * and detect missing fields or intra-batch duplicate serial/SKU codes.
  */
 export function validateDraftPurchaseItems(items: DraftPurchaseItem[]): {
   valid: boolean;
@@ -81,14 +110,25 @@ export function validateDraftPurchaseItems(items: DraftPurchaseItem[]): {
     condition: ProductCondition;
     purchasePrice: number;
     warrantyDays?: number;
+    isSerialized: boolean;
+    quantity: number;
   }>;
 } {
   if (items.length === 0) {
     return {
       valid: false,
-      error: "Add at least one serialized unit before saving.",
+      error: "Add at least one unit before saving.",
       cleaned: [],
     };
+  }
+
+  const usedCodes = new Set<string>();
+  for (const item of items) {
+    const code = item.serialNumber.trim().toLowerCase();
+    if (code) {
+      // Reserve explicit codes first so auto-generated batch SKUs cannot collide
+      if (!usedCodes.has(code)) usedCodes.add(code);
+    }
   }
 
   const seen = new Set<string>();
@@ -98,12 +138,13 @@ export function validateDraftPurchaseItems(items: DraftPurchaseItem[]): {
     condition: ProductCondition;
     purchasePrice: number;
     warrantyDays?: number;
+    isSerialized: boolean;
+    quantity: number;
   }> = [];
 
   for (let i = 0; i < items.length; i++) {
     const row = items[i];
     const rowNum = i + 1;
-    const sn = row.serialNumber.trim();
     const price = Number(row.purchasePrice);
 
     if (!row.productId) {
@@ -113,37 +154,84 @@ export function validateDraftPurchaseItems(items: DraftPurchaseItem[]): {
         cleaned: [],
       };
     }
-    if (!sn) {
-      return {
-        valid: false,
-        error: `Enter a serial number on row #${rowNum}.`,
-        cleaned: [],
-      };
-    }
-    if (!Number.isFinite(price) || price <= 0) {
-      return {
-        valid: false,
-        error: `Enter a valid purchase price (> 0) for "${sn}".`,
-        cleaned: [],
-      };
-    }
-    const key = sn.toLowerCase();
-    if (seen.has(key)) {
-      return {
-        valid: false,
-        error: `Duplicate serial number in batch: "${sn}".`,
-        cleaned: [],
-      };
-    }
-    seen.add(key);
 
-    cleaned.push({
-      productId: row.productId,
-      serialNumber: sn,
-      condition: row.condition,
-      purchasePrice: price,
-      warrantyDays: row.warrantyDays ? Number(row.warrantyDays) : undefined,
-    });
+    if (row.isSerialized) {
+      const sn = row.serialNumber.trim();
+      if (!sn) {
+        return {
+          valid: false,
+          error: `Enter a serial number on row #${rowNum}.`,
+          cleaned: [],
+        };
+      }
+      if (!Number.isFinite(price) || price <= 0) {
+        return {
+          valid: false,
+          error: `Enter a valid purchase price (> 0) for "${sn}".`,
+          cleaned: [],
+        };
+      }
+      const key = sn.toLowerCase();
+      if (seen.has(key)) {
+        return {
+          valid: false,
+          error: `Duplicate serial number in batch: "${sn}".`,
+          cleaned: [],
+        };
+      }
+      seen.add(key);
+
+      cleaned.push({
+        productId: row.productId,
+        serialNumber: sn,
+        condition: row.condition,
+        purchasePrice: price,
+        warrantyDays: row.warrantyDays ? Number(row.warrantyDays) : undefined,
+        isSerialized: true,
+        quantity: 1,
+      });
+    } else {
+      const qty = Number(row.quantity);
+      if (!Number.isInteger(qty) || qty < 1) {
+        return {
+          valid: false,
+          error: `Quantity must be a whole number of at least 1 on row #${rowNum}.`,
+          cleaned: [],
+        };
+      }
+      if (!Number.isFinite(price) || price <= 0) {
+        return {
+          valid: false,
+          error: `Enter a valid unit purchase price (> 0) on row #${rowNum}.`,
+          cleaned: [],
+        };
+      }
+      let batchCode = row.serialNumber.trim();
+      if (!batchCode) {
+        batchCode = createUniqueSerial(usedCodes, "BATCH");
+        usedCodes.add(batchCode.toLowerCase());
+      } else {
+        const key = batchCode.toLowerCase();
+        if (seen.has(key)) {
+          return {
+            valid: false,
+            error: `Duplicate Batch/SKU code in batch: "${batchCode}".`,
+            cleaned: [],
+          };
+        }
+      }
+      seen.add(batchCode.toLowerCase());
+
+      cleaned.push({
+        productId: row.productId,
+        serialNumber: batchCode,
+        condition: row.condition,
+        purchasePrice: price,
+        warrantyDays: row.warrantyDays ? Number(row.warrantyDays) : undefined,
+        isSerialized: false,
+        quantity: qty,
+      });
+    }
   }
 
   return { valid: true, cleaned };

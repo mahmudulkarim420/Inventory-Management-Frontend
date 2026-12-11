@@ -183,6 +183,10 @@ function SaleDetailContent() {
               <div className="space-y-2">
                 {(sale.items || []).map((item) => {
                   const unit = item.inventoryItem;
+                  const qty = Math.max(1, Number(item.quantity ?? 1));
+                  const unitPrice = Number(item.salePrice || 0);
+                  const lineTotal = unitPrice * qty;
+                  const isBatch = unit?.isSerialized === false || qty > 1;
                   const warranty = unit
                     ? formatExpiryDate(sale.saleDate, unit.warrantyDays)
                     : null;
@@ -195,9 +199,18 @@ function SaleDetailContent() {
                         <p className="font-semibold text-zinc-900 text-[13px]">
                           {unit?.product?.name || "Hardware Unit"}
                         </p>
-                        <p className="font-mono text-[#0D7A47] font-semibold mt-0.5">
-                          {unit?.serialNumber || item.inventoryItemId}
-                        </p>
+                        <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                          <p className="font-mono text-[#0D7A47] font-semibold">
+                            {isBatch
+                              ? unit?.serialNumber || item.inventoryItemId
+                              : `SN: ${unit?.serialNumber || item.inventoryItemId}`}
+                          </p>
+                          {isBatch && (
+                            <span className="rounded-full bg-indigo-50 border border-indigo-200/80 px-2 py-0.5 text-[10px] font-semibold text-indigo-700">
+                              BATCH • Qty {qty}
+                            </span>
+                          )}
+                        </div>
                       </div>
                       <div className="flex flex-wrap items-center gap-3">
                         <span
@@ -215,9 +228,15 @@ function SaleDetailContent() {
                               } ${warranty.label}`
                             : "No Warranty"}
                         </span>
-                        <span className="font-semibold text-zinc-900 tabular-nums text-[13px]">
-                          ৳{Number(item.salePrice).toFixed(2)}
-                        </span>
+                        <div className="text-right tabular-nums">
+                          <span className="font-semibold text-zinc-900 text-[13px] block">
+                            ৳{lineTotal.toFixed(2)}
+                          </span>
+                          <span className="text-[10.5px] text-zinc-500 block">
+                            {qty} × ৳{unitPrice.toFixed(2)} = ৳
+                            {lineTotal.toFixed(2)}
+                          </span>
+                        </div>
                       </div>
                     </div>
                   );

@@ -13,7 +13,6 @@ import {
   ArrowDownLeft,
   Building2,
   Calendar,
-  Copy,
   Eye,
   Layers,
   Loader2,
@@ -21,11 +20,10 @@ import {
   RefreshCw,
   Search,
   ShieldCheck,
-  Sparkles,
-  Trash2,
   UserCheck,
 } from "lucide-react";
 import { BulkSerialDrawer } from "@/components/purchases/BulkSerialDrawer";
+import { PurchaseItemList } from "@/components/purchases/PurchaseItemList";
 import { AppShell } from "@/components/layout/AppShell";
 import { AnimatedModal } from "@/components/ui/AnimatedModal";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
@@ -49,6 +47,8 @@ import {
   createUniqueSerial,
   DraftPurchaseItem,
   EMPTY_PURCHASE_ITEM,
+  getDraftPurchaseTotal,
+  getDraftPurchaseUnitCount,
   parseBulkSerialLines,
   validateDraftPurchaseItems,
 } from "@/lib/purchaseSerials";
@@ -307,6 +307,8 @@ function PurchasesPageContent() {
       condition: source.condition,
       purchasePrice: source.purchasePrice,
       warrantyDays: source.warrantyDays,
+      isSerialized: source.isSerialized,
+      quantity: source.isSerialized ? "1" : source.quantity,
     };
     setDraftItems((prev) => [
       ...prev.slice(0, nextIdx),
@@ -330,7 +332,8 @@ function PurchasesPageContent() {
       ...draftItems.map((d) => d.serialNumber.trim().toLowerCase()),
       ...parsedBulkSerials.map((s) => s.toLowerCase()),
     ]);
-    updateDraftItem(idx, { serialNumber: createUniqueSerial(used) });
+    const prefix = draftItems[idx]?.isSerialized === false ? "BATCH" : "SN";
+    updateDraftItem(idx, { serialNumber: createUniqueSerial(used, prefix) });
   };
 
   const handleAutoSerialBulk = () => {
@@ -365,6 +368,8 @@ function PurchasesPageContent() {
       condition: bulkCondition,
       purchasePrice: bulkPurchasePrice,
       warrantyDays: bulkWarrantyDays,
+      isSerialized: true,
+      quantity: "1",
     }));
 
     setDraftItems((prev) => {
@@ -456,11 +461,17 @@ function PurchasesPageContent() {
   };
 
   const draftTotal = useMemo(
-    () =>
-      draftItems.reduce(
-        (sum, item) => sum + (Number(item.purchasePrice) || 0),
-        0
-      ),
+    () => getDraftPurchaseTotal(draftItems),
+    [draftItems]
+  );
+
+  const draftUnitCount = useMemo(
+    () => getDraftPurchaseUnitCount(draftItems),
+    [draftItems]
+  );
+
+  const hasBatchDraft = useMemo(
+    () => draftItems.some((item) => !item.isSerialized),
     [draftItems]
   );
 
@@ -622,7 +633,8 @@ function PurchasesPageContent() {
           <div className="space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-xs font-semibold text-zinc-700">
-                Serialized Units ({draftItems.length})
+                Purchase Items ({draftItems.length} rows · {draftUnitCount}{" "}
+                {draftUnitCount === 1 ? "unit" : "units"})
               </p>
               <div className="flex items-center gap-1.5">
                 <button
@@ -681,128 +693,18 @@ function PurchasesPageContent() {
               />
             )}
 
-            <div className="max-h-60 overflow-y-auto space-y-2.5 pr-1 thin-scrollbar">
-              {draftItems.map((item, idx) => (
-                <div
-                  key={idx}
-                  className="rounded-2xl bg-[#F7F8FA] p-3 border border-zinc-200/60 space-y-2.5"
-                >
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <select
-                      required
-                      value={item.productId}
-                      onChange={(e) =>
-                        updateDraftItem(idx, { productId: e.target.value })
-                      }
-                      aria-label="Product"
-                      className="w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs outline-none focus:border-[#0D7A47]"
-                    >
-                      <option value="">Select product</option>
-                      {products.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name}
-                        </option>
-                      ))}
-                    </select>
-                    <div className="flex items-center gap-1.5">
-                      <input
-                        ref={(el) => {
-                          serialInputRefs.current[idx] = el;
-                        }}
-                        type="text"
-                        required
-                        minLength={2}
-                        value={item.serialNumber}
-                        onChange={(e) =>
-                          updateDraftItem(idx, { serialNumber: e.target.value })
-                        }
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter") {
-                            e.preventDefault();
-                            handleDuplicateRow(idx);
-                          }
-                        }}
-                        placeholder="Scan or enter serial (Enter for next)"
-                        className="min-w-0 flex-1 rounded-xl border border-zinc-200 bg-white px-3 py-2 font-mono text-xs outline-none focus:border-[#0D7A47]"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => handleAutoSerialRow(idx)}
-                        title="Auto-generate unique serial"
-                        aria-label={`Auto-generate serial for row ${idx + 1}`}
-                        className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-zinc-200 bg-white px-2.5 py-2 text-[11px] font-semibold text-[#0D7A47] hover:bg-[#E7F4ED] hover:border-[#0D7A47]/30 cursor-pointer"
-                      >
-                        <Sparkles className="h-3 w-3" />
-                        <span>Auto</span>
-                      </button>
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-[1fr_1fr_1fr_auto] gap-2 items-center">
-                    <select
-                      value={item.condition}
-                      onChange={(e) =>
-                        updateDraftItem(idx, {
-                          condition: e.target.value as ProductCondition,
-                        })
-                      }
-                      aria-label="Condition"
-                      className="rounded-xl border border-zinc-200 bg-white px-2.5 py-2 text-xs outline-none focus:border-[#0D7A47]"
-                    >
-                      <option value="NEW">NEW</option>
-                      <option value="USED">USED</option>
-                    </select>
-                    <input
-                      type="number"
-                      required
-                      min={1}
-                      step="0.01"
-                      value={item.purchasePrice}
-                      onChange={(e) =>
-                        updateDraftItem(idx, { purchasePrice: e.target.value })
-                      }
-                      placeholder="Cost (৳)"
-                      className="rounded-xl border border-zinc-200 bg-white px-2.5 py-2 text-xs outline-none focus:border-[#0D7A47]"
-                    />
-                    <input
-                      type="number"
-                      min={0}
-                      value={item.warrantyDays}
-                      onChange={(e) =>
-                        updateDraftItem(idx, { warrantyDays: e.target.value })
-                      }
-                      placeholder="Warranty days"
-                      className="rounded-xl border border-zinc-200 bg-white px-2.5 py-2 text-xs outline-none focus:border-[#0D7A47]"
-                    />
-                    <div className="flex items-center justify-end gap-1">
-                      <button
-                        type="button"
-                        onClick={() => handleDuplicateRow(idx)}
-                        title="Duplicate Row"
-                        aria-label="Duplicate Row"
-                        className="inline-flex items-center gap-1 rounded-full bg-[#E7F4ED] px-2.5 py-1.5 text-[11px] font-semibold text-[#0D7A47] hover:bg-[#d5ecdf] cursor-pointer"
-                      >
-                        <Copy className="h-3 w-3" />
-                        <span className="hidden sm:inline">Duplicate</span>
-                      </button>
-                      {draftItems.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setDraftItems((prev) =>
-                              prev.filter((_, i) => i !== idx)
-                            )
-                          }
-                          aria-label="Remove item row"
-                          className="rounded-full p-1.5 text-zinc-400 hover:bg-red-50 hover:text-red-600 cursor-pointer"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
+            <PurchaseItemList
+              items={draftItems}
+              products={products}
+              serialInputRefs={serialInputRefs}
+              maxHeightClass="max-h-60"
+              onUpdateItem={updateDraftItem}
+              onDuplicateRow={handleDuplicateRow}
+              onAutoCodeRow={handleAutoSerialRow}
+              onRemoveRow={(idx) =>
+                setDraftItems((prev) => prev.filter((_, i) => i !== idx))
+              }
+            />
           </div>
 
           <div className="flex items-center justify-between pt-2 border-t border-zinc-100">
@@ -831,9 +733,9 @@ function PurchasesPageContent() {
                 {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                 <span>
                   {submitting
-                    ? `Saving ${draftItems.length} serialized ${
-                        draftItems.length === 1 ? "unit" : "units"
-                      }...`
+                    ? `Saving ${draftUnitCount} ${
+                        hasBatchDraft ? "" : "serialized "
+                      }${draftUnitCount === 1 ? "unit" : "units"}...`
                     : "Save Purchase"}
                 </span>
               </button>
@@ -934,43 +836,60 @@ function PurchasesPageContent() {
                 </span>
               </p>
               <div className="space-y-2 max-h-56 overflow-y-auto thin-scrollbar pr-1">
-                {(inspectedPurchase.items || []).map((unit) => (
-                  <div
-                    key={unit.id}
-                    className="flex items-center justify-between gap-2 rounded-xl bg-[#F8F9FA] px-3.5 py-2.5"
-                  >
-                    <div className="min-w-0">
-                      <p className="font-semibold text-zinc-900 truncate">
-                        {unit.product?.name || "Hardware Unit"}
-                      </p>
-                      <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                        <span className="font-mono text-[11px] font-semibold text-[#0D7A47]">
-                          {unit.serialNumber}
+                {(inspectedPurchase.items || []).map((unit) => {
+                  const isBatch = unit.isSerialized === false;
+                  const unitQty = Math.max(1, Number(unit.quantity ?? 1));
+                  const unitCost = Number(unit.purchasePrice || 0);
+                  return (
+                    <div
+                      key={unit.id}
+                      className="flex items-center justify-between gap-2 rounded-xl bg-[#F8F9FA] px-3.5 py-2.5"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-semibold text-zinc-900 truncate">
+                          {unit.product?.name || "Hardware Unit"}
+                        </p>
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                          <span className="font-mono text-[11px] font-semibold text-[#0D7A47]">
+                            {isBatch ? unit.serialNumber : `SN: ${unit.serialNumber}`}
+                          </span>
+                          {isBatch && (
+                            <span className="rounded-full bg-indigo-50 border border-indigo-200/80 px-2 py-0.5 text-[10px] font-semibold text-indigo-700">
+                              BATCH • {unitQty} {unitQty === 1 ? "unit" : "units"}
+                            </span>
+                          )}
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                              unit.condition === "NEW"
+                                ? "bg-[#E7F4ED] text-[#0D7A47]"
+                                : "bg-zinc-200/80 text-zinc-700"
+                            }`}
+                          >
+                            {unit.condition}
+                          </span>
+                          <span className="text-[11px] text-zinc-500">
+                            {unit.warrantyDays && unit.warrantyDays > 0
+                              ? `${unit.warrantyDays}d warranty`
+                              : "No Warranty"}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="text-right tabular-nums shrink-0">
+                        <span className="font-semibold text-zinc-900">
+                          ৳
+                          {(unitCost * unitQty).toLocaleString("en-US", {
+                            minimumFractionDigits: 2,
+                          })}
                         </span>
-                        <span
-                          className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                            unit.condition === "NEW"
-                              ? "bg-[#E7F4ED] text-[#0D7A47]"
-                              : "bg-zinc-200/80 text-zinc-700"
-                          }`}
-                        >
-                          {unit.condition}
-                        </span>
-                        <span className="text-[11px] text-zinc-500">
-                          {unit.warrantyDays && unit.warrantyDays > 0
-                            ? `${unit.warrantyDays}d warranty`
-                            : "No Warranty"}
-                        </span>
+                        {isBatch && (
+                          <p className="text-[10.5px] text-zinc-400">
+                            {unitQty} × ৳{unitCost.toFixed(2)}
+                          </p>
+                        )}
                       </div>
                     </div>
-                    <span className="font-semibold text-zinc-900 tabular-nums shrink-0">
-                      ৳
-                      {Number(unit.purchasePrice).toLocaleString("en-US", {
-                        minimumFractionDigits: 2,
-                      })}
-                    </span>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           </div>

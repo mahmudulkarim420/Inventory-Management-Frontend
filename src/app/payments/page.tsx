@@ -736,24 +736,46 @@ function PaymentsPageContent() {
               <p className="font-semibold text-zinc-700">
                 Sold Units ({inspectedSale.items?.length ?? 0})
               </p>
-              {(inspectedSale.items || []).map((item) => (
-                <div
-                  key={item.id}
-                  className="flex items-center justify-between rounded-xl bg-[#F8F9FA] px-3 py-2"
-                >
-                  <div>
-                    <p className="font-semibold text-zinc-900">
-                      {item.inventoryItem?.product?.name || "Hardware Unit"}
-                    </p>
-                    <p className="font-mono text-[11px] text-[#0D7A47]">
-                      {item.inventoryItem?.serialNumber}
-                    </p>
+              {(inspectedSale.items || []).map((item) => {
+                const qty = Math.max(1, Number(item.quantity ?? 1));
+                const unitPrice = Number(item.salePrice || 0);
+                const lineTotal = unitPrice * qty;
+                const isBatch =
+                  item.inventoryItem?.isSerialized === false || qty > 1;
+                return (
+                  <div
+                    key={item.id}
+                    className="flex items-center justify-between gap-2 rounded-xl bg-[#F8F9FA] px-3 py-2"
+                  >
+                    <div>
+                      <p className="font-semibold text-zinc-900">
+                        {item.inventoryItem?.product?.name || "Hardware Unit"}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <p className="font-mono text-[11px] text-[#0D7A47]">
+                          {isBatch
+                            ? item.inventoryItem?.serialNumber
+                            : `SN: ${item.inventoryItem?.serialNumber}`}
+                        </p>
+                        {isBatch && (
+                          <span className="rounded-full bg-indigo-50 border border-indigo-200/80 px-1.5 py-0.5 text-[9.5px] font-semibold text-indigo-700">
+                            Qty {qty}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <div className="text-right tabular-nums">
+                      <span className="font-semibold text-zinc-900 block">
+                        ৳{lineTotal.toFixed(2)}
+                      </span>
+                      <span className="text-[10.5px] text-zinc-500 block">
+                        {qty} × ৳{unitPrice.toFixed(2)} = ৳
+                        {lineTotal.toFixed(2)}
+                      </span>
+                    </div>
                   </div>
-                  <span className="font-semibold text-zinc-900 tabular-nums">
-                    ৳{Number(item.salePrice).toFixed(2)}
-                  </span>
-                </div>
-              ))}
+                );
+              })}
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-zinc-100">

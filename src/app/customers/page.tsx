@@ -767,36 +767,51 @@ export default function CustomersPage() {
 
                       {s.items && s.items.length > 0 && (
                         <div className="space-y-1.5 border-t border-zinc-200/60 pt-2">
-                          {s.items.map((item) => (
-                            <div
-                              key={item.id}
-                              className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white px-3 py-1.5 text-[11px]"
-                            >
-                              <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                                <span className="font-medium text-zinc-800 truncate">
-                                  {item.inventoryItem?.product?.name ||
-                                    "Hardware Unit"}
-                                </span>
-                                <span className="font-mono font-semibold text-[#0D7A47]">
-                                  {item.inventoryItem?.serialNumber}
-                                </span>
-                                {item.inventoryItem?.condition && (
-                                  <span
-                                    className={`rounded-full px-2 py-0.5 text-[9.5px] font-semibold ${
-                                      item.inventoryItem.condition === "NEW"
-                                        ? "bg-[#E7F4ED] text-[#0D7A47]"
-                                        : "bg-zinc-100 text-zinc-700"
-                                    }`}
-                                  >
-                                    {item.inventoryItem.condition}
+                          {s.items.map((item) => {
+                            const qty = Math.max(1, Number(item.quantity ?? 1));
+                            const unitPrice = Number(item.salePrice || 0);
+                            const lineTotal = unitPrice * qty;
+                            const isBatch =
+                              item.inventoryItem?.isSerialized === false ||
+                              qty > 1;
+                            return (
+                              <div
+                                key={item.id}
+                                className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white px-3 py-1.5 text-[11px]"
+                              >
+                                <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                                  <span className="font-medium text-zinc-800 truncate">
+                                    {item.inventoryItem?.product?.name ||
+                                      "Hardware Unit"}
                                   </span>
-                                )}
+                                  <span className="font-mono font-semibold text-[#0D7A47]">
+                                    {item.inventoryItem?.serialNumber}
+                                  </span>
+                                  {isBatch && (
+                                    <span className="rounded-full bg-indigo-50 border border-indigo-200/80 px-1.5 py-0.5 text-[9.5px] font-semibold text-indigo-700">
+                                      Qty {qty}
+                                    </span>
+                                  )}
+                                  {item.inventoryItem?.condition && (
+                                    <span
+                                      className={`rounded-full px-2 py-0.5 text-[9.5px] font-semibold ${
+                                        item.inventoryItem.condition === "NEW"
+                                          ? "bg-[#E7F4ED] text-[#0D7A47]"
+                                          : "bg-zinc-100 text-zinc-700"
+                                      }`}
+                                    >
+                                      {item.inventoryItem.condition}
+                                    </span>
+                                  )}
+                                </div>
+                                <span className="font-semibold text-zinc-700 tabular-nums shrink-0">
+                                  {qty > 1
+                                    ? `${qty} × ৳${unitPrice.toFixed(2)} = ৳${lineTotal.toFixed(2)}`
+                                    : `৳${lineTotal.toFixed(2)}`}
+                                </span>
                               </div>
-                              <span className="font-semibold text-zinc-700 tabular-nums shrink-0">
-                                ৳{Number(item.salePrice).toFixed(2)}
-                              </span>
-                            </div>
-                          ))}
+                            );
+                          })}
                         </div>
                       )}
                     </div>

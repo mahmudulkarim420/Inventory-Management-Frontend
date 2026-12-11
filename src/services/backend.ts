@@ -40,6 +40,8 @@ export interface Product {
 export interface InventoryUnit {
   id: string;
   serialNumber: string;
+  isSerialized?: boolean;
+  quantity?: number;
   condition: ProductCondition;
   status: ItemStatus;
   purchasePrice: number | string;
@@ -85,6 +87,8 @@ export interface Customer {
   _count?: { sales?: number };
 }
 
+export type InventoryItem = InventoryUnit;
+
 export interface PurchaseOrder {
   id: string;
   invoiceNumber?: string | null;
@@ -104,10 +108,13 @@ export interface PurchaseOrder {
 export interface SaleInvoiceItem {
   id: string;
   inventoryItemId: string;
+  quantity?: number;
   unitCost: number | string;
   salePrice: number | string;
   inventoryItem?: InventoryUnit;
 }
+
+export type SaleItem = SaleInvoiceItem;
 
 export interface SaleInvoice {
   id: string;
@@ -528,10 +535,12 @@ export const purchaseService = {
     notes?: string;
     items: Array<{
       productId: string;
-      serialNumber: string;
+      serialNumber?: string;
       condition: ProductCondition;
       purchasePrice: number;
       warrantyDays?: number;
+      isSerialized?: boolean;
+      quantity?: number;
     }>;
   }) {
     return apiFetch<PurchaseOrder>("/purchases", {
@@ -571,7 +580,7 @@ export const saleService = {
     paymentMethod: PaymentMethod;
     saleDate?: string;
     notes?: string;
-    items: Array<{ serialNumber: string; salePrice: number }>;
+    items: Array<{ serialNumber: string; salePrice: number; quantity?: number }>;
   }) {
     return apiFetch<SaleInvoice>("/sales", {
       method: "POST",

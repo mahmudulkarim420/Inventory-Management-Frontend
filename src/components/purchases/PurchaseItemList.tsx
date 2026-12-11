@@ -90,7 +90,7 @@ export function PurchaseItemList({
               </div>
 
               {!item.isSerialized && (
-                <span className="text-[11px] font-medium text-zinc-600 tabular-nums">
+                <span className="ml-auto max-w-full text-right text-[11px] font-medium text-zinc-600 tabular-nums whitespace-nowrap">
                   Line Total:{" "}
                   <strong className="font-semibold text-[#0D7A47]">
                     ৳
@@ -173,14 +173,17 @@ export function PurchaseItemList({
 
             {/* Condition + Quantity (for Batch) + Purchase Price + Warranty + Row Actions */}
             <div
-              className={`grid gap-2 items-center ${
+              className={`grid gap-2 items-start ${
                 item.isSerialized
-                  ? "grid-cols-[1fr_1fr_1fr_auto]"
-                  : "grid-cols-[0.8fr_0.9fr_1fr_0.9fr_auto]"
+                  ? "grid-cols-1 sm:grid-cols-[1fr_1fr_1fr_auto]"
+                  : "grid-cols-2 sm:grid-cols-[minmax(84px,0.75fr)_1fr_minmax(110px,1fr)_1fr_auto]"
               }`}
             >
               {!item.isSerialized && (
-                <div className="min-w-0">
+                <label className="min-w-0 flex flex-col gap-1">
+                  <span className="text-[10px] font-semibold uppercase tracking-[0.04em] text-zinc-500">
+                    Quantity
+                  </span>
                   <input
                     type="number"
                     required
@@ -193,54 +196,67 @@ export function PurchaseItemList({
                     placeholder="Qty"
                     aria-label="Quantity"
                     title="Batch Quantity"
-                    className="w-full rounded-xl border border-[#0D7A47]/40 bg-white px-2.5 py-2 text-xs font-semibold text-zinc-900 outline-none focus:border-[#0D7A47]"
+                    className="w-full min-w-[84px] rounded-xl border border-[#0D7A47]/40 bg-white px-2.5 py-2 text-xs font-semibold text-zinc-900 tabular-nums outline-none focus:border-[#0D7A47]"
                   />
-                </div>
+                </label>
               )}
 
-              <select
-                value={item.condition}
-                onChange={(e) =>
-                  onUpdateItem(idx, {
-                    condition: e.target.value as ProductCondition,
-                  })
-                }
-                aria-label="Condition"
-                className="rounded-xl border border-zinc-200 bg-white px-2.5 py-2 text-xs outline-none focus:border-[#0D7A47]"
-              >
-                <option value="NEW">NEW</option>
-                <option value="USED">USED</option>
-              </select>
+              <label className="min-w-0 flex flex-col gap-1">
+                <span className="text-[10px] font-semibold uppercase tracking-[0.04em] text-zinc-500">
+                  Condition
+                </span>
+                <select
+                  value={item.condition}
+                  onChange={(e) =>
+                    onUpdateItem(idx, {
+                      condition: e.target.value as ProductCondition,
+                    })
+                  }
+                  aria-label="Condition"
+                  className="w-full rounded-xl border border-zinc-200 bg-white px-2.5 py-2 text-xs outline-none focus:border-[#0D7A47]"
+                >
+                  <option value="NEW">NEW</option>
+                  <option value="USED">USED</option>
+                </select>
+              </label>
 
-              <input
-                type="number"
-                required
-                min={1}
-                step="0.01"
-                value={item.purchasePrice}
-                onChange={(e) =>
-                  onUpdateItem(idx, { purchasePrice: e.target.value })
-                }
-                placeholder={
-                  item.isSerialized ? "Cost (৳)" : "Unit Cost (৳)"
-                }
-                aria-label="Unit Purchase Price"
-                className="rounded-xl border border-zinc-200 bg-white px-2.5 py-2 text-xs outline-none focus:border-[#0D7A47]"
-              />
+              <label className="min-w-0 flex flex-col gap-1">
+                <span className="text-[10px] font-semibold uppercase tracking-[0.04em] text-zinc-500">
+                  Unit Cost
+                </span>
+                <input
+                  type="number"
+                  required
+                  min={1}
+                  step="0.01"
+                  value={item.purchasePrice}
+                  onChange={(e) =>
+                    onUpdateItem(idx, { purchasePrice: e.target.value })
+                  }
+                  placeholder="Unit Cost (৳)"
+                  aria-label="Unit Purchase Price"
+                  className="w-full min-w-[96px] rounded-xl border border-zinc-200 bg-white px-2.5 py-2 text-xs tabular-nums outline-none focus:border-[#0D7A47]"
+                />
+              </label>
 
-              <input
-                type="number"
-                min={0}
-                value={item.warrantyDays}
-                onChange={(e) =>
-                  onUpdateItem(idx, { warrantyDays: e.target.value })
-                }
-                placeholder="Warranty days"
-                aria-label="Warranty days"
-                className="rounded-xl border border-zinc-200 bg-white px-2.5 py-2 text-xs outline-none focus:border-[#0D7A47]"
-              />
+              <label className="min-w-0 flex flex-col gap-1">
+                <span className="text-[10px] font-semibold uppercase tracking-[0.04em] text-zinc-500">
+                  Warranty
+                </span>
+                <input
+                  type="number"
+                  min={0}
+                  value={item.warrantyDays}
+                  onChange={(e) =>
+                    onUpdateItem(idx, { warrantyDays: e.target.value })
+                  }
+                  placeholder="Days"
+                  aria-label="Warranty days"
+                  className="w-full min-w-[84px] rounded-xl border border-zinc-200 bg-white px-2.5 py-2 text-xs tabular-nums outline-none focus:border-[#0D7A47]"
+                />
+              </label>
 
-              <div className="flex items-center justify-end gap-1">
+              <div className="col-span-2 sm:col-span-1 flex items-center justify-end gap-1 sm:pt-5">
                 <button
                   type="button"
                   onClick={() => onDuplicateRow(idx)}

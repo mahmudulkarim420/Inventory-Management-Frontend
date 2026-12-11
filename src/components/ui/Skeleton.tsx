@@ -1,10 +1,17 @@
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 
-export function Skeleton({ className = "" }: { className?: string }) {
+export function Skeleton({
+  className = "",
+  style,
+}: {
+  className?: string;
+  style?: CSSProperties;
+}) {
   return (
     <div
       aria-hidden="true"
       className={`animate-pulse rounded-xl bg-zinc-200/75 ${className}`}
+      style={style}
     />
   );
 }
@@ -153,10 +160,177 @@ export function FormCardSkeleton({
   );
 }
 
+function WorkspaceSideRailSkeleton() {
+  return (
+    <aside className="hidden lg:flex flex-col items-center justify-between w-[52px] shrink-0 py-1">
+      <div className="pill-dock flex flex-col items-center gap-2.5 p-1.5">
+        <Skeleton className="h-9 w-9 rounded-full" />
+        <Skeleton className="h-9 w-9 rounded-full" />
+        <Skeleton className="h-9 w-9 rounded-full" />
+        <Skeleton className="h-9 w-9 rounded-full" />
+      </div>
+      <div className="pill-dock flex flex-col items-center gap-2.5 p-1.5">
+        <Skeleton className="h-9 w-9 rounded-full" />
+        <Skeleton className="h-9 w-9 rounded-full" />
+        <Skeleton className="h-9 w-9 rounded-full" />
+        <Skeleton className="h-9 w-9 rounded-full" />
+      </div>
+      <div className="pill-dock flex flex-col items-center gap-2.5 p-1.5">
+        <Skeleton className="h-9 w-9 rounded-full" />
+        <Skeleton className="h-9 w-9 rounded-full" />
+      </div>
+    </aside>
+  );
+}
+
+export function DashboardRouteSkeleton() {
+  return (
+    <div className="flex-1 w-full flex flex-col px-3 pb-24 sm:px-6 sm:pb-5 lg:px-8 lg:pb-6">
+      <div className="mt-5 flex items-center gap-5">
+        <div className="hidden lg:block w-[52px] shrink-0" aria-hidden="true" />
+        <div className="flex-1 flex items-center justify-between gap-3">
+          <div className="space-y-2 flex-1 max-w-sm">
+            <Skeleton className="h-7 sm:h-8 w-56" />
+            <Skeleton className="h-3.5 w-72 max-w-full" />
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <Skeleton className="h-8 w-20 sm:h-9 sm:w-28 rounded-full" />
+            <Skeleton className="h-8 w-8 sm:h-9 sm:w-9 rounded-full" />
+          </div>
+        </div>
+      </div>
+
+      <div className="mt-5 flex-1 flex items-stretch gap-5">
+        <WorkspaceSideRailSkeleton />
+
+        <main className="flex-1 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-[minmax(280px,1fr)_minmax(0,1.65fr)_minmax(290px,1fr)] gap-5">
+          <div className="flex flex-col gap-5">
+            <div className="bento-card p-5 sm:p-6 space-y-4">
+              <div className="flex items-start justify-between gap-3">
+                <div className="space-y-2">
+                  <Skeleton className="h-3.5 w-28" />
+                  <Skeleton className="h-8 w-40" />
+                </div>
+                <Skeleton className="h-9 w-9 rounded-full" />
+              </div>
+              <div className="grid grid-cols-3 gap-3 pt-1">
+                {[0, 1, 2].map((i) => (
+                  <div key={i} className="space-y-1.5">
+                    <Skeleton className="h-3 w-14" />
+                    <Skeleton className="h-5 w-12" />
+                  </div>
+                ))}
+              </div>
+              <Skeleton className="h-24 w-full rounded-2xl" />
+            </div>
+            <div className="bento-card p-5 sm:p-6 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <Skeleton className="h-3.5 w-28" />
+                <Skeleton className="h-6 w-20 rounded-full" />
+              </div>
+              <Skeleton className="h-8 w-36" />
+              <Skeleton className="h-3 w-44" />
+            </div>
+          </div>
+
+          <div className="md:col-span-1 xl:col-span-1">
+            <div className="bento-card p-5 sm:p-6 h-full min-h-[320px] flex flex-col gap-4">
+              <div className="flex items-start justify-between gap-3">
+                <div className="space-y-2">
+                  <Skeleton className="h-4 w-32" />
+                  <Skeleton className="h-3 w-44" />
+                </div>
+                <Skeleton className="h-8 w-8 rounded-full" />
+              </div>
+              <div className="flex-1 flex items-end gap-2 sm:gap-3 pt-4">
+                {["40%", "65%", "48%", "80%", "58%", "72%", "52%"].map((h, i) => (
+                  <div key={i} className="flex-1 flex flex-col items-center gap-2">
+                    <Skeleton className="w-full rounded-t-lg rounded-b-sm" style={{ height: h }} />
+                    <Skeleton className="h-2.5 w-6" />
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className="md:col-span-2 xl:col-span-1 xl:row-span-2 flex flex-col gap-5">
+            <div className="bento-card p-5 sm:p-6 space-y-4">
+              <div className="flex items-start justify-between gap-3">
+                <div className="space-y-2">
+                  <Skeleton className="h-4 w-36" />
+                  <Skeleton className="h-3 w-48" />
+                </div>
+                <Skeleton className="h-8 w-8 rounded-full" />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Skeleton className="h-3 w-20" />
+                  <Skeleton className="h-6 w-28" />
+                </div>
+                <div className="space-y-1.5">
+                  <Skeleton className="h-3 w-20" />
+                  <Skeleton className="h-6 w-28" />
+                </div>
+              </div>
+              <Skeleton className="h-28 w-full rounded-2xl" />
+            </div>
+            <div className="bento-card p-5 sm:p-6 space-y-4 flex-1">
+              <div className="flex items-start justify-between gap-3">
+                <div className="space-y-2">
+                  <Skeleton className="h-4 w-40" />
+                  <Skeleton className="h-3 w-32" />
+                </div>
+                <Skeleton className="h-8 w-8 rounded-full" />
+              </div>
+              <Skeleton className="h-10 w-32" />
+              <div className="space-y-3 pt-1">
+                {[0, 1, 2, 3].map((i) => (
+                  <div key={i} className="flex items-center gap-3">
+                    <Skeleton className="h-9 w-9 rounded-full shrink-0" />
+                    <div className="flex-1 space-y-1.5">
+                      <Skeleton className="h-3.5 w-28" />
+                      <Skeleton className="h-3 w-20" />
+                    </div>
+                    <Skeleton className="h-4 w-14" />
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className="md:col-span-2 xl:col-span-2">
+            <div className="bento-card p-5 sm:p-6 space-y-4">
+              <div className="flex items-center justify-between gap-3">
+                <div className="space-y-2">
+                  <Skeleton className="h-4 w-40" />
+                  <Skeleton className="h-3 w-52" />
+                </div>
+                <Skeleton className="h-8 w-24 rounded-full" />
+              </div>
+              <div className="space-y-3">
+                {[0, 1, 2, 3, 4].map((i) => (
+                  <div key={i} className="flex items-center gap-3 rounded-2xl bg-[#F8F9FA] px-4 py-3.5 border border-zinc-200/40">
+                    <Skeleton className="h-8 w-8 rounded-xl shrink-0" />
+                    <div className="flex-1 space-y-1.5 min-w-0">
+                      <Skeleton className="h-3.5 w-2/5" />
+                      <Skeleton className="h-3 w-1/3" />
+                    </div>
+                    <Skeleton className="h-4 w-16 shrink-0" />
+                    <Skeleton className="h-6 w-16 rounded-full shrink-0" />
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </main>
+      </div>
+    </div>
+  );
+}
+
 export function WorkspaceRouteSkeleton() {
   return (
     <div className="flex-1 w-full flex flex-col px-3 pb-24 sm:px-6 sm:pb-5 lg:px-8 lg:pb-6">
-      {/* Page Header Skeleton (persistent TopNav stays mounted above) */}
       <div className="mt-5 flex items-center gap-5">
         <div className="hidden lg:block w-[52px] shrink-0" aria-hidden="true" />
         <div className="flex-1 flex items-center justify-between gap-3">
@@ -171,26 +345,8 @@ export function WorkspaceRouteSkeleton() {
         </div>
       </div>
 
-      {/* Main Workspace Skeleton */}
       <div className="mt-5 flex-1 flex items-stretch gap-5">
-        <aside className="hidden lg:flex flex-col items-center justify-between w-[52px] shrink-0 py-1">
-          <div className="pill-dock flex flex-col items-center gap-2.5 p-1.5">
-            <Skeleton className="h-9 w-9 rounded-full" />
-            <Skeleton className="h-9 w-9 rounded-full" />
-            <Skeleton className="h-9 w-9 rounded-full" />
-            <Skeleton className="h-9 w-9 rounded-full" />
-          </div>
-          <div className="pill-dock flex flex-col items-center gap-2.5 p-1.5">
-            <Skeleton className="h-9 w-9 rounded-full" />
-            <Skeleton className="h-9 w-9 rounded-full" />
-            <Skeleton className="h-9 w-9 rounded-full" />
-            <Skeleton className="h-9 w-9 rounded-full" />
-          </div>
-          <div className="pill-dock flex flex-col items-center gap-2.5 p-1.5">
-            <Skeleton className="h-9 w-9 rounded-full" />
-            <Skeleton className="h-9 w-9 rounded-full" />
-          </div>
-        </aside>
+        <WorkspaceSideRailSkeleton />
 
         <main className="flex-1 min-w-0 flex flex-col gap-5">
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">

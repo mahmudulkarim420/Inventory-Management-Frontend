@@ -43,6 +43,7 @@ import {
   setQueryCache,
 } from "@/lib/api";
 import { useToast } from "@/components/ui/ToastProvider";
+import { DashboardRouteSkeleton } from "@/components/ui/Skeleton";
 
 const AVATAR_STYLES = [
   { bgGradient: "from-amber-200 to-orange-300", accentColor: "#B45309" },
@@ -597,6 +598,17 @@ export function InventoryDashboard() {
     }
     return undefined;
   }, [profitLossReport, liveReport]);
+
+  const showDashboardSkeleton =
+    dataLoading && !liveReport && !profitLossReport && inventoryUnits.length === 0 && recentHistoryItems.length === 0;
+
+  if (showDashboardSkeleton) {
+    return (
+      <AuthGuard>
+        <DashboardRouteSkeleton />
+      </AuthGuard>
+    );
+  }
 
   return (
     <AuthGuard>

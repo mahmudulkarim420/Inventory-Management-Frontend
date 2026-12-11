@@ -14,7 +14,7 @@ import { usePathname } from "next/navigation";
 import { useAuth } from "@/components/auth/AuthContext";
 import { TopNav } from "@/components/layout/TopNav";
 import { MobileBottomNav } from "@/components/layout/MobileBottomNav";
-import { WorkspaceRouteSkeleton } from "@/components/ui/Skeleton";
+import { DashboardRouteSkeleton, WorkspaceRouteSkeleton } from "@/components/ui/Skeleton";
 import type { NavTabId, SideSectionId } from "@/types/inventory";
 
 export interface PendingNavigation {
@@ -182,13 +182,26 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
   );
 }
 
+function isDashboardPath(pathname: string): boolean {
+  const path = (pathname.split("?")[0] || "/").split("#")[0] || "/";
+  return path === "/" || path === "/dashboard" || path.startsWith("/dashboard/");
+}
+
 export function NavigationViewport({ children }: { children: ReactNode }) {
   const { pendingNav } = useRouteNavigation();
-  const isTransitioning = Boolean(pendingNav);
+  const targetPath = pendingNav?.href
+    ? (pendingNav.href.split("?")[0] || "/").split("#")[0] || "/"
+    : null;
+  const isTransitioning = Boolean(pendingNav && targetPath);
 
   return (
     <>
-      {isTransitioning && <WorkspaceRouteSkeleton />}
+      {isTransitioning &&
+        (isDashboardPath(targetPath!) ? (
+          <DashboardRouteSkeleton />
+        ) : (
+          <WorkspaceRouteSkeleton />
+        ))}
       <div className={isTransitioning ? "hidden" : "contents"} aria-hidden={isTransitioning}>
         {children}
       </div>

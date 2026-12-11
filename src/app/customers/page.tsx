@@ -338,7 +338,11 @@ export default function CustomersPage() {
   }, [customers, meta.total]);
 
   const inspectedTotalPurchased = useMemo(() => {
-    if (!inspectedCustomer?.sales) return 0;
+    if (!inspectedCustomer) return 0;
+    if (inspectedCustomer.totalPurchased !== undefined) {
+      return Number(inspectedCustomer.totalPurchased || 0);
+    }
+    if (!inspectedCustomer.sales) return 0;
     return inspectedCustomer.sales.reduce(
       (sum, s) => sum + Number(s.totalAmount || 0),
       0
@@ -724,11 +728,19 @@ export default function CustomersPage() {
                             <span>{s.invoiceNumber}</span>
                             <ArrowUpRight className="h-3 w-3" />
                           </Link>
-                          <p className="text-[11px] text-zinc-400 flex items-center gap-1 mt-0.5">
+                          <p className="text-[11px] text-zinc-400 flex items-center gap-1.5 mt-0.5">
                             <Calendar className="h-3 w-3" />
                             <span>
                               {new Date(s.saleDate).toLocaleDateString()}
                             </span>
+                            {(s._count?.items !== undefined || s.items) && (
+                              <span>
+                                · {s._count?.items ?? s.items?.length ?? 0}{" "}
+                                {(s._count?.items ?? s.items?.length ?? 0) === 1
+                                  ? "unit"
+                                  : "units"}
+                              </span>
+                            )}
                           </p>
                         </div>
                         <div className="text-right tabular-nums">

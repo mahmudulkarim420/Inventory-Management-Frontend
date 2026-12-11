@@ -309,6 +309,7 @@ function InventoryPageContent() {
   };
 
   const handleInspectUnit = async (serialNumber: string) => {
+    setInspectedUnit(null);
     setInspectLoading(true);
     try {
       const res = await inventoryService.getBySerial(serialNumber);
@@ -522,9 +523,11 @@ function InventoryPageContent() {
                   <Calendar className="h-3 w-3" />
                   <span>
                     Purchased:{" "}
-                    {new Date(
-                      inspectedUnit.purchase.purchaseDate
-                    ).toLocaleDateString()}
+                    {inspectedUnit.purchase.purchaseDate
+                      ? new Date(
+                          inspectedUnit.purchase.purchaseDate
+                        ).toLocaleDateString()
+                      : "—"}
                   </span>
                 </p>
                 <p className="text-[11px] text-zinc-400 font-mono">

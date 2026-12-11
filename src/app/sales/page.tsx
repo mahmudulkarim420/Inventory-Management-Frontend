@@ -323,6 +323,7 @@ function SalesPageContent() {
   ]);
 
   const handleInspect = async (id: string) => {
+    setInspectedSale(null);
     setInspectLoading(true);
     try {
       const res = await saleService.getById(id);
@@ -504,6 +505,9 @@ function SalesPageContent() {
       const soldSerials = new Set(validItems.map((i) => i.serialNumber.trim()));
       const createdSale: SaleInvoice = {
         ...res.data,
+        _count: res.data._count ?? {
+          items: res.data.items?.length ?? validItems.length,
+        },
         customer: res.data.customer ?? matchedCustomer,
       };
       setSales((prev) => [createdSale, ...prev]);

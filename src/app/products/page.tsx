@@ -350,6 +350,7 @@ export default function ProductsPage() {
   };
 
   const handleInspectProduct = async (id: string) => {
+    setInspectedProduct(null);
     setInspectLoading(true);
     try {
       const res = await productService.getById(id);

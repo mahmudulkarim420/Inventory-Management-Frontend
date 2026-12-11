@@ -45,11 +45,11 @@ export interface InventoryUnit {
   purchasePrice: number | string;
   warrantyDays?: number | null;
   productId: string;
-  product?: Product;
+  product?: Pick<Product, "id" | "name" | "category" | "brand" | "model">;
   purchase?: {
     id: string;
     invoiceNumber?: string | null;
-    purchaseDate: string;
+    purchaseDate?: string;
     supplier?: { id: string; name: string };
   } | null;
   saleItem?: {
@@ -70,6 +70,7 @@ export interface Supplier {
   email?: string | null;
   address?: string | null;
   createdAt: string;
+  _count?: { purchases?: number };
 }
 
 export interface Customer {
@@ -81,15 +82,19 @@ export interface Customer {
   createdAt: string;
   totalPurchased?: number;
   totalDue?: number;
+  _count?: { sales?: number };
 }
 
 export interface PurchaseOrder {
   id: string;
   invoiceNumber?: string | null;
   supplierId: string;
-  supplier?: Supplier;
+  supplier?: Pick<Supplier, "id" | "name"> & {
+    phone?: string | null;
+    address?: string | null;
+  };
   createdBy?: { id: string; name?: string; role?: UserRole } | null;
-  _count?: { items: number };
+  _count?: { items?: number };
   totalAmount: number | string;
   purchaseDate: string;
   notes?: string | null;
@@ -108,9 +113,12 @@ export interface SaleInvoice {
   id: string;
   invoiceNumber: string;
   customerId: string;
-  customer?: Customer;
+  customer?: Pick<Customer, "id" | "name"> & {
+    phone?: string | null;
+    address?: string | null;
+  };
   createdBy?: { id: string; name?: string; role?: UserRole } | null;
-  _count?: { items: number };
+  _count?: { items?: number };
   items?: SaleInvoiceItem[];
   payments?: PaymentRecord[];
   subTotal: number | string;
@@ -125,9 +133,12 @@ export interface SaleInvoice {
 export interface PaymentRecord {
   id: string;
   customerId?: string;
-  customer?: Customer;
+  customer?: Pick<Customer, "id" | "name"> & { phone?: string | null };
   saleId: string;
-  sale?: SaleInvoice;
+  sale?: Pick<SaleInvoice, "id" | "invoiceNumber"> & {
+    totalAmount?: number | string;
+    dueAmount?: number | string;
+  };
   amount: number | string;
   paymentMethod: PaymentMethod;
   paymentDate: string;

@@ -390,6 +390,7 @@ function PaymentsPageContent() {
   };
 
   const handleInspectSale = async (targetSaleId: string) => {
+    setInspectedSale(null);
     setInspectLoading(true);
     try {
       const res = await saleService.getById(targetSaleId);

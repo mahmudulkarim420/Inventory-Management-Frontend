@@ -48,6 +48,7 @@ interface SuppliersCacheEntry {
   suppliers: Supplier[];
   meta: NormalizedPaginationMeta;
   purchases: PurchaseOrder[];
+  totalOrders?: number;
 }
 
 export default function SuppliersPage() {
@@ -65,6 +66,9 @@ export default function SuppliersPage() {
   );
   const [purchases, setPurchases] = useState<PurchaseOrder[]>(
     () => initialCache?.purchases ?? []
+  );
+  const [totalOrders, setTotalOrders] = useState<number>(
+    () => initialCache?.totalOrders ?? initialCache?.purchases.length ?? 0
   );
 
   const [query, setQuery] = useState("");
@@ -123,14 +127,17 @@ export default function SuppliersPage() {
         const list = Array.isArray(supRes.data) ? supRes.data : [];
         const resolved = resolvePaginatedList(list, supRes.meta, page, pageSize);
         const purchaseList = Array.isArray(purRes.data) ? purRes.data : [];
+        const resolvedOrderTotal = Number(purRes.meta?.total ?? purchaseList.length);
         setError(null);
         setSuppliers(resolved.items);
         setMeta(resolved.meta);
         setPurchases(purchaseList);
+        setTotalOrders(resolvedOrderTotal);
         setQueryCache<SuppliersCacheEntry>(cacheKey, {
           suppliers: resolved.items,
           meta: resolved.meta,
           purchases: purchaseList,
+          totalOrders: resolvedOrderTotal,
         });
       } catch (err) {
         const isAuth = err instanceof ApiError && err.status === 401;
@@ -155,6 +162,7 @@ export default function SuppliersPage() {
         setSuppliers(cached.suppliers);
         setMeta(cached.meta);
         setPurchases(cached.purchases);
+        setTotalOrders(cached.totalOrders ?? cached.purchases.length);
         setLoading(false);
       });
     }
@@ -171,14 +179,17 @@ export default function SuppliersPage() {
         const list = Array.isArray(supRes.data) ? supRes.data : [];
         const resolved = resolvePaginatedList(list, supRes.meta, page, pageSize);
         const purchaseList = Array.isArray(purRes.data) ? purRes.data : [];
+        const resolvedOrderTotal = Number(purRes.meta?.total ?? purchaseList.length);
         setError(null);
         setSuppliers(resolved.items);
         setMeta(resolved.meta);
         setPurchases(purchaseList);
+        setTotalOrders(resolvedOrderTotal);
         setQueryCache<SuppliersCacheEntry>(cacheKey, {
           suppliers: resolved.items,
           meta: resolved.meta,
           purchases: purchaseList,
+          totalOrders: resolvedOrderTotal,
         });
       })
       .catch((err) => {
@@ -306,10 +317,10 @@ export default function SuppliersPage() {
     );
     return {
       totalSuppliers: meta.total > 0 ? meta.total : suppliers.length,
-      totalOrders: purchases.length,
+      totalOrders: totalOrders > 0 ? totalOrders : purchases.length,
       totalSpend,
     };
-  }, [suppliers, purchases, meta.total]);
+  }, [suppliers, purchases, totalOrders, meta.total]);
 
   return (
     <AppShell
@@ -587,6 +598,14 @@ export default function SuppliersPage() {
                             <Calendar className="h-3 w-3" />
                             {new Date(p.purchaseDate).toLocaleDateString()}
                           </span>
+                          {(p._count?.items !== undefined || p.items) && (
+                            <span>
+                              {(p._count?.items ?? p.items?.length ?? 0)}{" "}
+                              {(p._count?.items ?? p.items?.length ?? 0) === 1
+                                ? "unit"
+                                : "units"}
+                            </span>
+                          )}
                           <Link
                             href={`/purchases?supplierId=${inspectedSupplier.id}`}
                             onClick={() => setInspectedSupplier(null)}

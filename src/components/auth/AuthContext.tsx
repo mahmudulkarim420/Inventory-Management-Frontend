@@ -10,14 +10,26 @@ import {
 } from "react";
 import {
   ApiError,
+  clearClientAuthArtifacts,
   getCachedSessionUser,
   getStoredUserProfile,
-  setAccessToken,
+  hasStoredAuth,
   setCachedSessionUser,
   setStoredUserProfile,
 } from "@/lib/api";
 import { authService, AuthUser } from "@/services/backend";
 import { useToast } from "@/components/ui/ToastProvider";
+
+const PUBLIC_AUTH_ROUTES = ["/login", "/register", "/signup"];
+
+function isPublicAuthRoute(pathname: string): boolean {
+  return PUBLIC_AUTH_ROUTES.includes(pathname);
+}
+
+function getCurrentPathname(): string {
+  if (typeof window === "undefined") return "/";
+  return window.location.pathname;
+}
 
 interface AuthContextValue {
   user: AuthUser | null;
@@ -65,12 +77,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
         // Only clear credentials on explicit 401/403 from backend
         if (status === 401 || status === 403) {
-          setAccessToken(null);
-          setCachedSessionUser(null);
-          setStoredUserProfile(null);
+          // Wipe every client auth artifact (token, profile, session cache,
+          // cookies, query cache) so a deleted/invalid session can't linger.
+          clearClientAuthArtifacts();
           if (isMountedRef.current) {
             setUser(null);
             setSessionError(null);
+            setLoading(false);
+          }
+          // api.ts' handleAuthExpired() already redirects non-auth routes to
+          // /login; mirror it here for /auth/me so the redirect always happens
+          // even if the 401 originated from the session-verification call.
+          if (typeof window !== "undefined" && !isPublicAuthRoute(getCurrentPathname())) {
+            window.location.replace("/login");
           }
           return null;
         }
@@ -131,8 +150,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     isMountedRef.current = true;
 
-    // Hydrate cached user on client mount to eliminate serial /auth/me render blocking (LCP/waterfall)
-    // while still verifying session silently in the background.
+    const pathname = getCurrentPathname();
+    const onAuthRoute = isPublicAuthRoute(pathname);
+    const hasAuth = hasStoredAuth();
+
+    // Hydrate cached user on client mount to eliminate serial /auth/me render
+    // blocking (LCP/waterfall) while still verifying silently in the background.
     const cached =
       getCachedSessionUser<AuthUser>() ||
       (getStoredUserProfile() as AuthUser | null);
@@ -144,6 +167,48 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       });
     }
 
+    // Public auth routes must NEVER block on the "Verifying secure session..."
+    // preloader — render the login/register form on Frame 1.
+    if (onAuthRoute) {
+      if (!hasAuth && !cached) {
+        // No token anywhere: there is no session to verify. Settle immediately.
+        queueMicrotask(() => {
+          if (!isMountedRef.current) return;
+          setUser(null);
+          setSessionError(null);
+          setLoading(false);
+        });
+      } else {
+        // A token exists but we still don't block: verify silently in the
+        // background. If it 401s, verifySession clears everything and stays on
+        // /login (handleAuthExpired does not redirect from a public auth route).
+        queueMicrotask(() => {
+          if (!isMountedRef.current) return;
+          setLoading(false);
+        });
+        if (!initialVerifyPromiseRef.current) {
+          initialVerifyPromiseRef.current = verifySession(false);
+        }
+      }
+      return () => {
+        isMountedRef.current = false;
+      };
+    }
+
+    // Protected route with no token and no cached user: nothing to verify —
+    // settle immediately so AuthGuard can redirect to /login.
+    if (!hasAuth && !cached) {
+      queueMicrotask(() => {
+        if (!isMountedRef.current) return;
+        setUser(null);
+        setSessionError(null);
+        setLoading(false);
+      });
+      return () => {
+        isMountedRef.current = false;
+      };
+    }
+
     // Guard so React StrictMode double-mount or navigation never fires duplicate /auth/me requests
     if (!initialVerifyPromiseRef.current) {
       initialVerifyPromiseRef.current = verifySession(false);
@@ -153,6 +218,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       isMountedRef.current = false;
     };
   }, [verifySession]);
+
+  // React to the global auth:expired event dispatched by the api.ts interceptor
+  // (e.g. a 401 from any non-auth request) so local state resets immediately.
+  useEffect(() => {
+    const onAuthExpired = () => {
+      if (!isMountedRef.current) return;
+      setUser(null);
+      setSessionError(null);
+      setLoading(false);
+    };
+    window.addEventListener("auth:expired", onAuthExpired);
+    return () => window.removeEventListener("auth:expired", onAuthExpired);
+  }, []);
 
   return (
     <AuthContext.Provider

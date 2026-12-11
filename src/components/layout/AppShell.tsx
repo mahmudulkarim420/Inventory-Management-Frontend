@@ -1,11 +1,14 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { usePathname } from "next/navigation";
 import gsap from "gsap";
 import { SideRail } from "@/components/layout/SideRail";
 import { AuthGuard } from "@/components/auth/AuthGuard";
 
 let hasAnimatedAppNav = false;
+
+const PUBLIC_AUTH_ROUTES = ["/login", "/register", "/signup"];
 
 interface AppShellProps {
   title: string;
@@ -25,6 +28,11 @@ export function AppShell({
   children,
 }: AppShellProps) {
   const rootRef = useRef<HTMLDivElement>(null);
+  const pathname = usePathname() || "/";
+
+  // Public auth routes must never be gated by AuthGuard's full-screen
+  // "Verifying secure session..." preloader. Render immediately.
+  const isPublicAuthRoute = PUBLIC_AUTH_ROUTES.includes(pathname);
 
   useEffect(() => {
     if (!rootRef.current) return;
@@ -49,6 +57,12 @@ export function AppShell({
 
     return () => ctx.revert();
   }, []);
+
+  if (isPublicAuthRoute) {
+    // Render the auth screen immediately — no AuthGuard, no preloader, no
+    // dashboard chrome.
+    return <>{children}</>;
+  }
 
   return (
     <AuthGuard>

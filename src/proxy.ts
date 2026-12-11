@@ -48,6 +48,12 @@ function isJwtUnexpired(token: string): boolean {
 async function verifyOrRefreshSession(request: NextRequest): Promise<{
   authenticated: boolean;
   refreshedSetCookies?: string[];
+  /**
+   * True when a refresh token was present but the backend rejected it
+   * (401/403/5xx). The caller should strip the stale auth cookies so a deleted
+   * or revoked user can never loop between /login and a protected route.
+   */
+  stale?: boolean;
 }> {
   const accessToken = request.cookies.get("accessToken")?.value;
   const refreshToken = request.cookies.get("refreshToken")?.value;
@@ -56,7 +62,10 @@ async function verifyOrRefreshSession(request: NextRequest): Promise<{
     return { authenticated: false };
   }
 
-  // 1. Fast local JWT check avoids hitting backend apiLimiter on every route navigation
+  // 1. Fast local JWT check avoids hitting backend apiLimiter on every route navigation.
+  //    NOTE: a locally-valid JWT does NOT prove the user still exists in the DB
+  //    (they could be deleted). We mark this as authenticated=true but with no
+  //    refreshedSetCookies, so public auth routes render instead of redirect-looping.
   if (accessToken && isJwtUnexpired(accessToken)) {
     return { authenticated: true };
   }
@@ -93,8 +102,11 @@ async function verifyOrRefreshSession(request: NextRequest): Promise<{
               : [];
         return { authenticated: true, refreshedSetCookies };
       }
+
+      // Backend rejected the refresh token (401/403/5xx) — session is dead/stale.
+      return { authenticated: false, stale: true };
     } catch {
-      return { authenticated: false };
+      return { authenticated: false, stale: true };
     }
   }
 
@@ -107,20 +119,33 @@ export async function proxy(request: NextRequest) {
 
   const session = await verifyOrRefreshSession(request);
 
-  // Logged-in users visiting /login, /signup, or /register go to dashboard (or ?next=)
+  // Public auth routes (/login, /signup, /register):
+  //  - Only redirect to the dashboard if we ACTIVELY refreshed the session
+  //    (refreshedSetCookies present) — that proves the user still exists.
+  //  - A locally-valid JWT alone does NOT prove the user exists (they may have
+  //    been deleted), so let /login render cleanly instead of redirect-looping.
+  //  - If the refresh was rejected, the cookies are stale — strip them so the
+  //    login form renders without a lingering invalid session.
   if (publicRoute) {
-    if (session.authenticated) {
+    if (session.authenticated && session.refreshedSetCookies?.length) {
       const target = getSafeNextPath(request.nextUrl.searchParams.get("next"));
       const redirectRes = NextResponse.redirect(new URL(target, request.url));
-      for (const cookie of session.refreshedSetCookies ?? []) {
+      for (const cookie of session.refreshedSetCookies) {
         redirectRes.headers.append("set-cookie", cookie);
       }
       return applySecurityHeaders(redirectRes, false);
     }
-    return applySecurityHeaders(NextResponse.next(), false);
+
+    const response = NextResponse.next();
+    if (session.stale) {
+      response.cookies.delete("accessToken");
+      response.cookies.delete("refreshToken");
+    }
+    return applySecurityHeaders(response, false);
   }
 
   // Unauthenticated users on any protected route -> redirect to /login?next=...
+  // and clear any stale auth cookies so the next /login load is clean.
   if (!session.authenticated) {
     const loginUrl = new URL("/login", request.url);
     const fullTarget = `${pathname}${search}`;

@@ -86,6 +86,79 @@ const ACCESS_TOKEN_KEY = "stockora_access_token";
 const USER_PROFILE_KEY = "stockora_user_profile";
 const SESSION_USER_KEY = "stockora_session_user";
 
+// Cookies set by the backend (httpOnly) — we can't read their values, but we can
+// request their deletion by name so a stale session never survives a 401.
+const AUTH_COOKIE_NAMES = ["accessToken", "refreshToken"];
+
+/**
+ * Routes that are allowed to return 401/403 without triggering a global logout.
+ * POST /auth/login and POST /auth/register legitimately return 401 (bad creds)
+ * or 403 (validation/role), which must NOT wipe an existing session.
+ */
+function isAuthSubmitRequest(method: string, path: string): boolean {
+  if (method !== "POST") return false;
+  return path === "/auth/login" || path === "/auth/register";
+}
+
+function isOnPublicAuthRoute(): boolean {
+  if (typeof window === "undefined") return false;
+  const p = window.location.pathname;
+  return p === "/login" || p === "/register" || p === "/signup";
+}
+
+function hasAuthCookie(): boolean {
+  if (typeof document === "undefined") return false;
+  return AUTH_COOKIE_NAMES.some((name) =>
+    document.cookie.split(";").some((c) => c.trim().startsWith(`${name}=`))
+  );
+}
+
+export function hasStoredAuth(): boolean {
+  return Boolean(getAccessToken()) || hasAuthCookie();
+}
+
+function clearAuthCookies(): void {
+  if (typeof document === "undefined") return;
+  for (const name of AUTH_COOKIE_NAMES) {
+    document.cookie = `${name}=; Max-Age=0; path=/; SameSite=Lax`;
+    // Also attempt the secure variant in case the cookie was set with Secure.
+    document.cookie = `${name}=; Max-Age=0; path=/; Secure; SameSite=None`;
+  }
+}
+
+/**
+ * Remove every client-side auth artifact: localStorage token + profile,
+ * sessionStorage session cache, in-memory caches, httpOnly auth cookies,
+ * and the in-memory query cache.
+ */
+export function clearClientAuthArtifacts(): void {
+  inMemoryAccessToken = null;
+  inMemorySessionUser = null;
+  setAccessToken(null);
+  setCachedSessionUser(null);
+  setStoredUserProfile(null);
+  clearAuthCookies();
+  invalidateQueryCache();
+}
+
+/**
+ * Triggered whenever a backend request reports an invalid/expired session
+ * (401 or 403 on a non-auth-submit request). Clears all auth state, fires a
+ * global `auth:expired` event for any in-memory listeners, and hard-redirects
+ * to /login unless the user is already on a public auth route.
+ */
+export function handleAuthExpired(): void {
+  clearClientAuthArtifacts();
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("auth:expired"));
+    if (!isOnPublicAuthRoute()) {
+      // Hard navigation so a fresh /login renders without any stale
+      // Router Cache / in-memory auth state from the deleted session.
+      window.location.replace("/login");
+    }
+  }
+}
+
 let inMemoryAccessToken: string | null = null;
 let inMemorySessionUser: unknown = null;
 
@@ -175,6 +248,9 @@ async function performRequest<T>(
   options: RequestInit = {},
   retryOn401 = true
 ): Promise<ApiResponse<T>> {
+  const method = (options.method || "GET").toUpperCase();
+  const isAuthSubmit = isAuthSubmitRequest(method, path);
+
   const token = getAccessToken();
   const headers = new Headers(options.headers);
   if (!headers.has("Content-Type") && options.body) {
@@ -204,13 +280,20 @@ async function performRequest<T>(
           setAccessToken(refreshJson.data.accessToken);
         }
         return performRequest<T>(path, options, false);
-      } else if (refreshRes.status === 401 || refreshRes.status === 403) {
-        setAccessToken(null);
-        setCachedSessionUser(null);
       }
+      // Refresh failed (401/403/5xx): the session is dead — fall through to
+      // the global auth-expired handler below using the original 401 response.
     } catch {
-      // Do not clear accessToken on network errors or transient failures
+      // Network error during refresh: do not wipe the session on transient
+      // failures; fall through and surface the original response instead.
     }
+  }
+
+  // Any non-auth-submit request that ends as 401 or 403 means the session is
+  // invalid (token expired, user deleted, or session revoked). Wipe every
+  // client auth artifact and send the user to /login immediately.
+  if ((res.status === 401 || res.status === 403) && !isAuthSubmit) {
+    handleAuthExpired();
   }
 
   let json: ApiResponse<T> | null = null;
@@ -227,7 +310,6 @@ async function performRequest<T>(
     );
   }
 
-  const method = (options.method || "GET").toUpperCase();
   if (method !== "GET" && method !== "HEAD") {
     const scope = path.split("?")[0]?.split("/").filter(Boolean)[0];
     if (scope === "auth") {

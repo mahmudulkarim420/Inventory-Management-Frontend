@@ -41,6 +41,8 @@ import {
   Product,
   ProductCondition,
   productService,
+  reportService,
+  DashboardReportSummary,
 } from "@/services/backend";
 
 function getWarrantyInfo(unit: InventoryUnit) {
@@ -139,6 +141,13 @@ function InventoryPageContent() {
     () => initialCache?.products ?? []
   );
 
+  // Database-wide KPI summary (independent of the paginated table slice).
+  const [dashboard, setDashboard] = useState<DashboardReportSummary | null>(
+    null
+  );
+  const [soldTotal, setSoldTotal] = useState(0);
+  const [damagedTotal, setDamagedTotal] = useState(0);
+
   const activeFilterCount =
     (statusFilter !== "ALL" ? 1 : 0) +
     (conditionFilter !== "ALL" ? 1 : 0) +
@@ -173,17 +182,21 @@ function InventoryPageContent() {
     async (silent = false) => {
       if (!silent) setRefreshing(true);
       try {
-        const [invRes, prodRes] = await Promise.all([
-          inventoryService.getAll({
-            status: statusFilter !== "ALL" ? statusFilter : undefined,
-            condition: conditionFilter !== "ALL" ? conditionFilter : undefined,
-            productId: productFilter || undefined,
-            search: debouncedSearch || undefined,
-            page,
-            limit: pageSize,
-          }),
-          productService.getAll({ limit: 100 }),
-        ]);
+        const [invRes, prodRes, dashRes, soldRes, damagedRes] =
+          await Promise.all([
+            inventoryService.getAll({
+              status: statusFilter !== "ALL" ? statusFilter : undefined,
+              condition: conditionFilter !== "ALL" ? conditionFilter : undefined,
+              productId: productFilter || undefined,
+              search: debouncedSearch || undefined,
+              page,
+              limit: pageSize,
+            }),
+            productService.getAll({ limit: 100 }),
+            reportService.getDashboard(),
+            inventoryService.getAll({ status: "SOLD", limit: 1 }),
+            inventoryService.getAll({ status: "DAMAGED", limit: 1 }),
+          ]);
         const rawUnits = Array.isArray(invRes.data) ? invRes.data : [];
         const resolved = resolvePaginatedList(
           rawUnits,
@@ -196,6 +209,9 @@ function InventoryPageContent() {
         setUnits(resolved.items);
         setMeta(resolved.meta);
         setProducts(productList);
+        setDashboard(dashRes.data ?? null);
+        setSoldTotal(soldRes.meta?.total ?? 0);
+        setDamagedTotal(damagedRes.meta?.total ?? 0);
         setQueryCache<InventoryCacheEntry>(cacheKey, {
           units: resolved.items,
           meta: resolved.meta,
@@ -245,8 +261,11 @@ function InventoryPageContent() {
         limit: pageSize,
       }),
       productService.getAll({ limit: 100 }),
+      reportService.getDashboard(),
+      inventoryService.getAll({ status: "SOLD", limit: 1 }),
+      inventoryService.getAll({ status: "DAMAGED", limit: 1 }),
     ])
-      .then(([invRes, prodRes]) => {
+      .then(([invRes, prodRes, dashRes, soldRes, damagedRes]) => {
         if (!active) return;
         const rawUnits = Array.isArray(invRes.data) ? invRes.data : [];
         const resolved = resolvePaginatedList(
@@ -260,6 +279,9 @@ function InventoryPageContent() {
         setUnits(resolved.items);
         setMeta(resolved.meta);
         setProducts(productList);
+        setDashboard(dashRes.data ?? null);
+        setSoldTotal(soldRes.meta?.total ?? 0);
+        setDamagedTotal(damagedRes.meta?.total ?? 0);
         setQueryCache<InventoryCacheEntry>(cacheKey, {
           units: resolved.items,
           meta: resolved.meta,
@@ -323,21 +345,17 @@ function InventoryPageContent() {
     }
   };
 
+  // KPI cards reflect the entire inventory across all pages, never the
+  // current paginated slice. Stock value/units come from the dashboard
+  // report; sold/damaged counts come from lightweight meta.total queries.
   const stats = useMemo(() => {
-    const available = units.filter((u) => u.status === "AVAILABLE");
-    const sold = units.filter((u) => u.status === "SOLD");
-    const damaged = units.filter((u) => u.status === "DAMAGED");
-    const availableValue = available.reduce(
-      (sum, u) => sum + Number(u.purchasePrice || 0),
-      0
-    );
     return {
-      available: available.length,
-      sold: sold.length,
-      damaged: damaged.length,
-      availableValue,
+      available: dashboard?.stock.totalAvailableUnits ?? 0,
+      sold: soldTotal,
+      damaged: damagedTotal,
+      availableValue: dashboard?.stock.totalStockValuation ?? 0,
     };
-  }, [units]);
+  }, [dashboard, soldTotal, damagedTotal]);
 
   const inspectedWarranty = inspectedUnit
     ? getWarrantyInfo(inspectedUnit)

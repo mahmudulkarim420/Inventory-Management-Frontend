@@ -23,7 +23,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Stockora — Inventory Management Overview",
+  title: "AKE Enterprise — Inventory Management Overview",
   description:
     "Modern inventory management dashboard overview with real-time stock analytics and GSAP motion.",
 };

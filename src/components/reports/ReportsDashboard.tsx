@@ -311,7 +311,7 @@ export function ReportsDashboard({
           {/* Print Header Summary (visible when printing) */}
           <div className="hidden print:block pb-3 border-b border-zinc-200">
             <p className="text-sm font-bold text-[#0D7A47]">
-              Stockora Financial Statement
+              AKE Enterprise Financial Statement
             </p>
             <p className="text-xs text-zinc-500">
               Period: {startDate || "All Time"} → {endDate || "Present"} ·

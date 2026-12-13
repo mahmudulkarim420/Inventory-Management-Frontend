@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import Image from "next/image";
 import gsap from "gsap";
 
 interface PremiumPreloaderProps {
@@ -74,7 +75,7 @@ export function PremiumPreloader({
       <div className="pointer-events-none absolute h-72 w-72 rounded-full bg-[#0D7A47]/10 blur-3xl" />
 
       <div className="gsap-preloader-core relative flex flex-col items-center">
-        {/* Orbital Rings + Stockora Brand Emblem */}
+        {/* Orbital Rings + AKE Enterprise Brand Emblem */}
         <div className="relative flex h-24 w-24 items-center justify-center">
           <div className="gsap-preloader-pulse absolute inset-0 rounded-full bg-[#0D7A47]/15" />
 
@@ -122,27 +123,22 @@ export function PremiumPreloader({
             />
           </svg>
 
-          {/* Center Stockora Mark */}
-          <div className="relative flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-[#0D8149] to-[#086336] text-white shadow-[0_8px_22px_rgba(13,122,71,0.3)]">
-            <svg
-              viewBox="0 0 24 24"
-              className="h-6 w-6"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.3"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M12 3a9 9 0 1 0 6.36 15.36" />
-              <path d="M15 15l4.5 4.5" />
-              <rect x="9" y="9" width="6" height="6" rx="1.2" />
-            </svg>
+          {/* Center AKE Enterprise Mark */}
+          <div className="relative flex h-16 w-16 items-center justify-center overflow-hidden rounded-2xl bg-white shadow-[0_8px_22px_rgba(13,122,71,0.3)]">
+            <Image
+              src="/image.png"
+              alt="AKE Enterprise logo"
+              fill
+              sizes="64px"
+              className="object-cover"
+              priority
+            />
           </div>
         </div>
 
         {/* Brand Wordmark & Progress */}
-        <p className="mt-4 text-[18px] font-bold tracking-tight text-zinc-900">
-          Stockora
+        <p className="mt-4 text-[15px] font-bold tracking-tight text-[#0D7A47]">
+          AKE Enterprise
         </p>
 
         <div className="mt-3 h-1 w-40 overflow-hidden rounded-full bg-zinc-200/80">

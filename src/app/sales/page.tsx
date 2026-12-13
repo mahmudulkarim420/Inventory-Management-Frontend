@@ -1235,7 +1235,7 @@ function SalesPageContent() {
         open={Boolean(inspectedSale) || inspectLoading}
         onClose={() => setInspectedSale(null)}
         title={inspectedSale?.invoiceNumber || "Invoice Details"}
-        subtitle="Stockora · Customer Sales & Warranty Invoice"
+        subtitle="AKE Enterprise · Customer Sales & Warranty Invoice"
         icon={<ArrowUpRight className="h-4 w-4" />}
         maxWidthClass="max-w-2xl"
       >
@@ -1249,7 +1249,7 @@ function SalesPageContent() {
             <div className="flex flex-wrap items-start justify-between gap-3 rounded-2xl bg-[#F8F9FA] p-4">
               <div className="space-y-1">
                 <p className="text-[13px] font-bold text-[#0D7A47]">
-                  Stockora Computer Parts &amp; Hardware
+                  AKE Enterprise Computer Parts &amp; Hardware
                 </p>
                 <p className="font-mono text-xs font-semibold text-zinc-900">
                   {inspectedSale.invoiceNumber}

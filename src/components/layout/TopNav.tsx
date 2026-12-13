@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import gsap from "gsap";
@@ -498,24 +499,19 @@ export function TopNav({
           >
             <span
               ref={logoIconRef}
-              className="relative flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-full bg-[#0D7A47] text-white shadow-sm"
+              className="relative flex h-10 w-10 sm:h-11 sm:w-11 items-center justify-center overflow-hidden rounded-full bg-white shadow-sm"
             >
-              <svg
-                viewBox="0 0 24 24"
-                className="h-4 w-4 sm:h-5 sm:w-5"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.3"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="M12 3a9 9 0 1 0 6.36 15.36" />
-                <path d="M15 15l4.5 4.5" />
-                <rect x="9" y="9" width="6" height="6" rx="1.2" />
-              </svg>
+              <Image
+                src="/image.png"
+                alt="AKE Enterprise logo"
+                fill
+                sizes="44px"
+                className="object-cover"
+                priority
+              />
             </span>
-            <span className="text-[16px] sm:text-[18px] font-bold tracking-tight text-zinc-900">
-              Stockora
+            <span className="text-[14px] sm:text-[15px] font-bold tracking-tight text-[#0D7A47]">
+              AKE Enterprise
             </span>
           </Link>
         </div>

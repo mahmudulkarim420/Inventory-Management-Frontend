@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import gsap from "gsap";
@@ -189,29 +190,24 @@ export function AuthScreen({ initialMode = "login" }: AuthScreenProps) {
           ref={cardRef}
           className="w-full max-w-[412px] rounded-[28px] bg-gradient-to-b from-[#E1F3FC]/95 via-white/95 to-white p-7 sm:p-8 shadow-[0_24px_64px_rgba(15,23,42,0.10)] border border-white/90 backdrop-blur-md"
         >
-          {/* Stockora Logo at Form Top */}
+          {/* AKE Enterprise Logo at Form Top */}
           <Link
             href="/"
             prefetch={false}
             className="gsap-auth-brand mx-auto flex w-fit flex-col items-center gap-2 group focus:outline-none"
           >
-            <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#0D7A47] text-white shadow-[0_8px_20px_rgba(13,122,71,0.28)] border border-white/70 transition-transform duration-200 group-hover:scale-105">
-              <svg
-                viewBox="0 0 24 24"
-                className="h-6 w-6"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.3"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="M12 3a9 9 0 1 0 6.36 15.36" />
-                <path d="M15 15l4.5 4.5" />
-                <rect x="9" y="9" width="6" height="6" rx="1.2" />
-              </svg>
+            <span className="relative flex h-16 w-16 items-center justify-center overflow-hidden rounded-2xl bg-white shadow-[0_8px_20px_rgba(13,122,71,0.28)] border border-white/70 transition-transform duration-200 group-hover:scale-105">
+              <Image
+                src="/image.png"
+                alt="AKE Enterprise logo"
+                fill
+                sizes="64px"
+                className="object-cover"
+                priority
+              />
             </span>
-            <span className="text-[15px] font-bold tracking-tight text-zinc-900">
-              Stockora
+            <span className="text-[13px] font-bold tracking-tight text-[#0D7A47]">
+              AKE Enterprise
             </span>
           </Link>
 
@@ -223,7 +219,7 @@ export function AuthScreen({ initialMode = "login" }: AuthScreenProps) {
             <p className="mt-1.5 text-[13px] leading-relaxed text-zinc-500">
               {mode === "login"
                 ? "Manage your inventory, serialized units, and sales together in one place."
-                : "Set up your Stockora workspace account to sync with the backend."}
+                : "Set up your AKE Enterprise workspace account to sync with the backend."}
             </p>
           </div>
 

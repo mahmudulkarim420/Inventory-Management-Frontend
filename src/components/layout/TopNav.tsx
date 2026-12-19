@@ -730,7 +730,10 @@ export function TopNav({
                           {lowStockProducts.map((product) => {
                             const available = product.stock?.totalAvailable ?? 0;
                             const isOut = available === 0;
-                            const subtitle = [product.category, product.brand]
+                            const subtitle = [
+                              product.category,
+                              product.unit || "PCS",
+                            ]
                               .filter(Boolean)
                               .join(" · ");
                             return (

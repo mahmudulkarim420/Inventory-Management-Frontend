@@ -1,6 +1,14 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { createPortal } from "react-dom";
 import { Check, ChevronDown, Loader2, Search, X } from "lucide-react";
 
 export interface SearchableOption {
@@ -28,6 +36,18 @@ interface SearchableSelectProps {
   searchDebounceMs?: number;
 }
 
+interface PopoverPosition {
+  left: number;
+  width: number;
+  top?: number;
+  bottom?: number;
+  maxHeight: number;
+}
+
+const DROPDOWN_GAP = 6;
+const ESTIMATED_POPOVER_HEIGHT = 276;
+const VIEWPORT_MARGIN = 12;
+
 export function SearchableSelect({
   value,
   onChange,
@@ -46,6 +66,8 @@ export function SearchableSelect({
 }: SearchableSelectProps) {
   const inputId = useId();
   const containerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   const [open, setOpen] = useState(false);
@@ -55,6 +77,7 @@ export function SearchableSelect({
     null
   );
   const [searching, setSearching] = useState(false);
+  const [popoverPos, setPopoverPos] = useState<PopoverPosition | null>(null);
 
   const mergedOptions = useMemo(() => {
     if (!remoteOptions) return options;
@@ -84,23 +107,72 @@ export function SearchableSelect({
     return list;
   }, [mergedOptions, query, emptyOptionLabel]);
 
-  // Focus search input when opened
+  const updatePopoverPosition = useCallback(() => {
+    const trigger = triggerRef.current;
+    if (!trigger) return;
+    const rect = trigger.getBoundingClientRect();
+    const viewportHeight = window.innerHeight;
+    const viewportWidth = window.innerWidth;
+
+    const spaceBelow = viewportHeight - rect.bottom - VIEWPORT_MARGIN;
+    const spaceAbove = rect.top - VIEWPORT_MARGIN;
+    const flipUp =
+      spaceBelow < Math.min(ESTIMATED_POPOVER_HEIGHT, 220) &&
+      spaceAbove > spaceBelow;
+
+    const minWidth = Math.max(rect.width, 220);
+    const width = Math.min(minWidth, viewportWidth - VIEWPORT_MARGIN * 2);
+    const left = Math.max(
+      VIEWPORT_MARGIN,
+      Math.min(rect.left, viewportWidth - width - VIEWPORT_MARGIN)
+    );
+
+    if (flipUp) {
+      setPopoverPos({
+        left,
+        width,
+        bottom: viewportHeight - rect.top + DROPDOWN_GAP,
+        maxHeight: Math.max(140, Math.min(240, spaceAbove - 52)),
+      });
+    } else {
+      setPopoverPos({
+        left,
+        width,
+        top: rect.bottom + DROPDOWN_GAP,
+        maxHeight: Math.max(140, Math.min(240, spaceBelow - 52)),
+      });
+    }
+  }, []);
+
+  // Position and focus search input when opened; update on scroll/resize
   useEffect(() => {
     if (!open) return;
-    const timer = requestAnimationFrame(() => {
+    const frame = requestAnimationFrame(() => {
+      updatePopoverPosition();
       searchInputRef.current?.focus();
     });
-    return () => cancelAnimationFrame(timer);
-  }, [open]);
 
-  // Close on click outside
+    const handleReposition = () => {
+      updatePopoverPosition();
+    };
+    window.addEventListener("scroll", handleReposition, true);
+    window.addEventListener("resize", handleReposition);
+
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("scroll", handleReposition, true);
+      window.removeEventListener("resize", handleReposition);
+    };
+  }, [open, updatePopoverPosition]);
+
+  // Close on click outside (check both trigger container and portaled popover)
   useEffect(() => {
     if (!open) return;
     const handleMouseDown = (e: MouseEvent) => {
-      if (
-        containerRef.current &&
-        !containerRef.current.contains(e.target as Node)
-      ) {
+      const target = e.target as Node;
+      const inContainer = containerRef.current?.contains(target);
+      const inPopover = popoverRef.current?.contains(target);
+      if (!inContainer && !inPopover) {
         setOpen(false);
       }
     };
@@ -191,6 +263,7 @@ export function SearchableSelect({
       )}
 
       <button
+        ref={triggerRef}
         type="button"
         disabled={disabled}
         aria-label={ariaLabel || placeholder}
@@ -198,11 +271,16 @@ export function SearchableSelect({
         aria-haspopup="listbox"
         onClick={() => {
           if (disabled) return;
+          if (!open) {
+            updatePopoverPosition();
+          }
           setOpen((prev) => !prev);
           setHighlightedIndex(0);
         }}
         className={`flex w-full items-center justify-between gap-2 text-left outline-none transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${triggerClass} ${
-          open ? "border-[#0D7A47] ring-2 ring-[#0D7A47]/15" : "focus:border-[#0D7A47]"
+          open
+            ? "border-[#0D7A47] ring-2 ring-[#0D7A47]/15"
+            : "focus:border-[#0D7A47]"
         }`}
       >
         <span
@@ -227,89 +305,107 @@ export function SearchableSelect({
         />
       </button>
 
-      {open && (
-        <div
-          role="listbox"
-          className="absolute left-0 right-0 z-50 mt-1.5 min-w-[220px] rounded-2xl border border-zinc-200 bg-white shadow-[0_12px_32px_rgba(15,23,42,0.12)] overflow-hidden"
-        >
-          <div className="flex items-center gap-1.5 border-b border-zinc-100 px-3 py-2 bg-[#FAFBFB]">
-            <Search className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
-            <input
-              id={inputId}
-              ref={searchInputRef}
-              type="text"
-              value={query}
-              onChange={(e) => {
-                setQuery(e.target.value);
-                setHighlightedIndex(0);
-              }}
-              onKeyDown={handleKeyDown}
-              placeholder={searchPlaceholder}
-              className="min-w-0 flex-1 bg-transparent text-xs text-zinc-900 outline-none placeholder:text-zinc-400"
-            />
-            {searching ? (
-              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[#0D7A47]" />
-            ) : (
-              query && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setQuery("");
-                    setHighlightedIndex(0);
-                    searchInputRef.current?.focus();
-                  }}
-                  aria-label="Clear search"
-                  className="rounded-full p-0.5 text-zinc-400 hover:bg-zinc-200/70 hover:text-zinc-700 cursor-pointer"
-                >
-                  <X className="h-3 w-3" />
-                </button>
-              )
-            )}
-          </div>
-
-          <div className="max-h-56 overflow-y-auto p-1 thin-scrollbar">
-            {filteredOptions.length === 0 ? (
-              <p className="py-4 px-3 text-center text-xs text-zinc-400">
-                {emptyMessage}
-              </p>
-            ) : (
-              filteredOptions.map((opt, idx) => {
-                const isSelected = opt.value === value;
-                const isHighlighted = idx === highlightedIndex;
-                return (
+      {open &&
+        popoverPos &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            ref={popoverRef}
+            role="listbox"
+            style={{
+              position: "fixed",
+              left: `${popoverPos.left}px`,
+              width: `${popoverPos.width}px`,
+              top: popoverPos.top !== undefined ? `${popoverPos.top}px` : undefined,
+              bottom:
+                popoverPos.bottom !== undefined
+                  ? `${popoverPos.bottom}px`
+                  : undefined,
+            }}
+            className="z-[9999] rounded-2xl border border-zinc-200 bg-white shadow-[0_14px_36px_rgba(15,23,42,0.16)] overflow-hidden"
+          >
+            <div className="flex items-center gap-1.5 border-b border-zinc-100 px-3 py-2 bg-[#FAFBFB]">
+              <Search className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
+              <input
+                id={inputId}
+                ref={searchInputRef}
+                type="text"
+                value={query}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  setHighlightedIndex(0);
+                }}
+                onKeyDown={handleKeyDown}
+                placeholder={searchPlaceholder}
+                className="min-w-0 flex-1 bg-transparent text-xs text-zinc-900 outline-none placeholder:text-zinc-400"
+              />
+              {searching ? (
+                <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[#0D7A47]" />
+              ) : (
+                query && (
                   <button
-                    key={`${opt.value}-${idx}`}
                     type="button"
-                    role="option"
-                    aria-selected={isSelected}
-                    onMouseEnter={() => setHighlightedIndex(idx)}
-                    onClick={() => handleSelect(opt.value)}
-                    className={`flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left text-xs transition-colors cursor-pointer ${
-                      isSelected
-                        ? "bg-[#E7F4ED] text-[#0D7A47] font-semibold"
-                        : isHighlighted
-                          ? "bg-zinc-100 text-zinc-900"
-                          : "text-zinc-700 hover:bg-zinc-50"
-                    }`}
+                    onClick={() => {
+                      setQuery("");
+                      setHighlightedIndex(0);
+                      searchInputRef.current?.focus();
+                    }}
+                    aria-label="Clear search"
+                    className="rounded-full p-0.5 text-zinc-400 hover:bg-zinc-200/70 hover:text-zinc-700 cursor-pointer"
                   >
-                    <div className="min-w-0">
-                      <p className="truncate">{opt.label}</p>
-                      {opt.sublabel && (
-                        <p className="text-[10.5px] text-zinc-400 truncate">
-                          {opt.sublabel}
-                        </p>
-                      )}
-                    </div>
-                    {isSelected && (
-                      <Check className="h-3.5 w-3.5 shrink-0 text-[#0D7A47]" />
-                    )}
+                    <X className="h-3 w-3" />
                   </button>
-                );
-              })
-            )}
-          </div>
-        </div>
-      )}
+                )
+              )}
+            </div>
+
+            <div
+              style={{ maxHeight: `${popoverPos.maxHeight}px` }}
+              className="overflow-y-auto p-1 thin-scrollbar"
+            >
+              {filteredOptions.length === 0 ? (
+                <p className="py-4 px-3 text-center text-xs text-zinc-400">
+                  {emptyMessage}
+                </p>
+              ) : (
+                filteredOptions.map((opt, idx) => {
+                  const isSelected = opt.value === value;
+                  const isHighlighted = idx === highlightedIndex;
+                  return (
+                    <button
+                      key={`${opt.value}-${idx}`}
+                      type="button"
+                      role="option"
+                      aria-selected={isSelected}
+                      onMouseEnter={() => setHighlightedIndex(idx)}
+                      onClick={() => handleSelect(opt.value)}
+                      className={`flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left text-xs transition-colors cursor-pointer ${
+                        isSelected
+                          ? "bg-[#E7F4ED] text-[#0D7A47] font-semibold"
+                          : isHighlighted
+                            ? "bg-zinc-100 text-zinc-900"
+                            : "text-zinc-700 hover:bg-zinc-50"
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate">{opt.label}</p>
+                        {opt.sublabel && (
+                          <p className="text-[10.5px] text-zinc-400 truncate">
+                            {opt.sublabel}
+                          </p>
+                        )}
+                      </div>
+                      {isSelected && (
+                        <Check className="h-3.5 w-3.5 shrink-0 text-[#0D7A47]" />
+                      )}
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 }

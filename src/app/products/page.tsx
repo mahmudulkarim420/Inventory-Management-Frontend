@@ -119,8 +119,6 @@ export default function ProductsPage() {
   const [name, setName] = useState("");
   const [category, setCategory] = useState("");
   const [unit, setUnit] = useState<UnitType>("PCS");
-  const [brand, setBrand] = useState("");
-  const [model, setModel] = useState("");
   const [description, setDescription] = useState("");
 
   // Delete confirmation modal (OWNER only)
@@ -300,8 +298,6 @@ export default function ProductsPage() {
     setName("");
     setCategory(selectedCategory !== "ALL" ? selectedCategory : "RAM");
     setUnit("PCS");
-    setBrand("");
-    setModel("");
     setDescription("");
     setModalOpen(true);
   };
@@ -311,8 +307,6 @@ export default function ProductsPage() {
     setName(prod.name);
     setCategory(normalizeCategory(prod.category));
     setUnit(prod.unit || "PCS");
-    setBrand(prod.brand || "");
-    setModel(prod.model || "");
     setDescription(prod.description || "");
     setModalOpen(true);
   };
@@ -334,8 +328,6 @@ export default function ProductsPage() {
           name: name.trim(),
           category: normalizedCat,
           unit,
-          brand: brand.trim() || undefined,
-          model: model.trim() || undefined,
           description: description.trim() || undefined,
         });
         setProducts((prev) =>
@@ -355,8 +347,6 @@ export default function ProductsPage() {
           name: name.trim(),
           category: normalizedCat,
           unit,
-          brand: brand.trim() || undefined,
-          model: model.trim() || undefined,
           description: description.trim() || undefined,
         });
         setProducts((prev) => [
@@ -457,7 +447,7 @@ export default function ProductsPage() {
     <AppShell
       title="Products"
       titleMuted="Catalog"
-      subtitle="Manage computer parts catalog, models, and available stock levels"
+      subtitle="Manage product catalog, units, and available stock levels"
       inlineActionsOnMobile
       actions={
         <div className="flex items-center gap-1.5 sm:gap-2">
@@ -539,7 +529,7 @@ export default function ProductsPage() {
                 setQuery(e.target.value);
                 setPage(1);
               }}
-              placeholder="Search name, brand, model..."
+              placeholder="Search name or category..."
               className="flex-1 bg-transparent text-xs text-zinc-800 outline-none min-w-0"
             />
           </div>
@@ -657,7 +647,7 @@ export default function ProductsPage() {
             ))}
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-medium text-zinc-600 mb-1">
                 Unit
@@ -674,40 +664,16 @@ export default function ProductsPage() {
             </div>
             <div>
               <label className="block text-xs font-medium text-zinc-600 mb-1">
-                Brand
+                Description
               </label>
               <input
                 type="text"
-                value={brand}
-                onChange={(e) => setBrand(e.target.value)}
-                placeholder="Samsung"
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="Optional product notes"
                 className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
               />
             </div>
-            <div>
-              <label className="block text-xs font-medium text-zinc-600 mb-1">
-                Model
-              </label>
-              <input
-                type="text"
-                value={model}
-                onChange={(e) => setModel(e.target.value)}
-                placeholder="MZ-V9P1T0"
-                className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
-              />
-            </div>
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-zinc-600 mb-1">
-              Description
-            </label>
-            <input
-              type="text"
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="NVMe Gen4 PCIe M.2"
-              className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
-            />
           </div>
           <div className="flex items-center justify-end gap-2.5 pt-2">
             <button
@@ -783,9 +749,7 @@ export default function ProductsPage() {
         title={inspectedProduct?.name || "Available Stock"}
         subtitle={
           inspectedProduct
-            ? `${normalizeCategory(inspectedProduct.category)}${
-                inspectedProduct.brand ? ` · ${inspectedProduct.brand}` : ""
-              }${inspectedProduct.model ? ` (${inspectedProduct.model})` : ""}`
+            ? `${normalizeCategory(inspectedProduct.category)} · ${inspectedProduct.unit || "PCS"}`
             : "Loading available stock..."
         }
         icon={<Boxes className="h-4 w-4" />}
@@ -926,9 +890,7 @@ export default function ProductsPage() {
                           )}
                         </div>
                         <p className="text-xs text-zinc-500 mt-0.5 truncate">
-                          {normalizeCategory(prod.category)}
-                          {prod.brand ? ` · ${prod.brand}` : ""}
-                          {prod.model ? ` (${prod.model})` : ""}
+                          {normalizeCategory(prod.category)} · {unitLabel}
                         </p>
                         {prod.description && (
                           <p className="text-[11.5px] text-zinc-400 mt-1 line-clamp-2">
@@ -1030,12 +992,7 @@ export default function ProductsPage() {
                           <span className="rounded-full bg-[#F5F6F8] px-2 py-0.5 font-semibold text-zinc-700">
                             {normalizeCategory(prod.category)}
                           </span>
-                          {(prod.brand || prod.model) && (
-                            <span className="truncate">
-                              {prod.brand || "—"}
-                              {prod.model ? ` · ${prod.model}` : ""}
-                            </span>
-                          )}
+                          <span>{unitLabel}</span>
                         </div>
                         {prod.description && (
                           <p className="mt-1 text-[11px] text-zinc-400 line-clamp-1">
@@ -1110,7 +1067,7 @@ export default function ProductsPage() {
                 <tr className="text-[11.5px] font-medium text-zinc-400 border-b border-zinc-100">
                   <th className="pb-3">Product</th>
                   <th className="pb-3">Category</th>
-                  <th className="pb-3">Brand / Model</th>
+                  <th className="pb-3">Unit</th>
                   <th className="pb-3 text-right">Available Qty</th>
                   <th className="pb-3 text-right">Avg Cost</th>
                   <th className="pb-3 text-right">Total Stock Value</th>
@@ -1162,9 +1119,8 @@ export default function ProductsPage() {
                             {normalizeCategory(prod.category)}
                           </span>
                         </td>
-                        <td className="py-3 pr-4 text-xs text-zinc-600">
-                          {prod.brand || "—"}
-                          {prod.model ? ` · ${prod.model}` : ""}
+                        <td className="py-3 pr-4 text-xs font-medium text-zinc-600">
+                          {unitLabel}
                         </td>
                         <td className="py-3 pr-4 text-right">
                           {isOutOfStock ? (

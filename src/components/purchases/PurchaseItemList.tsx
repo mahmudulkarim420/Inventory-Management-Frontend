@@ -149,8 +149,8 @@ export function PurchaseItemList({
       products.map((p) => ({
         value: p.id,
         label: `${p.name} (${p.unit || "PCS"})`,
-        sublabel: [p.category, p.brand, p.model].filter(Boolean).join(" · "),
-        keywords: `${p.name} ${p.category} ${p.brand || ""} ${p.model || ""}`,
+        sublabel: p.category,
+        keywords: `${p.name} ${p.category}`,
       })),
     [products]
   );
@@ -164,8 +164,8 @@ export function PurchaseItemList({
     return list.map((p) => ({
       value: p.id,
       label: `${p.name} (${p.unit || "PCS"})`,
-      sublabel: [p.category, p.brand, p.model].filter(Boolean).join(" · "),
-      keywords: `${p.name} ${p.category} ${p.brand || ""} ${p.model || ""}`,
+      sublabel: p.category,
+      keywords: `${p.name} ${p.category}`,
     }));
   };
 

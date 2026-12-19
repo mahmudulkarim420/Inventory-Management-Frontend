@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import gsap from "gsap";
 import { X, PackagePlus } from "lucide-react";
-import { productService } from "@/services/backend";
+import { productService, UnitType } from "@/services/backend";
 import { useToast } from "@/components/ui/ToastProvider";
 
 interface AddItemModalProps {
@@ -17,8 +17,7 @@ export function AddItemModal({ open, onClose, onCreated }: AddItemModalProps) {
   const toast = useToast();
   const [name, setName] = useState("");
   const [category, setCategory] = useState("GPU");
-  const [brand, setBrand] = useState("");
-  const [model, setModel] = useState("");
+  const [unit, setUnit] = useState<UnitType>("PCS");
   const [description, setDescription] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
@@ -56,14 +55,12 @@ export function AddItemModal({ open, onClose, onCreated }: AddItemModalProps) {
       const res = await productService.create({
         name: trimmedName,
         category: category.trim() || "Hardware",
-        brand: brand.trim() || undefined,
-        model: model.trim() || undefined,
+        unit,
         description: description.trim() || undefined,
       });
       toast.success(`Created product "${res.data.name}" in catalog.`);
       setName("");
-      setBrand("");
-      setModel("");
+      setUnit("PCS");
       setDescription("");
       onCreated();
       onClose();
@@ -143,31 +140,20 @@ export function AddItemModal({ open, onClose, onCreated }: AddItemModalProps) {
             </div>
             <div>
               <label className="block text-[12px] font-medium text-zinc-600 mb-1">
-                Brand
+                Unit
               </label>
-              <input
-                type="text"
-                value={brand}
-                onChange={(e) => setBrand(e.target.value)}
-                placeholder="ASUS / Samsung"
-                className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-[13.5px] text-zinc-900 outline-none focus:border-[#0D7A47] focus:bg-white transition-colors"
-              />
+              <select
+                value={unit}
+                onChange={(e) => setUnit(e.target.value as UnitType)}
+                className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3 py-2.5 text-[13.5px] text-zinc-900 outline-none focus:border-[#0D7A47] focus:bg-white transition-colors"
+              >
+                <option value="PCS">PCS (Piece)</option>
+                <option value="KG">KG (Kilogram)</option>
+              </select>
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-[12px] font-medium text-zinc-600 mb-1">
-                Model
-              </label>
-              <input
-                type="text"
-                value={model}
-                onChange={(e) => setModel(e.target.value)}
-                placeholder="DUAL-RTX4070S"
-                className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-[13.5px] text-zinc-900 outline-none focus:border-[#0D7A47] focus:bg-white transition-colors"
-              />
-            </div>
+          <div className="grid grid-cols-1 gap-3">
             <div>
               <label className="block text-[12px] font-medium text-zinc-600 mb-1">
                 Description

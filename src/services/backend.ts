@@ -29,8 +29,6 @@ export interface Product {
   name: string;
   category: string;
   unit?: UnitType;
-  brand?: string | null;
-  model?: string | null;
   description?: string | null;
   avgCost?: number | string | null;
   averageCost?: number | string | null;
@@ -57,7 +55,7 @@ export interface InventoryUnit {
   productId: string;
   product?: Pick<
     Product,
-    "id" | "name" | "category" | "brand" | "model" | "unit" | "avgCost"
+    "id" | "name" | "category" | "unit" | "avgCost"
   >;
   purchase?: {
     id: string;
@@ -380,8 +378,6 @@ export const productService = {
     name: string;
     category: string;
     unit?: UnitType;
-    brand?: string;
-    model?: string;
     description?: string;
   }) {
     return apiFetch<Product>("/products", {
@@ -395,8 +391,6 @@ export const productService = {
       name?: string;
       category?: string;
       unit?: UnitType;
-      brand?: string;
-      model?: string;
       description?: string;
     }
   ) {

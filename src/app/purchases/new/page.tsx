@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Loader2, Plus, Truck } from "lucide-react";
+import { ArrowLeft, Loader2, Plus, Sparkles, Truck } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import {
   DraftPurchaseItem,
@@ -46,7 +46,6 @@ export default function NewPurchasePage() {
   const [purchaseDate, setPurchaseDate] = useState(() =>
     new Date().toISOString().slice(0, 10)
   );
-  const [notes, setNotes] = useState("");
   const [paidAmount, setPaidAmount] = useState("0");
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("CASH");
   const [draftItems, setDraftItems] = useState<DraftPurchaseItem[]>([
@@ -125,6 +124,16 @@ export default function NewPurchasePage() {
     [draftItems]
   );
 
+  const handleAutoInvoiceNumber = () => {
+    const today = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+    const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    let suffix = "";
+    for (let i = 0; i < 4; i++) {
+      suffix += chars[Math.floor(Math.random() * chars.length)];
+    }
+    setInvoiceNumber(`PUR-${today}-${suffix}`);
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (submitLockRef.current || submitting) return;
@@ -154,7 +163,6 @@ export default function NewPurchasePage() {
         purchaseDate: purchaseDate
           ? new Date(`${purchaseDate}T12:00:00.000Z`).toISOString()
           : undefined,
-        notes: notes.trim() || undefined,
         paidAmount: numericPaid,
         paymentMethod,
         items: validation.cleaned,
@@ -224,6 +232,7 @@ export default function NewPurchasePage() {
                     value: s.id,
                     label: s.name,
                     sublabel: s.phone,
+                    keywords: `${s.name} ${s.phone}`,
                   }))}
                   onSearch={async (q) => {
                     const res = await supplierService.getAll({
@@ -235,6 +244,7 @@ export default function NewPurchasePage() {
                       value: s.id,
                       label: s.name,
                       sublabel: s.phone,
+                      keywords: `${s.name} ${s.phone}`,
                     }));
                   }}
                   placeholder="Select supplier..."
@@ -244,15 +254,26 @@ export default function NewPurchasePage() {
               </div>
               <div>
                 <label className="block text-xs font-medium text-zinc-600 mb-1">
-                  Invoice Number (optional)
+                  Supplier Invoice # (optional)
                 </label>
-                <input
-                  type="text"
-                  value={invoiceNumber}
-                  onChange={(e) => setInvoiceNumber(e.target.value)}
-                  placeholder="PO-2026-001"
-                  className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
-                />
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    value={invoiceNumber}
+                    onChange={(e) => setInvoiceNumber(e.target.value)}
+                    placeholder="PUR-20261220-A1B2"
+                    className="min-w-0 flex-1 rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs sm:text-sm outline-none focus:border-[#0D7A47]"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleAutoInvoiceNumber}
+                    title="Auto-generate invoice number"
+                    className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-zinc-200 bg-[#E7F4ED] px-2.5 py-2 text-[11px] font-semibold text-[#0D7A47] hover:bg-[#d5ecdf] transition-colors cursor-pointer"
+                  >
+                    <Sparkles className="h-3 w-3" />
+                    <span>Auto</span>
+                  </button>
+                </div>
               </div>
               <div>
                 <label className="block text-xs font-medium text-zinc-600 mb-1">
@@ -262,22 +283,9 @@ export default function NewPurchasePage() {
                   type="date"
                   value={purchaseDate}
                   onChange={(e) => setPurchaseDate(e.target.value)}
-                  className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
+                  className="w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs sm:text-sm outline-none focus:border-[#0D7A47]"
                 />
               </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-zinc-600 mb-1">
-                Notes (optional)
-              </label>
-              <input
-                type="text"
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                placeholder="Supplier delivery details or reference"
-                className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
-              />
             </div>
 
             <div className="space-y-3">

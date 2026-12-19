@@ -1,0 +1,148 @@
+import {
+  PurchaseOrder,
+  PurchasePaymentStatus,
+  SaleInvoice,
+} from "@/services/backend";
+
+function formatBdt(value: number | string | undefined | null): string {
+  const num = Number(value || 0);
+  return num.toLocaleString("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
+
+export function normalizePhoneForWhatsApp(phone?: string | null): string {
+  if (!phone) return "";
+  const digits = phone.replace(/\D/g, "");
+  if (!digits) return "";
+  if (digits.startsWith("01") && digits.length === 11) {
+    return `88${digits}`;
+  }
+  if (digits.startsWith("880") && digits.length >= 13) {
+    return digits;
+  }
+  return "";
+}
+
+function resolveSaleStatus(
+  paid: number,
+  due: number
+): PurchasePaymentStatus {
+  if (due <= 0) return "PAID";
+  if (paid > 0) return "PARTIAL";
+  return "UNPAID";
+}
+
+function resolvePurchaseStatus(
+  purchase: PurchaseOrder,
+  total: number,
+  paid: number
+): PurchasePaymentStatus {
+  if (purchase.status) return purchase.status;
+  if (total > 0 && paid >= total) return "PAID";
+  if (paid > 0) return "PARTIAL";
+  return "UNPAID";
+}
+
+export function buildSaleInvoiceWhatsAppText(sale: SaleInvoice): string {
+  const total = Number(sale.totalAmount || 0);
+  const paid = Number(sale.paidAmount || 0);
+  const due = Number(sale.dueAmount ?? Math.max(0, total - paid));
+  const status = resolveSaleStatus(paid, due);
+  const dateStr = new Date(sale.saleDate).toLocaleDateString();
+
+  const lines: string[] = [
+    "*AKE Enterprise*",
+    `*Sales Invoice:* ${sale.invoiceNumber}`,
+    `*Date:* ${dateStr}`,
+    `*Customer:* ${sale.customer?.name || "Walk-in Customer"}`,
+  ];
+
+  if (sale.items && sale.items.length > 0) {
+    lines.push("", "*Items:*");
+    for (const item of sale.items) {
+      const productName =
+        item.inventoryItem?.product?.name || "Inventory Item";
+      const qty = Number(item.quantity ?? 1);
+      const unit =
+        item.unit ||
+        item.inventoryItem?.unit ||
+        item.inventoryItem?.product?.unit ||
+        "PCS";
+      const unitPrice = Number(item.salePrice || 0);
+      const lineTotal = unitPrice * qty;
+      lines.push(
+        `• ${productName} — ${qty} ${unit} × ৳${formatBdt(unitPrice)} = ৳${formatBdt(lineTotal)}`
+      );
+    }
+  }
+
+  lines.push(
+    "",
+    `*Total:* ৳${formatBdt(total)}`,
+    `*Paid:* ৳${formatBdt(paid)}`,
+    `*Due:* ৳${formatBdt(due)}`,
+    `*Status:* ${status}`,
+    "",
+    "Thank you for doing business with us!"
+  );
+
+  return lines.join("\n");
+}
+
+export function buildPurchaseInvoiceWhatsAppText(
+  purchase: PurchaseOrder
+): string {
+  const total = Number(purchase.totalAmount || 0);
+  const paid = Number(purchase.paidAmount || 0);
+  const due = Number(purchase.dueAmount ?? Math.max(0, total - paid));
+  const status = resolvePurchaseStatus(purchase, total, paid);
+  const dateStr = new Date(purchase.purchaseDate).toLocaleDateString();
+  const ref = purchase.invoiceNumber?.trim() || "Internal / No Ref";
+
+  const lines: string[] = [
+    "*AKE Enterprise*",
+    `*Purchase Order:* ${ref}`,
+    `*Date:* ${dateStr}`,
+    `*Supplier:* ${purchase.supplier?.name || "Supplier"}`,
+  ];
+
+  if (purchase.items && purchase.items.length > 0) {
+    lines.push("", "*Items:*");
+    for (const item of purchase.items) {
+      const productName = item.product?.name || "Inventory Item";
+      const qty = Number(item.quantity ?? 1);
+      const unit = item.unit || item.product?.unit || "PCS";
+      const unitCost = Number(item.purchasePrice || 0);
+      const lineTotal = unitCost * qty;
+      lines.push(
+        `• ${productName} — ${qty} ${unit} × ৳${formatBdt(unitCost)} = ৳${formatBdt(lineTotal)}`
+      );
+    }
+  }
+
+  lines.push(
+    "",
+    `*Total:* ৳${formatBdt(total)}`,
+    `*Paid:* ৳${formatBdt(paid)}`,
+    `*Due:* ৳${formatBdt(due)}`,
+    `*Status:* ${status}`,
+    "",
+    "Thank you for doing business with us!"
+  );
+
+  return lines.join("\n");
+}
+
+export function openWhatsAppShare(
+  phone: string | undefined | null,
+  message: string
+): void {
+  const normalized = normalizePhoneForWhatsApp(phone);
+  const encoded = encodeURIComponent(message);
+  const url = normalized
+    ? `https://wa.me/${normalized}?text=${encoded}`
+    : `https://wa.me/?text=${encoded}`;
+  window.open(url, "_blank", "noopener,noreferrer");
+}

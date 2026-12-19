@@ -6,9 +6,11 @@ import {
   ArrowUpRight,
   Calendar,
   Clock,
+  Copy,
   CreditCard,
   Eye,
   Loader2,
+  MessageCircle,
   Plus,
   Printer,
   RefreshCw,
@@ -33,6 +35,10 @@ import {
 import { MobileRowsSkeleton, TableRowsSkeleton } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/ToastProvider";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
+import {
+  buildSaleInvoiceWhatsAppText,
+  openWhatsAppShare,
+} from "@/lib/whatsapp";
 import {
   ApiError,
   buildQueryCacheKey,
@@ -314,6 +320,20 @@ function SalesPageContent() {
     pageSize,
     cacheKey,
   ]);
+
+  const handleShareWhatsApp = (sale: SaleInvoice) => {
+    const text = buildSaleInvoiceWhatsAppText(sale);
+    openWhatsAppShare(sale.customer?.phone, text);
+  };
+
+  const handleCopySummary = async (sale: SaleInvoice) => {
+    try {
+      await navigator.clipboard.writeText(buildSaleInvoiceWhatsAppText(sale));
+      toast.success("Invoice summary copied to clipboard.");
+    } catch {
+      toast.error("Could not copy to clipboard.");
+    }
+  };
 
   const handleInspect = async (id: string) => {
     setInspectedSale(null);
@@ -1426,14 +1446,32 @@ function SalesPageContent() {
                   Paid in Full
                 </span>
               )}
-              <button
-                type="button"
-                onClick={() => window.print()}
-                className="inline-flex items-center gap-1.5 rounded-full bg-[#0D7A47] px-4 py-2 text-xs font-semibold text-white hover:bg-[#096138] cursor-pointer"
-              >
-                <Printer className="h-3.5 w-3.5" />
-                <span>Print Invoice</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleCopySummary(inspectedSale)}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 bg-white px-3.5 py-2 text-xs font-semibold text-zinc-700 hover:bg-zinc-50 cursor-pointer"
+                >
+                  <Copy className="h-3.5 w-3.5" />
+                  <span>Copy Summary</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleShareWhatsApp(inspectedSale)}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[#16A34A] px-4 py-2 text-xs font-semibold text-white hover:bg-[#15803D] cursor-pointer"
+                >
+                  <MessageCircle className="h-3.5 w-3.5" />
+                  <span>Share on WhatsApp</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[#0D7A47] px-4 py-2 text-xs font-semibold text-white hover:bg-[#096138] cursor-pointer"
+                >
+                  <Printer className="h-3.5 w-3.5" />
+                  <span>Print Invoice</span>
+                </button>
+              </div>
             </div>
           </div>
         ) : null}
@@ -1801,6 +1839,15 @@ function SalesPageContent() {
                               <span>Collect Due</span>
                             </button>
                           )}
+                          <button
+                            type="button"
+                            onClick={() => handleShareWhatsApp(s)}
+                            aria-label={`Share ${s.invoiceNumber} on WhatsApp`}
+                            title="Share on WhatsApp"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-full text-emerald-600 hover:bg-emerald-50 hover:text-emerald-700 transition-colors cursor-pointer"
+                          >
+                            <MessageCircle className="h-4 w-4" />
+                          </button>
                           <button
                             type="button"
                             onClick={() => void handleInspect(s.id)}

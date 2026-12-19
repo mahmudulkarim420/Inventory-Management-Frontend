@@ -13,8 +13,10 @@ import {
   ArrowDownLeft,
   Building2,
   Calendar,
+  Copy,
   Eye,
   Loader2,
+  MessageCircle,
   Package,
   Plus,
   RefreshCw,
@@ -46,6 +48,10 @@ import {
 import { MobileRowsSkeleton, TableRowsSkeleton } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/ToastProvider";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
+import {
+  buildPurchaseInvoiceWhatsAppText,
+  openWhatsAppShare,
+} from "@/lib/whatsapp";
 import {
   ApiError,
   buildQueryCacheKey,
@@ -298,6 +304,25 @@ function PurchasesPageContent() {
       active = false;
     };
   }, [supplierFilter, dateBounds, debouncedSearch, page, pageSize, cacheKey]);
+
+  const handleShareWhatsApp = (purchase: PurchaseOrder) => {
+    const phone =
+      purchase.supplier?.phone ??
+      suppliers.find((s) => s.id === purchase.supplierId)?.phone;
+    const text = buildPurchaseInvoiceWhatsAppText(purchase);
+    openWhatsAppShare(phone, text);
+  };
+
+  const handleCopySummary = async (purchase: PurchaseOrder) => {
+    try {
+      await navigator.clipboard.writeText(
+        buildPurchaseInvoiceWhatsAppText(purchase)
+      );
+      toast.success("Purchase summary copied to clipboard.");
+    } catch {
+      toast.error("Could not copy to clipboard.");
+    }
+  };
 
   const handleInspect = async (id: string) => {
     setInspectedPurchase(null);
@@ -1040,6 +1065,26 @@ function PurchasesPageContent() {
                   </div>
                 </div>
               )}
+
+            {/* Modal Action Footer */}
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-zinc-100">
+              <button
+                type="button"
+                onClick={() => void handleCopySummary(inspectedPurchase)}
+                className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 bg-white px-3.5 py-2 text-xs font-semibold text-zinc-700 hover:bg-zinc-50 cursor-pointer"
+              >
+                <Copy className="h-3.5 w-3.5" />
+                <span>Copy Summary</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleShareWhatsApp(inspectedPurchase)}
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#16A34A] px-4 py-2 text-xs font-semibold text-white hover:bg-[#15803D] cursor-pointer"
+              >
+                <MessageCircle className="h-3.5 w-3.5" />
+                <span>Share on WhatsApp</span>
+              </button>
+            </div>
           </div>
         ) : null}
       </AnimatedModal>
@@ -1262,6 +1307,15 @@ function PurchasesPageContent() {
                               <span>Pay Due</span>
                             </button>
                           )}
+                          <button
+                            type="button"
+                            onClick={() => handleShareWhatsApp(p)}
+                            aria-label={`Share purchase ${p.invoiceNumber || p.id} on WhatsApp`}
+                            title="Share on WhatsApp"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-full text-emerald-600 hover:bg-emerald-50 hover:text-emerald-700 transition-colors cursor-pointer"
+                          >
+                            <MessageCircle className="h-4 w-4" />
+                          </button>
                           <button
                             type="button"
                             onClick={() => void handleInspect(p.id)}

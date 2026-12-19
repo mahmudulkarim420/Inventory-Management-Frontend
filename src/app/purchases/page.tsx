@@ -36,6 +36,7 @@ import { AppShell } from "@/components/layout/AppShell";
 import { AnimatedModal } from "@/components/ui/AnimatedModal";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { BackendNotice } from "@/components/ui/BackendNotice";
+import { SearchableSelect } from "@/components/ui/SearchableSelect";
 import {
   NormalizedPaginationMeta,
   PaginationControls,
@@ -382,7 +383,6 @@ function PurchasesPageContent() {
     if (!source) return;
     const cloned: DraftPurchaseItem = {
       productId: source.productId,
-      condition: source.condition,
       quantity: source.quantity,
       purchasePrice: source.purchasePrice,
     };
@@ -589,19 +589,31 @@ function PurchasesPageContent() {
               <label className="block text-xs font-medium text-zinc-600 mb-1">
                 Supplier
               </label>
-              <select
+              <SearchableSelect
                 required
                 value={supplierId}
-                onChange={(e) => setSupplierId(e.target.value)}
-                className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
-              >
-                <option value="">Select supplier</option>
-                {suppliers.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
-                ))}
-              </select>
+                onChange={setSupplierId}
+                options={suppliers.map((s) => ({
+                  value: s.id,
+                  label: s.name,
+                  sublabel: s.phone,
+                }))}
+                onSearch={async (q) => {
+                  const res = await supplierService.getAll({
+                    search: q || undefined,
+                    limit: 50,
+                  });
+                  const list = Array.isArray(res.data) ? res.data : [];
+                  return list.map((s) => ({
+                    value: s.id,
+                    label: s.name,
+                    sublabel: s.phone,
+                  }));
+                }}
+                placeholder="Select supplier..."
+                searchPlaceholder="Search supplier name or phone..."
+                ariaLabel="Supplier"
+              />
             </div>
             <div>
               <label className="block text-xs font-medium text-zinc-600 mb-1">
@@ -973,15 +985,6 @@ function PurchasesPageContent() {
                           {unit.product?.name || "Inventory Item"}
                         </p>
                         <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                          <span
-                            className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                              unit.condition === "NEW"
-                                ? "bg-[#E7F4ED] text-[#0D7A47]"
-                                : "bg-zinc-200/80 text-zinc-700"
-                            }`}
-                          >
-                            {unit.condition}
-                          </span>
                           <span className="text-[11px] text-zinc-500 tabular-nums">
                             {unitQty} {unitLabel} × ৳{unitCost.toFixed(2)}
                           </span>
@@ -1053,22 +1056,25 @@ function PurchasesPageContent() {
                 className="flex-1 bg-transparent text-xs text-zinc-800 outline-none min-w-0"
               />
             </div>
-            <select
-              value={supplierFilter}
-              onChange={(e) => {
-                setSupplierFilter(e.target.value);
-                setPage(1);
-              }}
-              aria-label="Filter by supplier"
-              className="w-[112px] sm:w-36 shrink-0 rounded-full border border-zinc-200/80 bg-[#F5F6F8] px-2.5 py-1 sm:py-1.5 text-[11px] sm:text-xs font-medium text-zinc-700 outline-none focus:border-[#0D7A47] truncate"
-            >
-              <option value="">All Suppliers</option>
-              {suppliers.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
+            <div className="w-[140px] sm:w-44 shrink-0">
+              <SearchableSelect
+                variant="filter"
+                value={supplierFilter}
+                onChange={(val) => {
+                  setSupplierFilter(val);
+                  setPage(1);
+                }}
+                options={suppliers.map((s) => ({
+                  value: s.id,
+                  label: s.name,
+                  sublabel: s.phone,
+                }))}
+                emptyOptionLabel="All Suppliers"
+                placeholder="All Suppliers"
+                searchPlaceholder="Search supplier..."
+                ariaLabel="Filter by supplier"
+              />
+            </div>
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">

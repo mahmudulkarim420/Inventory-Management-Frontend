@@ -582,16 +582,16 @@ export function TopNav({
                       .slice(0, 30)
                       .map((u) => ({
                         id: u.id,
-                        sku: `${u.condition} · Qty ${u.quantity ?? 0}`,
-                        name: u.product?.name || "Hardware Unit",
+                        sku: `${u.quantity ?? 0} ${u.unit || u.product?.unit || "PCS"}`,
+                        name: u.product?.name || "Inventory Item",
                         category: "electronics",
-                        deltaPercent: u.condition,
+                        deltaPercent: "+STOCK",
                         date: new Date(u.createdAt).toLocaleDateString("en-GB", {
                           day: "2-digit",
                           month: "short",
                           year: "numeric",
                         }),
-                        time: u.condition,
+                        time: `${u.quantity ?? 0} ${u.unit || u.product?.unit || "PCS"}`,
                         status: statusMap[u.status] ?? "In Stock",
                         quantity: 1,
                         valueUsd: Number(u.purchasePrice) || 0,

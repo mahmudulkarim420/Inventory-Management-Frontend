@@ -24,6 +24,7 @@ import { AppShell } from "@/components/layout/AppShell";
 import { AnimatedModal } from "@/components/ui/AnimatedModal";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { BackendNotice } from "@/components/ui/BackendNotice";
+import { SearchableSelect } from "@/components/ui/SearchableSelect";
 import {
   NormalizedPaginationMeta,
   PaginationControls,
@@ -133,7 +134,6 @@ function SalesPageContent() {
   const saleLockRef = useRef(false);
   const [customerId, setCustomerId] = useState(initialCustomerId);
   const [unitSearch, setUnitSearch] = useState("");
-  const [discount, setDiscount] = useState("0");
   const [paidAmount, setPaidAmount] = useState("0");
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("CASH");
   const [notes, setNotes] = useState("");
@@ -429,8 +429,7 @@ function SalesPageContent() {
     return availableUnits.filter(
       (u) =>
         (u.product?.name || "").toLowerCase().includes(q) ||
-        (u.product?.category || "").toLowerCase().includes(q) ||
-        u.condition.toLowerCase().includes(q)
+        (u.product?.category || "").toLowerCase().includes(q)
     );
   }, [availableUnits, unitSearch]);
 
@@ -448,17 +447,23 @@ function SalesPageContent() {
       ),
     [draftItems, getDraftRowQty]
   );
-  const draftNetTotal = Math.max(0, draftSubTotal - (Number(discount) || 0));
+  const draftNetTotal = draftSubTotal;
   const draftDue = Math.max(0, draftNetTotal - (Number(paidAmount) || 0));
 
   const draftTotalCost = useMemo(
     () =>
       draftItems.reduce((sum, item) => {
         const found = availableUnits.find((u) => u.id === item.inventoryItemId);
-        return (
-          sum +
-          (found ? Number(found.purchasePrice) || 0 : 0) * getDraftRowQty(item)
-        );
+        const unitAvgCost = found
+          ? Number(
+              found.avgCost ??
+                found.averageCost ??
+                found.product?.avgCost ??
+                found.purchasePrice ??
+                0
+            )
+          : 0;
+        return sum + unitAvgCost * getDraftRowQty(item);
       }, 0),
     [draftItems, availableUnits, getDraftRowQty]
   );
@@ -468,7 +473,6 @@ function SalesPageContent() {
     setShowQuickCustomer(false);
     setUnitSearch("");
     setDraftItems([{ inventoryItemId: "", salePrice: "", quantity: "1" }]);
-    setDiscount("0");
     setPaidAmount("0");
     setPaymentMethod("CASH");
     setNotes("");
@@ -540,7 +544,7 @@ function SalesPageContent() {
     try {
       const res = await saleService.create({
         customerId,
-        discount: Number(discount) || 0,
+        discount: 0,
         paidAmount: Number(paidAmount) || 0,
         paymentMethod,
         notes: notes.trim() || undefined,
@@ -729,19 +733,31 @@ function SalesPageContent() {
                   </span>
                 </button>
               </div>
-              <select
+              <SearchableSelect
                 required
                 value={customerId}
-                onChange={(e) => setCustomerId(e.target.value)}
-                className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
-              >
-                <option value="">Select customer</option>
-                {customers.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name} ({c.phone})
-                  </option>
-                ))}
-              </select>
+                onChange={setCustomerId}
+                options={customers.map((c) => ({
+                  value: c.id,
+                  label: c.name,
+                  sublabel: c.phone,
+                }))}
+                onSearch={async (q) => {
+                  const res = await customerService.getAll({
+                    search: q || undefined,
+                    limit: 50,
+                  });
+                  const list = Array.isArray(res.data) ? res.data : [];
+                  return list.map((c) => ({
+                    value: c.id,
+                    label: c.name,
+                    sublabel: c.phone,
+                  }));
+                }}
+                placeholder="Select customer..."
+                searchPlaceholder="Search customer name or phone..."
+                ariaLabel="Customer"
+              />
             </div>
             <div>
               <label className="block text-xs font-medium text-zinc-600 mb-1">
@@ -751,7 +767,7 @@ function SalesPageContent() {
                 type="text"
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                placeholder="Warranty / delivery note"
+                placeholder="Delivery or payment note"
                 className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
               />
             </div>
@@ -845,7 +861,13 @@ function SalesPageContent() {
                 const isKg = unitType === "KG";
                 const availQty = Math.max(0, Number(selectedUnit?.quantity ?? 0));
                 const rowQty = Math.max(0, Number(item.quantity) || 0);
-                const unitCost = Number(selectedUnit?.purchasePrice || 0);
+                const unitCost = Number(
+                  selectedUnit?.avgCost ??
+                    selectedUnit?.averageCost ??
+                    selectedUnit?.product?.avgCost ??
+                    selectedUnit?.purchasePrice ??
+                    0
+                );
                 const unitSalePrice = Number(item.salePrice) || 0;
                 const lineTotal = unitSalePrice * rowQty;
                 const lineMargin =
@@ -859,43 +881,80 @@ function SalesPageContent() {
                     className="rounded-2xl bg-[#F7F8FA] p-2.5 border border-zinc-200/60 space-y-2"
                   >
                     <div className="grid grid-cols-1 sm:grid-cols-[1.5fr_0.65fr_0.85fr_auto] gap-2 items-center">
-                      <select
+                      <SearchableSelect
                         required
                         value={item.inventoryItemId}
-                        onChange={(e) => {
+                        onChange={(nextId) => {
                           const chosen = availableUnits.find(
-                            (u) => u.id === e.target.value
+                            (u) => u.id === nextId
                           );
+                          const chosenCost = chosen
+                            ? Number(
+                                chosen.avgCost ??
+                                  chosen.averageCost ??
+                                  chosen.product?.avgCost ??
+                                  chosen.purchasePrice ??
+                                  0
+                              )
+                            : 0;
                           updateDraftItem(idx, {
-                            inventoryItemId: e.target.value,
+                            inventoryItemId: nextId,
                             quantity: "1",
                             ...(chosen && !item.salePrice
                               ? {
                                   salePrice: String(
-                                    Math.round(
-                                      Number(chosen.purchasePrice) * 1.15
-                                    )
+                                    Math.round(chosenCost * 1.15)
                                   ),
                                 }
                               : {}),
                           });
                         }}
-                        aria-label="Available inventory item"
-                        className="w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs outline-none focus:border-[#0D7A47]"
-                      >
-                        <option value="">Select available product...</option>
-                        {filteredModalUnits.map((u) => {
+                        options={filteredModalUnits.map((u) => {
                           const uQty = Math.max(0, Number(u.quantity ?? 0));
                           const uLabel = u.unit || u.product?.unit || "PCS";
-                          return (
-                            <option key={u.id} value={u.id}>
-                              {u.product?.name || "Item"} [{u.condition}] ·{" "}
-                              {uQty} {uLabel} avail · Cost ৳
-                              {Number(u.purchasePrice)}
-                            </option>
+                          const uAvgCost = Number(
+                            u.avgCost ??
+                              u.averageCost ??
+                              u.product?.avgCost ??
+                              u.purchasePrice ??
+                              0
                           );
+                          return {
+                            value: u.id,
+                            label: `${u.product?.name || "Item"} (${uQty} ${uLabel})`,
+                            sublabel: `Avg Cost: ৳${uAvgCost.toFixed(2)} · Stock: ${uQty} ${uLabel}`,
+                            keywords: `${u.product?.name || ""} ${u.product?.category || ""}`,
+                          };
                         })}
-                      </select>
+                        onSearch={async (q) => {
+                          const res = await inventoryService.getAll({
+                            status: "AVAILABLE",
+                            search: q || undefined,
+                            limit: 50,
+                          });
+                          const list = Array.isArray(res.data) ? res.data : [];
+                          return list.map((u) => {
+                            const uQty = Math.max(0, Number(u.quantity ?? 0));
+                            const uLabel = u.unit || u.product?.unit || "PCS";
+                            const uAvgCost = Number(
+                              u.avgCost ??
+                                u.averageCost ??
+                                u.product?.avgCost ??
+                                u.purchasePrice ??
+                                0
+                            );
+                            return {
+                              value: u.id,
+                              label: `${u.product?.name || "Item"} (${uQty} ${uLabel})`,
+                              sublabel: `Avg Cost: ৳${uAvgCost.toFixed(2)} · Stock: ${uQty} ${uLabel}`,
+                              keywords: `${u.product?.name || ""} ${u.product?.category || ""}`,
+                            };
+                          });
+                        }}
+                        placeholder="Select available product..."
+                        searchPlaceholder="Search product..."
+                        ariaLabel="Available inventory item"
+                      />
 
                       <div className="min-w-0 flex items-center rounded-xl border border-zinc-200 bg-white focus-within:border-[#0D7A47] overflow-hidden">
                         <input
@@ -951,21 +1010,10 @@ function SalesPageContent() {
 
                     {selectedUnit && (
                       <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-zinc-500">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span
-                            className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                              selectedUnit.condition === "NEW"
-                                ? "bg-[#E7F4ED] text-[#0D7A47]"
-                                : "bg-zinc-200/70 text-zinc-700"
-                            }`}
-                          >
-                            {selectedUnit.condition}
-                          </span>
-                          <span className="rounded-full bg-indigo-50 border border-indigo-200/80 px-2 py-0.5 text-[10px] font-semibold text-indigo-700 tabular-nums">
-                            {availQty} {unitType} avail
-                          </span>
-                          <span className="tabular-nums">
-                            Unit Cost: ৳{unitCost.toFixed(2)}
+                        <div className="flex flex-wrap items-center gap-1.5 tabular-nums">
+                          <span className="rounded-full bg-[#E7F4ED] px-2 py-0.5 text-[10.5px] font-semibold text-[#0D7A47]">
+                            Avg Cost: ৳{unitCost.toFixed(2)} • Stock:{" "}
+                            {availQty} {unitType}
                           </span>
                         </div>
                         {unitSalePrice > 0 && (
@@ -999,20 +1047,7 @@ function SalesPageContent() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div>
-              <label className="block text-xs font-medium text-zinc-600 mb-1">
-                Discount (৳)
-              </label>
-              <input
-                type="number"
-                min={0}
-                step="0.01"
-                value={discount}
-                onChange={(e) => setDiscount(e.target.value)}
-                className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3 py-2 text-sm outline-none focus:border-[#0D7A47]"
-              />
-            </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <div className="flex items-center justify-between mb-1">
                 <label className="text-xs font-medium text-zinc-600">
@@ -1288,17 +1323,6 @@ function SalesPageContent() {
                           {unit?.product?.name || "Inventory Item"}
                         </p>
                         <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                          {unit?.condition && (
-                            <span
-                              className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                                unit.condition === "NEW"
-                                  ? "bg-[#E7F4ED] text-[#0D7A47]"
-                                  : "bg-zinc-200/80 text-zinc-700"
-                              }`}
-                            >
-                              {unit.condition}
-                            </span>
-                          )}
                           <span className="text-[11px] text-zinc-500 tabular-nums">
                             Unit Cost ৳{unitCost.toFixed(2)}
                           </span>
@@ -1339,12 +1363,8 @@ function SalesPageContent() {
                 <span>Subtotal</span>
                 <span>৳{Number(inspectedSale.subTotal).toFixed(2)}</span>
               </div>
-              <div className="flex justify-between text-zinc-500">
-                <span>Discount</span>
-                <span>-৳{Number(inspectedSale.discount).toFixed(2)}</span>
-              </div>
               <div className="flex justify-between font-semibold text-zinc-900 border-t border-zinc-100 pt-1.5">
-                <span>Invoice Total</span>
+                <span>Net Total</span>
                 <span>৳{Number(inspectedSale.totalAmount).toFixed(2)}</span>
               </div>
               <div className="flex justify-between text-[#0D7A47] font-semibold">
@@ -1474,22 +1494,25 @@ function SalesPageContent() {
                 </select>
               </div>
 
-              <select
-                value={customerFilter}
-                onChange={(e) => {
-                  setCustomerFilter(e.target.value);
-                  setPage(1);
-                }}
-                aria-label="Filter by customer"
-                className="hidden sm:block sm:w-36 rounded-full border border-zinc-200/80 bg-[#F5F6F8] px-3 py-1.5 text-xs font-medium text-zinc-700 outline-none focus:border-[#0D7A47] truncate"
-              >
-                <option value="">All Customers</option>
-                {customers.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
+              <div className="hidden sm:block sm:w-44">
+                <SearchableSelect
+                  variant="filter"
+                  value={customerFilter}
+                  onChange={(val) => {
+                    setCustomerFilter(val);
+                    setPage(1);
+                  }}
+                  options={customers.map((c) => ({
+                    value: c.id,
+                    label: c.name,
+                    sublabel: c.phone,
+                  }))}
+                  emptyOptionLabel="All Customers"
+                  placeholder="All Customers"
+                  searchPlaceholder="Search customer..."
+                  ariaLabel="Filter by customer"
+                />
+              </div>
 
               <button
                 type="button"

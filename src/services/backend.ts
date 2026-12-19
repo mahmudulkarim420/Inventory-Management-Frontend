@@ -32,11 +32,16 @@ export interface Product {
   brand?: string | null;
   model?: string | null;
   description?: string | null;
+  avgCost?: number | string | null;
+  averageCost?: number | string | null;
   createdAt: string;
   stock?: {
     totalAvailable: number;
-    new: number;
-    used: number;
+    avgCost?: number | string | null;
+    averageCost?: number | string | null;
+    totalValue?: number | string | null;
+    new?: number;
+    used?: number;
   };
 }
 
@@ -44,11 +49,16 @@ export interface InventoryUnit {
   id: string;
   quantity: number;
   unit?: UnitType;
-  condition: ProductCondition;
+  condition?: ProductCondition;
   status: ItemStatus;
   purchasePrice: number | string;
+  avgCost?: number | string | null;
+  averageCost?: number | string | null;
   productId: string;
-  product?: Pick<Product, "id" | "name" | "category" | "brand" | "model" | "unit">;
+  product?: Pick<
+    Product,
+    "id" | "name" | "category" | "brand" | "model" | "unit" | "avgCost"
+  >;
   purchase?: {
     id: string;
     invoiceNumber?: string | null;
@@ -577,7 +587,6 @@ export const purchaseService = {
     paymentMethod?: PaymentMethod;
     items: Array<{
       productId: string;
-      condition: ProductCondition;
       purchasePrice: number;
       quantity: number;
     }>;
@@ -614,7 +623,7 @@ export const saleService = {
   },
   create(payload: {
     customerId: string;
-    discount: number;
+    discount?: number;
     paidAmount: number;
     paymentMethod: PaymentMethod;
     saleDate?: string;

@@ -23,6 +23,7 @@ import { SupplierPaymentsTab } from "@/components/payments/SupplierPaymentsTab";
 import { AnimatedModal } from "@/components/ui/AnimatedModal";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { BackendNotice } from "@/components/ui/BackendNotice";
+import { SearchableSelect } from "@/components/ui/SearchableSelect";
 import {
   NormalizedPaginationMeta,
   PaginationControls,
@@ -619,21 +620,21 @@ function PaymentsPageContent() {
             <label className="block text-xs font-medium text-zinc-600 mb-1">
               Step 1 · Customer (with pending dues prioritized)
             </label>
-            <select
+            <SearchableSelect
               value={modalCustomerId}
-              onChange={(e) => handleModalCustomerChange(e.target.value)}
-              className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
-            >
-              <option value="">All Customers with Pending Dues</option>
-              {customersWithDueSummary.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name} ({c.phone})
-                  {c.dueInfo
-                    ? ` — Due: ৳${c.dueInfo.totalDue.toLocaleString("en-US", { minimumFractionDigits: 2 })}`
-                    : " (No Due)"}
-                </option>
-              ))}
-            </select>
+              onChange={handleModalCustomerChange}
+              options={customersWithDueSummary.map((c) => ({
+                value: c.id,
+                label: `${c.name} (${c.phone})`,
+                sublabel: c.dueInfo
+                  ? `Due: ৳${c.dueInfo.totalDue.toLocaleString("en-US", { minimumFractionDigits: 2 })}`
+                  : "No Due",
+              }))}
+              emptyOptionLabel="All Customers with Pending Dues"
+              placeholder="All Customers with Pending Dues"
+              searchPlaceholder="Search customer name or phone..."
+              ariaLabel="Customer"
+            />
           </div>
 
           {/* Step 2: Select Unpaid / Partial Invoice */}
@@ -809,7 +810,11 @@ function PaymentsPageContent() {
                         {item.inventoryItem?.product?.name || "Inventory Item"}
                       </p>
                       <p className="text-[11px] text-zinc-500">
-                        {item.inventoryItem?.condition || "NEW"} · Qty {qty}
+                        {qty}{" "}
+                        {item.unit ||
+                          item.inventoryItem?.unit ||
+                          item.inventoryItem?.product?.unit ||
+                          "PCS"}
                       </p>
                     </div>
                     <div className="text-right tabular-nums">
@@ -937,22 +942,25 @@ function PaymentsPageContent() {
               </div>
 
               {/* Desktop Customer Select (sm+) */}
-              <select
-                value={customerFilter}
-                onChange={(e) => {
-                  setCustomerFilter(e.target.value);
-                  setPage(1);
-                }}
-                aria-label="Filter by customer"
-                className="hidden sm:block sm:w-40 shrink-0 rounded-full border border-zinc-200/80 bg-[#F5F6F8] px-3 py-1.5 text-xs font-medium text-zinc-700 outline-none focus:border-[#0D7A47] truncate"
-              >
-                <option value="">All Customers</option>
-                {customers.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
+              <div className="hidden sm:block sm:w-48 shrink-0">
+                <SearchableSelect
+                  variant="filter"
+                  value={customerFilter}
+                  onChange={(val) => {
+                    setCustomerFilter(val);
+                    setPage(1);
+                  }}
+                  options={customers.map((c) => ({
+                    value: c.id,
+                    label: c.name,
+                    sublabel: c.phone,
+                  }))}
+                  emptyOptionLabel="All Customers"
+                  placeholder="All Customers"
+                  searchPlaceholder="Search customer..."
+                  ariaLabel="Filter by customer"
+                />
+              </div>
             </div>
 
             {/* Desktop Method Pills (sm+) */}

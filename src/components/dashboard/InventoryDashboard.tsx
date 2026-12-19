@@ -117,19 +117,20 @@ function mapUnitToHistoryItem(u: InventoryUnit): InventoryHistoryItem {
   };
   const dt = new Date(u.createdAt);
   const qty = Math.max(0, Number(u.quantity ?? 0));
+  const unitLabel = u.unit || u.product?.unit || "PCS";
   const effectiveQty = qty > 0 ? qty : 1;
   return {
     id: u.id,
-    sku: `${qty} ${qty === 1 ? "unit" : "units"} · ${u.condition}`,
+    sku: `${qty} ${unitLabel}`,
     name: u.product?.name || "Inventory Item",
     category: "electronics",
-    deltaPercent: u.condition === "NEW" ? "+NEW" : "USED",
+    deltaPercent: "+STOCK",
     date: dt.toLocaleDateString("en-GB", {
       day: "2-digit",
       month: "short",
       year: "numeric",
     }),
-    time: `${u.condition} · ${qty} ${qty === 1 ? "unit" : "units"}`,
+    time: `${qty} ${unitLabel}`,
     status: statusMap[u.status] ?? "In Stock",
     quantity: qty,
     valueUsd: (Number(u.purchasePrice) || 0) * effectiveQty,
@@ -503,20 +504,6 @@ export function InventoryDashboard() {
       ),
     [availableStock]
   );
-  const computedNewUnits = useMemo(
-    () =>
-      availableStock
-        .filter((u) => u.condition === "NEW")
-        .reduce((sum, u) => sum + Math.max(0, Number(u.quantity ?? 1)), 0),
-    [availableStock]
-  );
-  const computedUsedUnits = useMemo(
-    () =>
-      availableStock
-        .filter((u) => u.condition === "USED")
-        .reduce((sum, u) => sum + Math.max(0, Number(u.quantity ?? 1)), 0),
-    [availableStock]
-  );
   const computedValuation = useMemo(
     () =>
       availableStock.reduce(
@@ -535,8 +522,6 @@ export function InventoryDashboard() {
   const availableUnits = liveReport
     ? liveReport.stock.totalAvailableUnits
     : computedAvailableCount;
-  const newUnits = liveReport ? liveReport.stock.newUnits : computedNewUnits;
-  const usedUnits = liveReport ? liveReport.stock.usedUnits : computedUsedUnits;
 
   // Period-aware Sales & Purchases metrics
   const periodSalesRevenue = useMemo(
@@ -663,8 +648,6 @@ export function InventoryDashboard() {
                 <StockValuationCard
                   totalValuation={totalValuation}
                   availableUnits={availableUnits}
-                  newUnits={newUnits}
-                  usedUnits={usedUnits}
                   onInspect={() => router.push("/inventory")}
                 />
                 <WeeklyRestockCard

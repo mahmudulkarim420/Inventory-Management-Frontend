@@ -18,6 +18,7 @@ import { AppShell } from "@/components/layout/AppShell";
 import { AnimatedModal } from "@/components/ui/AnimatedModal";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { BackendNotice } from "@/components/ui/BackendNotice";
+import { SearchableSelect } from "@/components/ui/SearchableSelect";
 import {
   NormalizedPaginationMeta,
   PaginationControls,
@@ -38,7 +39,6 @@ import {
   InventoryUnit,
   ItemStatus,
   Product,
-  ProductCondition,
   productService,
   reportService,
   DashboardReportSummary,
@@ -61,18 +61,14 @@ function StatusBadge({ status }: { status: ItemStatus }) {
   );
 }
 
-function ConditionBadge({ condition }: { condition: ProductCondition }) {
-  return (
-    <span
-      className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-        condition === "NEW"
-          ? "bg-[#E7F4ED] text-[#0D7A47]"
-          : "bg-zinc-100 text-zinc-700"
-      }`}
-    >
-      {condition}
-    </span>
-  );
+function getItemAvgCost(unit: InventoryUnit): number {
+  const raw =
+    unit.avgCost ??
+    unit.averageCost ??
+    unit.product?.avgCost ??
+    unit.purchasePrice ??
+    0;
+  return Number(raw) || 0;
 }
 
 interface InventoryCacheEntry {
@@ -88,9 +84,6 @@ function InventoryPageContent() {
 
   // Live backend filter state
   const [statusFilter, setStatusFilter] = useState<"ALL" | ItemStatus>("ALL");
-  const [conditionFilter, setConditionFilter] = useState<
-    "ALL" | ProductCondition
-  >("ALL");
   const [productFilter, setProductFilter] = useState<string>(initialProductId);
   const [searchQuery, setSearchQuery] = useState("");
   const debouncedSearch = useDebouncedValue(searchQuery.trim(), 300);
@@ -124,9 +117,7 @@ function InventoryPageContent() {
   const [damagedTotal, setDamagedTotal] = useState(0);
 
   const activeFilterCount =
-    (statusFilter !== "ALL" ? 1 : 0) +
-    (conditionFilter !== "ALL" ? 1 : 0) +
-    (productFilter ? 1 : 0);
+    (statusFilter !== "ALL" ? 1 : 0) + (productFilter ? 1 : 0);
 
   const [loading, setLoading] = useState(() => !initialCache);
   const [refreshing, setRefreshing] = useState(false);
@@ -146,11 +137,10 @@ function InventoryPageContent() {
         page,
         limit: pageSize,
         status: statusFilter !== "ALL" ? statusFilter : undefined,
-        condition: conditionFilter !== "ALL" ? conditionFilter : undefined,
         productId: productFilter || undefined,
         search: debouncedSearch || undefined,
       }),
-    [page, pageSize, statusFilter, conditionFilter, productFilter, debouncedSearch]
+    [page, pageSize, statusFilter, productFilter, debouncedSearch]
   );
 
   const fetchInventory = useCallback(
@@ -161,7 +151,6 @@ function InventoryPageContent() {
           await Promise.all([
             inventoryService.getAll({
               status: statusFilter !== "ALL" ? statusFilter : undefined,
-              condition: conditionFilter !== "ALL" ? conditionFilter : undefined,
               productId: productFilter || undefined,
               search: debouncedSearch || undefined,
               page,
@@ -205,7 +194,6 @@ function InventoryPageContent() {
     },
     [
       statusFilter,
-      conditionFilter,
       productFilter,
       debouncedSearch,
       page,
@@ -229,7 +217,6 @@ function InventoryPageContent() {
     Promise.all([
       inventoryService.getAll({
         status: statusFilter !== "ALL" ? statusFilter : undefined,
-        condition: conditionFilter !== "ALL" ? conditionFilter : undefined,
         productId: productFilter || undefined,
         search: debouncedSearch || undefined,
         page,
@@ -279,7 +266,6 @@ function InventoryPageContent() {
     };
   }, [
     statusFilter,
-    conditionFilter,
     productFilter,
     debouncedSearch,
     page,
@@ -334,7 +320,7 @@ function InventoryPageContent() {
     <AppShell
       title="Stock"
       titleMuted="Inventory"
-      subtitle="Track quantity-based stock levels, condition, unit cost, and valuation"
+      subtitle="Track quantity-based stock levels, weighted average cost, and valuation"
       inlineActionsOnMobile
       actions={
         <div className="flex items-center gap-1.5 sm:gap-2">
@@ -439,29 +425,25 @@ function InventoryPageContent() {
                 </p>
               </div>
               <div>
-                <p className="text-zinc-400 mb-1">Condition</p>
-                <ConditionBadge condition={inspectedUnit.condition} />
-              </div>
-              <div>
                 <p className="text-zinc-400 mb-1">Status</p>
                 <StatusBadge status={inspectedUnit.status} />
               </div>
               <div>
-                <p className="text-zinc-400">Unit Cost</p>
+                <p className="text-zinc-400">Avg Cost</p>
                 <p className="mt-0.5 font-semibold text-zinc-900 tabular-nums">
                   ৳
-                  {Number(inspectedUnit.purchasePrice).toLocaleString(
-                    "en-US",
-                    { minimumFractionDigits: 2 }
-                  )}
+                  {getItemAvgCost(inspectedUnit).toLocaleString("en-US", {
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2,
+                  })}
                 </p>
               </div>
               <div>
-                <p className="text-zinc-400">Total Value (Qty × Cost)</p>
+                <p className="text-zinc-400">Total Stock Value</p>
                 <p className="mt-0.5 font-semibold text-[#0D7A47] tabular-nums">
                   ৳
                   {(
-                    Number(inspectedUnit.purchasePrice) *
+                    getItemAvgCost(inspectedUnit) *
                     Math.max(0, Number(inspectedUnit.quantity ?? 0))
                   ).toLocaleString("en-US", {
                     minimumFractionDigits: 2,
@@ -605,50 +587,24 @@ function InventoryPageContent() {
                     <span className="text-[11px] font-semibold text-zinc-400 uppercase tracking-wider shrink-0 w-16 sm:w-auto">
                       Product
                     </span>
-                    <select
-                      value={productFilter}
-                      onChange={(e) => {
-                        setProductFilter(e.target.value);
-                        setPage(1);
-                      }}
-                      aria-label="Filter by product"
-                      className="min-w-0 flex-1 sm:w-44 rounded-full border border-zinc-200/80 bg-white sm:bg-[#F5F6F8] px-3 py-1.5 text-xs font-medium text-zinc-700 outline-none focus:border-[#0D7A47]"
-                    >
-                      <option value="">All Products</option>
-                      {products.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <span className="text-[11px] font-semibold text-zinc-400 uppercase tracking-wider shrink-0 w-16 sm:w-auto">
-                      Condition
-                    </span>
-                    <div className="flex items-center gap-0.5 rounded-full bg-white sm:bg-[#F5F6F8] p-1 border border-zinc-200/70 sm:border-0">
-                      {(["ALL", "NEW", "USED"] as const).map((cond) => (
-                        <button
-                          key={cond}
-                          type="button"
-                          onClick={() => {
-                            setConditionFilter(cond);
-                            setPage(1);
-                          }}
-                          className={`rounded-full px-2.5 py-1 text-[11px] font-medium cursor-pointer transition-colors ${
-                            conditionFilter === cond
-                              ? "bg-[#0D7A47] sm:bg-white text-white sm:text-zinc-900 shadow-2xs"
-                              : "text-zinc-500 hover:text-zinc-900"
-                          }`}
-                        >
-                          {cond === "ALL"
-                            ? "All"
-                            : cond === "NEW"
-                              ? "New"
-                              : "Used"}
-                        </button>
-                      ))}
+                    <div className="min-w-0 flex-1 sm:w-52">
+                      <SearchableSelect
+                        variant="filter"
+                        value={productFilter}
+                        onChange={(val) => {
+                          setProductFilter(val);
+                          setPage(1);
+                        }}
+                        options={products.map((p) => ({
+                          value: p.id,
+                          label: p.name,
+                          sublabel: p.category,
+                        }))}
+                        emptyOptionLabel="All Products"
+                        placeholder="All Products"
+                        searchPlaceholder="Search product..."
+                        ariaLabel="Filter by product"
+                      />
                     </div>
                   </div>
                 </div>
@@ -692,7 +648,6 @@ function InventoryPageContent() {
                       type="button"
                       onClick={() => {
                         setProductFilter("");
-                        setConditionFilter("ALL");
                         setStatusFilter("ALL");
                         setPage(1);
                       }}
@@ -719,8 +674,8 @@ function InventoryPageContent() {
             units.map((unit) => {
               const qty = Math.max(0, Number(unit.quantity ?? 0));
               const unitLabel = unit.unit || unit.product?.unit || "PCS";
-              const unitCost = Number(unit.purchasePrice || 0);
-              const totalValue = unitCost * qty;
+              const avgCost = getItemAvgCost(unit);
+              const totalValue = avgCost * qty;
               return (
                 <div
                   key={unit.id}
@@ -740,7 +695,7 @@ function InventoryPageContent() {
                         <strong className="text-[#0D7A47]">
                           {qty} {unitLabel}
                         </strong>{" "}
-                        · {unit.condition}
+                        · Avg Cost ৳{avgCost.toFixed(2)}
                       </p>
                     </button>
                     <div className="flex items-center gap-1.5 shrink-0">
@@ -752,7 +707,7 @@ function InventoryPageContent() {
                           })}
                         </span>
                         <span className="text-[10.5px] text-zinc-500 block">
-                          ৳{unitCost.toFixed(2)} / {unitLabel}
+                          Stock Value
                         </span>
                       </div>
                       <button
@@ -800,21 +755,20 @@ function InventoryPageContent() {
             <thead>
               <tr className="text-[11.5px] font-medium text-zinc-400">
                 <th className="pb-3">Product</th>
-                <th className="pb-3">Condition</th>
                 <th className="pb-3 text-right">Available Qty</th>
-                <th className="pb-3 text-right">Unit Cost</th>
-                <th className="pb-3 text-right">Total Value</th>
+                <th className="pb-3 text-right">Avg Cost</th>
+                <th className="pb-3 text-right">Total Stock Value</th>
                 <th className="pb-3">Status</th>
                 <th className="pb-3 text-right">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-100">
               {loading ? (
-                <TableRowsSkeleton rows={6} cols={7} />
+                <TableRowsSkeleton rows={6} cols={6} />
               ) : units.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={7}
+                    colSpan={6}
                     className="py-8 text-center text-sm text-zinc-400"
                   >
                     No inventory items match your filters.
@@ -824,8 +778,8 @@ function InventoryPageContent() {
                 units.map((unit) => {
                   const qty = Math.max(0, Number(unit.quantity ?? 0));
                   const unitLabel = unit.unit || unit.product?.unit || "PCS";
-                  const unitCost = Number(unit.purchasePrice || 0);
-                  const totalValue = unitCost * qty;
+                  const avgCost = getItemAvgCost(unit);
+                  const totalValue = avgCost * qty;
                   return (
                     <tr key={unit.id} className="hover:bg-zinc-50/70">
                       <td className="py-3 pr-4">
@@ -845,22 +799,21 @@ function InventoryPageContent() {
                           </p>
                         </button>
                       </td>
-                      <td className="py-3 pr-4">
-                        <ConditionBadge condition={unit.condition} />
-                      </td>
                       <td className="py-3 pr-4 text-right text-[13px] font-semibold text-[#0D7A47] tabular-nums">
                         {qty} {unitLabel}
                       </td>
                       <td className="py-3 pr-4 text-right text-[13px] text-zinc-700 tabular-nums">
                         ৳
-                        {unitCost.toLocaleString("en-US", {
+                        {avgCost.toLocaleString("en-US", {
                           minimumFractionDigits: 2,
+                          maximumFractionDigits: 2,
                         })}
                       </td>
                       <td className="py-3 pr-4 text-right text-[13px] font-semibold text-zinc-900 tabular-nums">
                         ৳
                         {totalValue.toLocaleString("en-US", {
                           minimumFractionDigits: 2,
+                          maximumFractionDigits: 2,
                         })}
                       </td>
                       <td className="py-3 pr-4">

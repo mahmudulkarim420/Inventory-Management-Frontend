@@ -782,19 +782,12 @@ export default function CustomersPage() {
                                       "Inventory Item"}
                                   </span>
                                   <span className="rounded-full bg-indigo-50 border border-indigo-200/80 px-1.5 py-0.5 text-[9.5px] font-semibold text-indigo-700">
-                                    Qty {qty}
+                                    {qty}{" "}
+                                    {item.unit ||
+                                      item.inventoryItem?.unit ||
+                                      item.inventoryItem?.product?.unit ||
+                                      "PCS"}
                                   </span>
-                                  {item.inventoryItem?.condition && (
-                                    <span
-                                      className={`rounded-full px-2 py-0.5 text-[9.5px] font-semibold ${
-                                        item.inventoryItem.condition === "NEW"
-                                          ? "bg-[#E7F4ED] text-[#0D7A47]"
-                                          : "bg-zinc-100 text-zinc-700"
-                                      }`}
-                                    >
-                                      {item.inventoryItem.condition}
-                                    </span>
-                                  )}
                                 </div>
                                 <span className="font-semibold text-zinc-700 tabular-nums shrink-0">
                                   {qty > 1

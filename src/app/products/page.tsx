@@ -41,6 +41,7 @@ import {
   setQueryCache,
 } from "@/lib/api";
 import {
+  inventoryService,
   InventoryUnit,
   Product,
   productService,
@@ -75,6 +76,7 @@ interface ProductsCacheEntry {
   products: Product[];
   meta: NormalizedPaginationMeta;
   allCategories?: string[];
+  avgCostByProduct?: Record<string, number>;
 }
 
 export default function ProductsPage() {
@@ -93,6 +95,9 @@ export default function ProductsPage() {
   const [allCategories, setAllCategories] = useState<string[]>(
     () => initialCache?.allCategories ?? []
   );
+  const [avgCostByProduct, setAvgCostByProduct] = useState<
+    Record<string, number>
+  >(() => initialCache?.avgCostByProduct ?? {});
   const [selectedCategory, setSelectedCategory] = useState<string>("ALL");
   const [viewMode, setViewMode] = useState<"grid" | "table">("grid");
   const [query, setQuery] = useState("");
@@ -140,21 +145,49 @@ export default function ProductsPage() {
     [page, pageSize, debouncedQuery, selectedCategory]
   );
 
+  const computeAvgCostMap = useCallback((invList: InventoryUnit[]) => {
+    const totals = new Map<string, { costSum: number; qtySum: number }>();
+    for (const u of invList) {
+      const qty = Number(u.quantity ?? 0);
+      const price = Number(u.purchasePrice ?? 0);
+      if (qty <= 0 || !Number.isFinite(price)) continue;
+      const prev = totals.get(u.productId) ?? { costSum: 0, qtySum: 0 };
+      totals.set(u.productId, {
+        costSum: prev.costSum + qty * price,
+        qtySum: prev.qtySum + qty,
+      });
+    }
+    const map: Record<string, number> = {};
+    for (const [pid, { costSum, qtySum }] of totals.entries()) {
+      if (qtySum > 0) map[pid] = costSum / qtySum;
+    }
+    return map;
+  }, []);
+
   const fetchProducts = useCallback(
     async (silent = false) => {
       if (!silent) setRefreshing(true);
       try {
-        const res = await productService.getAll({
-          search: debouncedQuery || undefined,
-          category: selectedCategory !== "ALL" ? selectedCategory : undefined,
-          page,
-          limit: pageSize,
-        });
+        const [res, invRes] = await Promise.all([
+          productService.getAll({
+            search: debouncedQuery || undefined,
+            category: selectedCategory !== "ALL" ? selectedCategory : undefined,
+            page,
+            limit: pageSize,
+          }),
+          inventoryService
+            .getAll({ status: "AVAILABLE", limit: 200 })
+            .catch(() => ({ data: [] as InventoryUnit[] })),
+        ]);
         const list = Array.isArray(res.data) ? res.data : [];
         const resolved = resolvePaginatedList(list, res.meta, page, pageSize);
+        const avgMap = computeAvgCostMap(
+          Array.isArray(invRes.data) ? invRes.data : []
+        );
         setError(null);
         setProducts(resolved.items);
         setMeta(resolved.meta);
+        setAvgCostByProduct(avgMap);
         let nextCategories = allCategories;
         if (selectedCategory === "ALL" && !debouncedQuery) {
           nextCategories = dedupeCategories(list);
@@ -164,6 +197,7 @@ export default function ProductsPage() {
           products: resolved.items,
           meta: resolved.meta,
           allCategories: nextCategories,
+          avgCostByProduct: avgMap,
         });
       } catch (err) {
         const isAuth = err instanceof ApiError && err.status === 401;
@@ -176,7 +210,15 @@ export default function ProductsPage() {
         setRefreshing(false);
       }
     },
-    [debouncedQuery, selectedCategory, page, pageSize, allCategories, cacheKey]
+    [
+      debouncedQuery,
+      selectedCategory,
+      page,
+      pageSize,
+      allCategories,
+      cacheKey,
+      computeAvgCostMap,
+    ]
   );
 
   useEffect(() => {
@@ -187,26 +229,37 @@ export default function ProductsPage() {
         if (!active) return;
         setProducts(cached.products);
         setMeta(cached.meta);
+        if (cached.avgCostByProduct) {
+          setAvgCostByProduct(cached.avgCostByProduct);
+        }
         if (cached.allCategories && cached.allCategories.length > 0) {
           setAllCategories(cached.allCategories);
         }
         setLoading(false);
       });
     }
-    productService
-      .getAll({
+    Promise.all([
+      productService.getAll({
         search: debouncedQuery || undefined,
         category: selectedCategory !== "ALL" ? selectedCategory : undefined,
         page,
         limit: pageSize,
-      })
-      .then((res) => {
+      }),
+      inventoryService
+        .getAll({ status: "AVAILABLE", limit: 200 })
+        .catch(() => ({ data: [] as InventoryUnit[] })),
+    ])
+      .then(([res, invRes]) => {
         if (!active) return;
         const list = Array.isArray(res.data) ? res.data : [];
         const resolved = resolvePaginatedList(list, res.meta, page, pageSize);
+        const avgMap = computeAvgCostMap(
+          Array.isArray(invRes.data) ? invRes.data : []
+        );
         setError(null);
         setProducts(resolved.items);
         setMeta(resolved.meta);
+        setAvgCostByProduct(avgMap);
         let cats: string[] | undefined;
         if (selectedCategory === "ALL" && !debouncedQuery) {
           cats = dedupeCategories(list);
@@ -216,6 +269,7 @@ export default function ProductsPage() {
           products: resolved.items,
           meta: resolved.meta,
           allCategories: cats,
+          avgCostByProduct: avgMap,
         });
       })
       .catch((err) => {
@@ -232,7 +286,14 @@ export default function ProductsPage() {
     return () => {
       active = false;
     };
-  }, [debouncedQuery, selectedCategory, page, pageSize, cacheKey]);
+  }, [
+    debouncedQuery,
+    selectedCategory,
+    page,
+    pageSize,
+    cacheKey,
+    computeAvgCostMap,
+  ]);
 
   const openCreateModal = () => {
     setEditingProduct(null);
@@ -780,15 +841,6 @@ export default function ProductsPage() {
                     >
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span
-                            className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                              unit.condition === "NEW"
-                                ? "bg-[#E7F4ED] text-[#0D7A47]"
-                                : "bg-zinc-200/70 text-zinc-700"
-                            }`}
-                          >
-                            {unit.condition}
-                          </span>
                           <span className="rounded-full bg-indigo-50 border border-indigo-200/80 px-2 py-0.5 text-[10px] font-semibold text-indigo-700 tabular-nums">
                             {qty} {unit.unit || inspectedProduct.unit || "PCS"} available
                           </span>
@@ -832,6 +884,17 @@ export default function ProductsPage() {
               const totalAvail = prod.stock?.totalAvailable ?? 0;
               const isOutOfStock = totalAvail === 0;
               const unitLabel = prod.unit || "PCS";
+              const avgCost = Number(
+                prod.avgCost ??
+                  prod.averageCost ??
+                  prod.stock?.avgCost ??
+                  prod.stock?.averageCost ??
+                  avgCostByProduct[prod.id] ??
+                  0
+              );
+              const totalStockValue = Number(
+                prod.stock?.totalValue ?? avgCost * totalAvail
+              );
               return (
                 <div
                   key={prod.id}
@@ -896,19 +959,23 @@ export default function ProductsPage() {
                   </div>
 
                   <div className="flex items-center justify-between gap-2 border-t border-zinc-100 pt-3 text-xs">
-                    <div className="flex flex-wrap items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-2 tabular-nums">
                       <span
-                        className={`font-semibold tabular-nums ${
+                        className={`font-semibold ${
                           isOutOfStock ? "text-amber-700" : "text-zinc-900"
                         }`}
                       >
-                        Available: {totalAvail} {unitLabel}
+                        {totalAvail} {unitLabel}
                       </span>
-                      <span className="rounded-full bg-[#E7F4ED] px-2 py-0.5 text-[10.5px] font-semibold text-[#0D7A47] tabular-nums">
-                        NEW {prod.stock?.new ?? 0}
+                      <span className="rounded-full bg-[#F5F6F8] px-2 py-0.5 text-[10.5px] font-medium text-zinc-600">
+                        Avg Cost: ৳{avgCost.toFixed(2)}
                       </span>
-                      <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-[10.5px] font-semibold text-zinc-700 tabular-nums">
-                        USED {prod.stock?.used ?? 0}
+                      <span className="text-[11px] font-semibold text-[#0D7A47]">
+                        Val: ৳
+                        {totalStockValue.toLocaleString("en-US", {
+                          minimumFractionDigits: 2,
+                          maximumFractionDigits: 2,
+                        })}
                       </span>
                     </div>
                     <button
@@ -941,6 +1008,17 @@ export default function ProductsPage() {
                 const totalAvail = prod.stock?.totalAvailable ?? 0;
                 const isOutOfStock = totalAvail === 0;
                 const unitLabel = prod.unit || "PCS";
+                const avgCost = Number(
+                  prod.avgCost ??
+                    prod.averageCost ??
+                    prod.stock?.avgCost ??
+                    prod.stock?.averageCost ??
+                    avgCostByProduct[prod.id] ??
+                    0
+                );
+                const totalStockValue = Number(
+                  prod.stock?.totalValue ?? avgCost * totalAvail
+                );
                 return (
                   <div key={prod.id} className="py-3.5 first:pt-1 last:pb-1 space-y-2">
                     <div className="flex items-start justify-between gap-2">
@@ -998,11 +1076,15 @@ export default function ProductsPage() {
                             {totalAvail} {unitLabel}
                           </span>
                         )}
-                        <span className="rounded-full bg-[#E7F4ED]/70 px-2 py-0.5 font-semibold text-[#0D7A47] tabular-nums">
-                          NEW {prod.stock?.new ?? 0}
+                        <span className="rounded-full bg-[#F5F6F8] px-2 py-0.5 font-medium text-zinc-700 tabular-nums">
+                          Avg Cost: ৳{avgCost.toFixed(2)}
                         </span>
-                        <span className="rounded-full bg-zinc-100 px-2 py-0.5 font-semibold text-zinc-700 tabular-nums">
-                          USED {prod.stock?.used ?? 0}
+                        <span className="rounded-full bg-[#E7F4ED]/70 px-2 py-0.5 font-semibold text-[#0D7A47] tabular-nums">
+                          Val: ৳
+                          {totalStockValue.toLocaleString("en-US", {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                          })}
                         </span>
                       </div>
 
@@ -1029,18 +1111,19 @@ export default function ProductsPage() {
                   <th className="pb-3">Product</th>
                   <th className="pb-3">Category</th>
                   <th className="pb-3">Brand / Model</th>
-                  <th className="pb-3">Stock Split</th>
-                  <th className="pb-3">Available Stock</th>
+                  <th className="pb-3 text-right">Available Qty</th>
+                  <th className="pb-3 text-right">Avg Cost</th>
+                  <th className="pb-3 text-right">Total Stock Value</th>
                   <th className="pb-3 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-100">
                 {loading ? (
-                  <TableRowsSkeleton rows={6} cols={6} />
+                  <TableRowsSkeleton rows={6} cols={7} />
                 ) : products.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={6}
+                      colSpan={7}
                       className="py-8 text-center text-sm text-zinc-400"
                     >
                       No products match your filter.
@@ -1051,6 +1134,17 @@ export default function ProductsPage() {
                     const totalAvail = prod.stock?.totalAvailable ?? 0;
                     const isOutOfStock = totalAvail === 0;
                     const unitLabel = prod.unit || "PCS";
+                    const avgCost = Number(
+                      prod.avgCost ??
+                        prod.averageCost ??
+                        prod.stock?.avgCost ??
+                        prod.stock?.averageCost ??
+                        avgCostByProduct[prod.id] ??
+                        0
+                    );
+                    const totalStockValue = Number(
+                      prod.stock?.totalValue ?? avgCost * totalAvail
+                    );
                     return (
                       <tr key={prod.id} className="hover:bg-zinc-50/70">
                         <td className="py-3 pr-4">
@@ -1072,27 +1166,31 @@ export default function ProductsPage() {
                           {prod.brand || "—"}
                           {prod.model ? ` · ${prod.model}` : ""}
                         </td>
-                        <td className="py-3 pr-4">
-                          <div className="flex items-center gap-1.5 text-[11px]">
-                            <span className="rounded-full bg-[#E7F4ED] px-2 py-0.5 font-semibold text-[#0D7A47] tabular-nums">
-                              NEW {prod.stock?.new ?? 0}
-                            </span>
-                            <span className="rounded-full bg-zinc-100 px-2 py-0.5 font-semibold text-zinc-700 tabular-nums">
-                              USED {prod.stock?.used ?? 0}
-                            </span>
-                          </div>
-                        </td>
-                        <td className="py-3 pr-4">
+                        <td className="py-3 pr-4 text-right">
                           {isOutOfStock ? (
                             <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200/80 px-2.5 py-0.5 text-[11px] font-semibold text-amber-700">
                               <AlertTriangle className="h-3 w-3" />
-                              Out of Stock
+                              0 {unitLabel}
                             </span>
                           ) : (
                             <span className="rounded-full bg-[#E7F4ED] px-2.5 py-0.5 text-[11px] font-semibold text-[#0D7A47] tabular-nums">
                               {totalAvail} {unitLabel}
                             </span>
                           )}
+                        </td>
+                        <td className="py-3 pr-4 text-right text-[13px] text-zinc-700 tabular-nums">
+                          ৳
+                          {avgCost.toLocaleString("en-US", {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                          })}
+                        </td>
+                        <td className="py-3 pr-4 text-right text-[13px] font-semibold text-zinc-900 tabular-nums">
+                          ৳
+                          {totalStockValue.toLocaleString("en-US", {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                          })}
                         </td>
                         <td className="py-3 text-right">
                           <div className="inline-flex items-center gap-1.5">

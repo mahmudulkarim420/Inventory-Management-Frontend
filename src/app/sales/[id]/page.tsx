@@ -189,8 +189,7 @@ function SaleDetailContent() {
                           {unit?.product?.name || "Inventory Item"}
                         </p>
                         <p className="text-[11px] text-zinc-500 mt-0.5 tabular-nums">
-                          {unit?.condition || "NEW"} · Unit Cost ৳
-                          {unitCost.toFixed(2)}
+                          Unit Cost ৳{unitCost.toFixed(2)}
                         </p>
                       </div>
                       <div className="flex flex-wrap items-center gap-3">

@@ -195,7 +195,7 @@ export function InventoryHistoryCard({
             <tr className="text-[11.5px] font-medium text-zinc-400">
               <th className="pb-3 font-medium">Product</th>
               <th className="pb-3 font-medium">Date</th>
-              <th className="pb-3 font-medium">Condition / Time</th>
+              <th className="pb-3 font-medium">Quantity / Unit</th>
               <th className="pb-3 font-medium">Status</th>
               <th className="pb-3 font-medium text-right">Unit Value</th>
             </tr>

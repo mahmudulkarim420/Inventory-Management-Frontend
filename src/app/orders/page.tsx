@@ -19,7 +19,6 @@ import {
   PaymentRecord,
   paymentService,
   Product,
-  ProductCondition,
   productService,
   PurchaseOrder,
   purchaseService,
@@ -51,7 +50,6 @@ export default function OrdersPage() {
   const [supplierId, setSupplierId] = useState("");
   const [productId, setProductId] = useState("");
   const [purchaseQty, setPurchaseQty] = useState("1");
-  const [condition, setCondition] = useState<ProductCondition>("NEW");
   const [purchasePrice, setPurchasePrice] = useState("100");
 
   // Sale form state
@@ -142,7 +140,6 @@ export default function OrdersPage() {
           {
             productId,
             quantity: Math.max(1, Math.floor(Number(purchaseQty) || 1)),
-            condition,
             purchasePrice: Number(purchasePrice),
           },
         ],
@@ -298,7 +295,7 @@ export default function OrdersPage() {
               </select>
             </div>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-medium text-zinc-600 mb-1">
                 Quantity
@@ -313,19 +310,6 @@ export default function OrdersPage() {
                 placeholder="1"
                 className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
               />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-zinc-600 mb-1">
-                Condition
-              </label>
-              <select
-                value={condition}
-                onChange={(e) => setCondition(e.target.value as ProductCondition)}
-                className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
-              >
-                <option value="NEW">NEW</option>
-                <option value="USED">USED</option>
-              </select>
             </div>
             <div>
               <label className="block text-xs font-medium text-zinc-600 mb-1">

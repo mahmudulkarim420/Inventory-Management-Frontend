@@ -1,22 +1,25 @@
 "use client";
 
+import { useMemo } from "react";
 import { Copy, Trash2 } from "lucide-react";
 import {
+  SearchableOption,
+  SearchableSelect,
+} from "@/components/ui/SearchableSelect";
+import {
   Product,
-  ProductCondition,
+  productService,
   PurchasePaymentStatus,
 } from "@/services/backend";
 
 export interface DraftPurchaseItem {
   productId: string;
-  condition: ProductCondition;
   quantity: string;
   purchasePrice: string;
 }
 
 export const EMPTY_PURCHASE_ITEM: DraftPurchaseItem = {
   productId: "",
-  condition: "NEW",
   quantity: "1",
   purchasePrice: "",
 };
@@ -55,7 +58,6 @@ export function validateDraftPurchaseItems(
   error?: string;
   cleaned: Array<{
     productId: string;
-    condition: ProductCondition;
     quantity: number;
     purchasePrice: number;
   }>;
@@ -70,7 +72,6 @@ export function validateDraftPurchaseItems(
 
   const cleaned: Array<{
     productId: string;
-    condition: ProductCondition;
     quantity: number;
     purchasePrice: number;
   }> = [];
@@ -114,7 +115,6 @@ export function validateDraftPurchaseItems(
 
     cleaned.push({
       productId: row.productId,
-      condition: row.condition,
       quantity: qty,
       purchasePrice: price,
     });
@@ -134,7 +134,7 @@ interface PurchaseItemListProps {
 
 /**
  * Pure quantity-based purchase line-item editor:
- * Product | Condition (NEW/USED) | Quantity | Unit Cost | Line Total (Qty × Cost)
+ * Product | Quantity | Unit Cost | Line Total (Qty × Cost)
  */
 export function PurchaseItemList({
   items,
@@ -144,6 +144,31 @@ export function PurchaseItemList({
   onDuplicateRow,
   onRemoveRow,
 }: PurchaseItemListProps) {
+  const productOptions: SearchableOption[] = useMemo(
+    () =>
+      products.map((p) => ({
+        value: p.id,
+        label: `${p.name} (${p.unit || "PCS"})`,
+        sublabel: [p.category, p.brand, p.model].filter(Boolean).join(" · "),
+        keywords: `${p.name} ${p.category} ${p.brand || ""} ${p.model || ""}`,
+      })),
+    [products]
+  );
+
+  const handleSearchProducts = async (q: string): Promise<SearchableOption[]> => {
+    const res = await productService.getAll({
+      search: q || undefined,
+      limit: 50,
+    });
+    const list = Array.isArray(res.data) ? res.data : [];
+    return list.map((p) => ({
+      value: p.id,
+      label: `${p.name} (${p.unit || "PCS"})`,
+      sublabel: [p.category, p.brand, p.model].filter(Boolean).join(" · "),
+      keywords: `${p.name} ${p.category} ${p.brand || ""} ${p.model || ""}`,
+    }));
+  };
+
   return (
     <div
       className={`${maxHeightClass} overflow-y-auto space-y-2.5 pr-1 thin-scrollbar`}
@@ -161,57 +186,38 @@ export function PurchaseItemList({
             key={idx}
             className="rounded-2xl p-3 border bg-[#F7F8FA] border-zinc-200/70 space-y-2.5"
           >
-            <div className="grid grid-cols-1 sm:grid-cols-[minmax(180px,1.8fr)_minmax(96px,0.8fr)_minmax(106px,0.9fr)_minmax(112px,1fr)_minmax(112px,1fr)_auto] gap-2.5 items-end">
-              <label className="min-w-0 flex flex-col gap-1">
+            <div className="grid grid-cols-1 sm:grid-cols-[minmax(200px,2fr)_minmax(110px,0.95fr)_minmax(112px,1fr)_minmax(112px,1fr)_auto] gap-2.5 items-end">
+              <div className="min-w-0 flex flex-col gap-1">
                 <span className="text-[10px] font-semibold uppercase tracking-[0.04em] text-zinc-500">
                   Product
                 </span>
-                <select
+                <SearchableSelect
                   required
                   value={item.productId}
-                  onChange={(e) => {
-                    const nextProd = products.find(
-                      (p) => p.id === e.target.value
-                    );
+                  onChange={(nextId) => {
+                    const nextProd = products.find((p) => p.id === nextId);
                     const nextUnit = nextProd?.unit || "PCS";
                     onUpdateItem(idx, {
-                      productId: e.target.value,
+                      productId: nextId,
                       quantity:
-                        nextUnit === "PCS" && !Number.isInteger(Number(item.quantity))
-                          ? String(Math.max(1, Math.round(Number(item.quantity) || 1)))
+                        nextUnit === "PCS" &&
+                        !Number.isInteger(Number(item.quantity))
+                          ? String(
+                              Math.max(
+                                1,
+                                Math.round(Number(item.quantity) || 1)
+                              )
+                            )
                           : item.quantity,
                     });
                   }}
-                  aria-label={`Product for row ${idx + 1}`}
-                  className="w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs outline-none focus:border-[#0D7A47]"
-                >
-                  <option value="">Select product</option>
-                  {products.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} ({p.unit || "PCS"})
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <label className="min-w-0 flex flex-col gap-1">
-                <span className="text-[10px] font-semibold uppercase tracking-[0.04em] text-zinc-500">
-                  Condition
-                </span>
-                <select
-                  value={item.condition}
-                  onChange={(e) =>
-                    onUpdateItem(idx, {
-                      condition: e.target.value as ProductCondition,
-                    })
-                  }
-                  aria-label={`Condition for row ${idx + 1}`}
-                  className="w-full rounded-xl border border-zinc-200 bg-white px-2.5 py-2 text-xs outline-none focus:border-[#0D7A47]"
-                >
-                  <option value="NEW">NEW</option>
-                  <option value="USED">USED</option>
-                </select>
-              </label>
+                  options={productOptions}
+                  onSearch={handleSearchProducts}
+                  placeholder="Select product..."
+                  searchPlaceholder="Search product name or SKU..."
+                  ariaLabel={`Product for row ${idx + 1}`}
+                />
+              </div>
 
               <label className="min-w-0 flex flex-col gap-1">
                 <span className="text-[10px] font-semibold uppercase tracking-[0.04em] text-zinc-500">

@@ -9,16 +9,12 @@ import { CardExpandButton } from "@/components/ui/CardExpandButton";
 interface StockValuationCardProps {
   totalValuation: number;
   availableUnits: number;
-  newUnits: number;
-  usedUnits: number;
   onInspect?: () => void;
 }
 
 export function StockValuationCard({
   totalValuation,
   availableUnits,
-  newUnits,
-  usedUnits,
   onInspect,
 }: StockValuationCardProps) {
   const cardRef = useRef<HTMLDivElement>(null);
@@ -158,11 +154,9 @@ export function StockValuationCard({
 
         <div className="relative z-10 mt-6 flex items-center justify-between text-[11.5px] font-medium text-emerald-100/85">
           <span className="tracking-wider tabular-nums">
-            {availableUnits.toLocaleString("en-US")} Units
+            {availableUnits.toLocaleString("en-US")} Units Available
           </span>
-          <span className="tabular-nums">
-            NEW {newUnits} · USED {usedUnits}
-          </span>
+          <span className="tabular-nums">Weighted Avg Valuation</span>
         </div>
       </div>
     </div>

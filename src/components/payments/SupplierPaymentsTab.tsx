@@ -14,6 +14,7 @@ import { PurchaseStatusBadge } from "@/components/purchases/PurchaseStatusBadge"
 import { AnimatedModal } from "@/components/ui/AnimatedModal";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { BackendNotice } from "@/components/ui/BackendNotice";
+import { SearchableSelect } from "@/components/ui/SearchableSelect";
 import {
   NormalizedPaginationMeta,
   PaginationControls,
@@ -469,10 +470,9 @@ export function SupplierPaymentsTab({
             <label className="block text-xs font-medium text-zinc-600 mb-1">
               Step 1 · Supplier
             </label>
-            <select
+            <SearchableSelect
               value={modalSupplierId}
-              onChange={(e) => {
-                const nextSup = e.target.value;
+              onChange={(nextSup) => {
                 setModalSupplierId(nextSup);
                 const matches = nextSup
                   ? duePurchases.filter((p) => p.supplierId === nextSup)
@@ -485,15 +485,16 @@ export function SupplierPaymentsTab({
                   setAmount("");
                 }
               }}
-              className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
-            >
-              <option value="">All Suppliers with Pending Dues</option>
-              {suppliers.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name} ({s.phone})
-                </option>
-              ))}
-            </select>
+              options={suppliers.map((s) => ({
+                value: s.id,
+                label: s.name,
+                sublabel: s.phone,
+              }))}
+              emptyOptionLabel="All Suppliers with Pending Dues"
+              placeholder="All Suppliers with Pending Dues"
+              searchPlaceholder="Search supplier name or phone..."
+              ariaLabel="Supplier"
+            />
           </div>
 
           <div>
@@ -630,22 +631,25 @@ export function SupplierPaymentsTab({
               />
             </div>
 
-            <select
-              value={supplierFilter}
-              onChange={(e) => {
-                setSupplierFilter(e.target.value);
-                setPage(1);
-              }}
-              aria-label="Filter by supplier"
-              className="rounded-full border border-zinc-200/80 bg-[#F5F6F8] px-3 py-1.5 text-xs font-medium text-zinc-700 outline-none focus:border-[#0D7A47] truncate"
-            >
-              <option value="">All Suppliers</option>
-              {suppliers.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
+            <div className="w-44 shrink-0">
+              <SearchableSelect
+                variant="filter"
+                value={supplierFilter}
+                onChange={(val) => {
+                  setSupplierFilter(val);
+                  setPage(1);
+                }}
+                options={suppliers.map((s) => ({
+                  value: s.id,
+                  label: s.name,
+                  sublabel: s.phone,
+                }))}
+                emptyOptionLabel="All Suppliers"
+                placeholder="All Suppliers"
+                searchPlaceholder="Search supplier..."
+                ariaLabel="Filter by supplier"
+              />
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-1">

@@ -180,7 +180,6 @@ export function ReportsDashboard({
       ["Period End", endDate || "PRESENT"],
       ["Invoices in Period", pnl?.summary.invoiceCount ?? 0],
       ["Gross Sales (BDT)", pnl?.summary.totalGrossSales ?? 0],
-      ["Discounts (BDT)", pnl?.summary.totalDiscount ?? 0],
       ["Net Sales (BDT)", pnl?.summary.netSales ?? 0],
       ["Cost of Goods Sold (COGS) (BDT)", pnl?.summary.costOfGoodsSold ?? 0],
       ["Gross Profit (BDT)", pnl?.summary.grossProfit ?? 0],
@@ -233,9 +232,6 @@ export function ReportsDashboard({
       : 0;
 
   const totalStockVal = summary?.stock.totalStockValuation ?? 0;
-  const newStockVal = summary?.stock.newStockValuation ?? 0;
-  const newStockShare =
-    totalStockVal > 0 ? Math.min(100, (newStockVal / totalStockVal) * 100) : 0;
 
   const expenseByCategory = useMemo(() => {
     const map = new Map<string, number>();
@@ -378,9 +374,7 @@ export function ReportsDashboard({
                 />
               </div>
               <p className="mt-1.5 sm:mt-2 text-[10.5px] sm:text-[11.5px] text-zinc-400">
-                {summary?.stock.totalAvailableUnits ?? 0} units (
-                {summary?.stock.newUnits ?? 0} NEW,{" "}
-                {summary?.stock.usedUnits ?? 0} USED)
+                {summary?.stock.totalAvailableUnits ?? 0} total units in stock
               </p>
             </div>
 
@@ -594,11 +588,6 @@ export function ReportsDashboard({
                   <>
                 {[
                   ["Gross Sales", pnl?.summary.totalGrossSales ?? 0, false],
-                  [
-                    "Less: Discounts",
-                    -(pnl?.summary.totalDiscount ?? 0),
-                    false,
-                  ],
                   ["Net Sales", pnl?.summary.netSales ?? 0, true],
                   [
                     "Less: Cost of Goods Sold (COGS)",
@@ -708,18 +697,14 @@ export function ReportsDashboard({
                   <div className="h-2 w-full overflow-hidden rounded-full bg-zinc-200">
                     <div
                       className="h-full rounded-full bg-[#0D7A47] transition-all duration-500"
-                      style={{ width: `${newStockShare}%` }}
+                      style={{ width: "100%" }}
                     />
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] sm:text-xs text-zinc-500 tabular-nums">
                     <span>
-                      NEW ({summary?.stock.newUnits ?? 0}):{" "}
-                      {formatCurrency(newStockVal)}
+                      Available Units: {summary?.stock.totalAvailableUnits ?? 0}
                     </span>
-                    <span>
-                      USED ({summary?.stock.usedUnits ?? 0}):{" "}
-                      {formatCurrency(summary?.stock.usedStockValuation ?? 0)}
-                    </span>
+                    <span>Total Value: {formatCurrency(totalStockVal)}</span>
                   </div>
                 </div>
 

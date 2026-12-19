@@ -307,11 +307,25 @@ function PurchasesPageContent() {
 
   const handleShareWhatsApp = async (purchase: PurchaseOrder) => {
     let target = purchase;
-    const hasNamedItems =
+    const hasCompleteItems =
       Array.isArray(purchase.items) &&
       purchase.items.length > 0 &&
-      purchase.items.every((item) => Boolean(item.product?.name));
-    if (!hasNamedItems) {
+      purchase.items.every((item) => {
+        const rec = item as unknown as Record<string, unknown>;
+        const inv = rec.inventoryItem as Record<string, unknown> | undefined;
+        const hasName = Boolean(item.product?.name || rec.productName);
+        const price = Number(
+          rec.purchasePrice ??
+            rec.unitPrice ??
+            rec.unitCost ??
+            rec.cost ??
+            inv?.purchasePrice ??
+            inv?.unitCost ??
+            0
+        );
+        return hasName && price > 0;
+      });
+    if (!hasCompleteItems) {
       try {
         const res = await purchaseService.getById(purchase.id);
         if (res.data) target = res.data;

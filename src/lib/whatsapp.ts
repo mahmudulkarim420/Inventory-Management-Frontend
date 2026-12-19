@@ -63,6 +63,8 @@ type WhatsAppItemShape = {
   product?: { name?: string | null; unit?: string | null } | null;
   inventoryItem?: {
     unit?: string | null;
+    purchasePrice?: number | string | null;
+    unitCost?: number | string | null;
     product?: { name?: string | null; unit?: string | null } | null;
   } | null;
 };
@@ -152,9 +154,15 @@ export function buildPurchaseInvoiceWhatsAppText(
     `*Supplier:* ${purchase.supplier?.name || "Supplier"}`,
   ];
 
-  if (purchase.items && purchase.items.length > 0) {
+  const rawItems =
+    purchase.items && purchase.items.length > 0
+      ? purchase.items
+      : ((purchase as unknown as { inventoryItems?: unknown[] }).inventoryItems ??
+          []);
+
+  if (rawItems.length > 0) {
     lines.push("", "*Items:*");
-    for (const item of purchase.items) {
+    for (const item of rawItems) {
       const shape = item as unknown as WhatsAppItemShape;
       const productName = resolveItemProductName(shape);
       const qty = Number(shape.quantity ?? shape.qty ?? 0);
@@ -164,13 +172,21 @@ export function buildPurchaseInvoiceWhatsAppText(
           shape.unitPrice ??
           shape.unitCost ??
           shape.cost ??
+          shape.inventoryItem?.purchasePrice ??
+          shape.inventoryItem?.unitCost ??
           0
       );
-      const lineTotal = Number(
+      let lineTotal = Number(
         shape.lineTotal ?? shape.total ?? shape.subtotal ?? rawUnitPrice * qty
       );
-      const unitPrice =
+      let unitPrice =
         rawUnitPrice > 0 || qty <= 0 ? rawUnitPrice : lineTotal / qty;
+
+      if (rawItems.length === 1 && unitPrice === 0 && total > 0 && qty > 0) {
+        unitPrice = total / qty;
+        lineTotal = total;
+      }
+
       lines.push(
         `• ${productName} — ${qty} ${unit} × ৳${formatBdt(unitPrice)} = ৳${formatBdt(lineTotal)}`
       );

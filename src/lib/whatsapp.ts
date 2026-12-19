@@ -45,6 +45,37 @@ function resolvePurchaseStatus(
   return "UNPAID";
 }
 
+type WhatsAppItemShape = {
+  productName?: string | null;
+  name?: string | null;
+  unit?: string | null;
+  product?: { name?: string | null; unit?: string | null } | null;
+  inventoryItem?: {
+    unit?: string | null;
+    product?: { name?: string | null; unit?: string | null } | null;
+  } | null;
+};
+
+function resolveItemProductName(item: WhatsAppItemShape): string {
+  return (
+    item.inventoryItem?.product?.name ||
+    item.product?.name ||
+    item.productName ||
+    item.name ||
+    "Item"
+  );
+}
+
+function resolveItemUnit(item: WhatsAppItemShape): string {
+  return (
+    item.unit ||
+    item.inventoryItem?.product?.unit ||
+    item.product?.unit ||
+    item.inventoryItem?.unit ||
+    "PCS"
+  );
+}
+
 export function buildSaleInvoiceWhatsAppText(sale: SaleInvoice): string {
   const total = Number(sale.totalAmount || 0);
   const paid = Number(sale.paidAmount || 0);
@@ -62,14 +93,10 @@ export function buildSaleInvoiceWhatsAppText(sale: SaleInvoice): string {
   if (sale.items && sale.items.length > 0) {
     lines.push("", "*Items:*");
     for (const item of sale.items) {
-      const productName =
-        item.inventoryItem?.product?.name || "Inventory Item";
+      const shape = item as unknown as WhatsAppItemShape;
+      const productName = resolveItemProductName(shape);
       const qty = Number(item.quantity ?? 1);
-      const unit =
-        item.unit ||
-        item.inventoryItem?.unit ||
-        item.inventoryItem?.product?.unit ||
-        "PCS";
+      const unit = resolveItemUnit(shape);
       const unitPrice = Number(item.salePrice || 0);
       const lineTotal = unitPrice * qty;
       lines.push(
@@ -111,9 +138,10 @@ export function buildPurchaseInvoiceWhatsAppText(
   if (purchase.items && purchase.items.length > 0) {
     lines.push("", "*Items:*");
     for (const item of purchase.items) {
-      const productName = item.product?.name || "Inventory Item";
+      const shape = item as unknown as WhatsAppItemShape;
+      const productName = resolveItemProductName(shape);
       const qty = Number(item.quantity ?? 1);
-      const unit = item.unit || item.product?.unit || "PCS";
+      const unit = resolveItemUnit(shape);
       const unitCost = Number(item.purchasePrice || 0);
       const lineTotal = unitCost * qty;
       lines.push(

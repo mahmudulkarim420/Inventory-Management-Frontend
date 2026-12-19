@@ -321,9 +321,22 @@ function SalesPageContent() {
     cacheKey,
   ]);
 
-  const handleShareWhatsApp = (sale: SaleInvoice) => {
-    const text = buildSaleInvoiceWhatsAppText(sale);
-    openWhatsAppShare(sale.customer?.phone, text);
+  const handleShareWhatsApp = async (sale: SaleInvoice) => {
+    let target = sale;
+    const hasNamedItems =
+      Array.isArray(sale.items) &&
+      sale.items.length > 0 &&
+      sale.items.every((item) => Boolean(item.inventoryItem?.product?.name));
+    if (!hasNamedItems) {
+      try {
+        const res = await saleService.getById(sale.id);
+        if (res.data) target = res.data;
+      } catch {
+        // Fallback to row snapshot
+      }
+    }
+    const text = buildSaleInvoiceWhatsAppText(target);
+    openWhatsAppShare(target.customer?.phone ?? sale.customer?.phone, text);
   };
 
   const handleCopySummary = async (sale: SaleInvoice) => {
@@ -1457,7 +1470,7 @@ function SalesPageContent() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => handleShareWhatsApp(inspectedSale)}
+                  onClick={() => void handleShareWhatsApp(inspectedSale)}
                   className="inline-flex items-center gap-1.5 rounded-full bg-[#16A34A] px-4 py-2 text-xs font-semibold text-white hover:bg-[#15803D] cursor-pointer"
                 >
                   <MessageCircle className="h-3.5 w-3.5" />
@@ -1841,7 +1854,7 @@ function SalesPageContent() {
                           )}
                           <button
                             type="button"
-                            onClick={() => handleShareWhatsApp(s)}
+                            onClick={() => void handleShareWhatsApp(s)}
                             aria-label={`Share ${s.invoiceNumber} on WhatsApp`}
                             title="Share on WhatsApp"
                             className="inline-flex h-8 w-8 items-center justify-center rounded-full text-emerald-600 hover:bg-emerald-50 hover:text-emerald-700 transition-colors cursor-pointer"

@@ -305,11 +305,25 @@ function PurchasesPageContent() {
     };
   }, [supplierFilter, dateBounds, debouncedSearch, page, pageSize, cacheKey]);
 
-  const handleShareWhatsApp = (purchase: PurchaseOrder) => {
+  const handleShareWhatsApp = async (purchase: PurchaseOrder) => {
+    let target = purchase;
+    const hasNamedItems =
+      Array.isArray(purchase.items) &&
+      purchase.items.length > 0 &&
+      purchase.items.every((item) => Boolean(item.product?.name));
+    if (!hasNamedItems) {
+      try {
+        const res = await purchaseService.getById(purchase.id);
+        if (res.data) target = res.data;
+      } catch {
+        // Fallback to row snapshot
+      }
+    }
     const phone =
+      target.supplier?.phone ??
       purchase.supplier?.phone ??
-      suppliers.find((s) => s.id === purchase.supplierId)?.phone;
-    const text = buildPurchaseInvoiceWhatsAppText(purchase);
+      suppliers.find((s) => s.id === target.supplierId)?.phone;
+    const text = buildPurchaseInvoiceWhatsAppText(target);
     openWhatsAppShare(phone, text);
   };
 
@@ -1078,7 +1092,7 @@ function PurchasesPageContent() {
               </button>
               <button
                 type="button"
-                onClick={() => handleShareWhatsApp(inspectedPurchase)}
+                onClick={() => void handleShareWhatsApp(inspectedPurchase)}
                 className="inline-flex items-center gap-1.5 rounded-full bg-[#16A34A] px-4 py-2 text-xs font-semibold text-white hover:bg-[#15803D] cursor-pointer"
               >
                 <MessageCircle className="h-3.5 w-3.5" />
@@ -1309,7 +1323,7 @@ function PurchasesPageContent() {
                           )}
                           <button
                             type="button"
-                            onClick={() => handleShareWhatsApp(p)}
+                            onClick={() => void handleShareWhatsApp(p)}
                             aria-label={`Share purchase ${p.invoiceNumber || p.id} on WhatsApp`}
                             title="Share on WhatsApp"
                             className="inline-flex h-8 w-8 items-center justify-center rounded-full text-emerald-600 hover:bg-emerald-50 hover:text-emerald-700 transition-colors cursor-pointer"

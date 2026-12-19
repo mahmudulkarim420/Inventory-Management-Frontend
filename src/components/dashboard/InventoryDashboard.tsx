@@ -17,7 +17,6 @@ import {
   supplierService,
 } from "@/services/backend";
 import {
-  DateRangePresetId,
   InventoryHistoryItem,
   MonthlyBarDatum,
   SideSectionId,
@@ -27,10 +26,12 @@ import {
 } from "@/types/inventory";
 import { SideRail } from "@/components/layout/SideRail";
 import { AuthGuard, useAuth } from "@/components/auth/AuthGuard";
+import { DashboardHeader } from "@/components/layout/DashboardHeader";
 import {
-  DASHBOARD_PERIOD_LABELS,
-  DashboardHeader,
-} from "@/components/layout/DashboardHeader";
+  DateRangeFilter,
+  DateRangeValue,
+  toDateRangeBounds,
+} from "@/components/ui/DateRangeFilter";
 import { StockValuationCard } from "@/components/dashboard/StockValuationCard";
 import { WeeklyRestockCard } from "@/components/dashboard/WeeklyRestockCard";
 import { StockMovementCard } from "@/components/dashboard/StockMovementCard";
@@ -42,7 +43,6 @@ import {
   getQueryCache,
   setQueryCache,
 } from "@/lib/api";
-import { useToast } from "@/components/ui/ToastProvider";
 import { DashboardRouteSkeleton } from "@/components/ui/Skeleton";
 
 const AVATAR_STYLES = [
@@ -72,41 +72,6 @@ function formatBdt(amount: number): string {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   });
-}
-
-function getPeriodBounds(preset: DateRangePresetId): {
-  startDate?: string;
-  endDate?: string;
-} {
-  const now = new Date();
-  if (preset === "all") return {};
-  const endDate = new Date(
-    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 23, 59, 59, 999)
-  ).toISOString();
-
-  if (preset === "last-30") {
-    const start = new Date(now.getTime() - 29 * 86400000);
-    return {
-      startDate: new Date(
-        Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), start.getUTCDate(), 0, 0, 0, 0)
-      ).toISOString(),
-      endDate,
-    };
-  }
-  if (preset === "this-month") {
-    return {
-      startDate: new Date(
-        Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1, 0, 0, 0, 0)
-      ).toISOString(),
-      endDate,
-    };
-  }
-  return {
-    startDate: new Date(
-      Date.UTC(now.getUTCFullYear(), 0, 1, 0, 0, 0, 0)
-    ).toISOString(),
-    endDate,
-  };
 }
 
 function mapUnitToHistoryItem(u: InventoryUnit): InventoryHistoryItem {
@@ -301,24 +266,26 @@ let hasAnimatedDashboard = false;
 
 export function InventoryDashboard() {
   const router = useRouter();
-  const toast = useToast();
   const { user, loading: authLoading } = useAuth();
   const [activeSideSection, setActiveSideSection] =
     useState<SideSectionId>("overview");
-  const [selectedRange, setSelectedRange] = useState<DateRangePresetId>("all");
+  const [dateRange, setDateRange] = useState<DateRangeValue>({
+    startDate: "",
+    endDate: "",
+  });
+  const isAllTime = !dateRange.startDate && !dateRange.endDate;
 
   const cacheKey = useMemo(
     () =>
       buildQueryCacheKey("dashboard", {
-        range: selectedRange,
+        startDate: dateRange.startDate || undefined,
+        endDate: dateRange.endDate || undefined,
       }),
-    [selectedRange]
+    [dateRange.startDate, dateRange.endDate]
   );
 
   const initialCache = getQueryCache<DashboardCacheEntry>(
-    buildQueryCacheKey("dashboard", {
-      range: "all",
-    })
+    buildQueryCacheKey("dashboard", {})
   );
 
   const [dataLoading, setDataLoading] = useState(() => !initialCache);
@@ -352,7 +319,11 @@ export function InventoryDashboard() {
   useEffect(() => {
     if (authLoading || !user) return;
     let active = true;
-    const bounds = getPeriodBounds(selectedRange);
+    const { startIso, endIso } = toDateRangeBounds(
+      dateRange.startDate,
+      dateRange.endDate
+    );
+    const bounds = { startDate: startIso, endDate: endIso };
     const cached = getQueryCache<DashboardCacheEntry>(cacheKey);
     if (cached) {
       queueMicrotask(() => {
@@ -423,7 +394,7 @@ export function InventoryDashboard() {
     return () => {
       active = false;
     };
-  }, [authLoading, user, selectedRange, cacheKey]);
+  }, [authLoading, user, dateRange.startDate, dateRange.endDate, cacheKey]);
 
   // Subtle GPU transform entrance (keeps opacity: 1 from frame 1 for instant LCP and zero CLS)
   useEffect(() => {
@@ -475,7 +446,7 @@ export function InventoryDashboard() {
     }, rootRef);
 
     return () => ctx.revert();
-  }, [selectedRange]);
+  }, [dateRange.startDate, dateRange.endDate]);
 
   const allHistoryItems = useMemo(
     () => inventoryUnits.map(mapUnitToHistoryItem),
@@ -546,12 +517,12 @@ export function InventoryDashboard() {
   );
 
   const salesCollected =
-    selectedRange === "all" && liveReport
+    isAllTime && liveReport
       ? liveReport.sales.totalCollected
       : periodSalesCollected;
 
   const invoiceCount =
-    selectedRange === "all" && liveReport
+    isAllTime && liveReport
       ? liveReport.sales.totalInvoices
       : sales.length;
   const invoicesBadge = `${invoiceCount} ${
@@ -559,17 +530,17 @@ export function InventoryDashboard() {
   }`;
 
   const salesRevenue =
-    selectedRange === "all" && liveReport
+    isAllTime && liveReport
       ? liveReport.sales.totalRevenue
       : periodSalesRevenue;
 
   const purchaseCost =
-    selectedRange === "all" && liveReport
+    isAllTime && liveReport
       ? liveReport.purchases.totalPurchaseCost
       : periodPurchaseCost;
 
   const customerDue =
-    selectedRange === "all" && liveReport
+    isAllTime && liveReport
       ? liveReport.sales.totalCustomerDue
       : periodCustomerDue;
 
@@ -623,15 +594,11 @@ export function InventoryDashboard() {
               className="hidden lg:block w-[52px] shrink-0"
               aria-hidden="true"
             />
-            <div className="flex-1">
-              <DashboardHeader
-                userName={userName}
-                selectedRange={selectedRange}
-                onChangeRange={(range) => {
-                  setSelectedRange(range);
-                  toast.info(`Period: ${DASHBOARD_PERIOD_LABELS[range]}`);
-                }}
-              />
+            <div className="flex-1 space-y-3">
+              <DashboardHeader userName={userName} />
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <DateRangeFilter value={dateRange} onChange={setDateRange} />
+              </div>
             </div>
           </div>
 

@@ -640,6 +640,8 @@ export const paymentService = {
     customerId?: string;
     saleId?: string;
     paymentMethod?: PaymentMethod;
+    startDate?: string;
+    endDate?: string;
     search?: string;
     page?: number;
     limit?: number;
@@ -648,6 +650,8 @@ export const paymentService = {
     if (filters?.customerId) params.set("customerId", filters.customerId);
     if (filters?.saleId) params.set("saleId", filters.saleId);
     if (filters?.paymentMethod) params.set("paymentMethod", filters.paymentMethod);
+    if (filters?.startDate) params.set("startDate", filters.startDate);
+    if (filters?.endDate) params.set("endDate", filters.endDate);
     if (filters?.search) params.set("search", filters.search);
     appendPagination(params, filters);
     const qs = params.toString() ? `?${params.toString()}` : "";
@@ -675,6 +679,8 @@ export const supplierPaymentService = {
     supplierId?: string;
     purchaseId?: string;
     paymentMethod?: PaymentMethod;
+    startDate?: string;
+    endDate?: string;
     search?: string;
     page?: number;
     limit?: number;
@@ -683,6 +689,8 @@ export const supplierPaymentService = {
     if (filters?.supplierId) params.set("supplierId", filters.supplierId);
     if (filters?.purchaseId) params.set("purchaseId", filters.purchaseId);
     if (filters?.paymentMethod) params.set("paymentMethod", filters.paymentMethod);
+    if (filters?.startDate) params.set("startDate", filters.startDate);
+    if (filters?.endDate) params.set("endDate", filters.endDate);
     if (filters?.search) params.set("search", filters.search);
     appendPagination(params, filters);
     const qs = params.toString() ? `?${params.toString()}` : "";

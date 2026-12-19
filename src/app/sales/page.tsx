@@ -26,6 +26,11 @@ import { AppShell } from "@/components/layout/AppShell";
 import { AnimatedModal } from "@/components/ui/AnimatedModal";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { BackendNotice } from "@/components/ui/BackendNotice";
+import {
+  DateRangeFilter,
+  DateRangeValue,
+  toDateRangeBounds,
+} from "@/components/ui/DateRangeFilter";
 import { SearchableSelect } from "@/components/ui/SearchableSelect";
 import { SearchInput } from "@/components/ui/SearchInput";
 import {
@@ -105,7 +110,10 @@ function SalesPageContent() {
   const debouncedSearch = useDebouncedValue(searchQuery.trim(), 250);
   const [customerFilter, setCustomerFilter] = useState(initialCustomerId);
   const [dueOnly, setDueOnly] = useState(false);
-  const [filterDate, setFilterDate] = useState("");
+  const [dateRange, setDateRange] = useState<DateRangeValue>({
+    startDate: "",
+    endDate: "",
+  });
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
 
@@ -169,13 +177,10 @@ function SalesPageContent() {
   const [collecting, setCollecting] = useState(false);
   const collectLockRef = useRef(false);
 
-  const dateBounds = useMemo(() => {
-    if (!filterDate) return { startIso: undefined, endIso: undefined };
-    return {
-      startIso: new Date(`${filterDate}T00:00:00.000Z`).toISOString(),
-      endIso: new Date(`${filterDate}T23:59:59.999Z`).toISOString(),
-    };
-  }, [filterDate]);
+  const dateBounds = useMemo(
+    () => toDateRangeBounds(dateRange.startDate, dateRange.endDate),
+    [dateRange.startDate, dateRange.endDate]
+  );
 
   const cacheKey = useMemo(
     () =>
@@ -606,7 +611,7 @@ function SalesPageContent() {
       setSearchQuery("");
       setCustomerFilter("");
       setDueOnly(false);
-      setFilterDate("");
+      setDateRange({ startDate: "", endDate: "" });
       invalidateQueryCache("sales:");
       setAvailableUnits((prev) =>
         prev
@@ -1590,92 +1595,32 @@ function SalesPageContent() {
                 </span>
               </button>
 
-              <div className="relative sm:hidden">
-                <div
-                  aria-hidden="true"
-                  className={`flex h-8 w-8 items-center justify-center rounded-full border transition-colors ${
-                    filterDate
-                      ? "bg-[#E7F4ED] border-[#0D7A47]/30 text-[#0D7A47]"
-                      : "bg-[#F5F6F8] border-zinc-200/80 text-zinc-600"
-                  }`}
-                >
-                  <Calendar className="h-3.5 w-3.5" />
-                </div>
-                {filterDate && (
-                  <span className="pointer-events-none absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-[#0D7A47] ring-2 ring-white" />
-                )}
-                <input
-                  type="date"
-                  value={filterDate}
-                  onChange={(e) => {
-                    setFilterDate(e.target.value);
-                    setPage(1);
-                  }}
-                  aria-label="Filter by date"
-                  title="Filter by date"
-                  className="absolute inset-0 h-full w-full opacity-0 cursor-pointer"
-                />
-              </div>
-
-              <div className="hidden sm:flex shrink-0 items-center gap-1.5">
-                <input
-                  type="date"
-                  value={filterDate}
-                  onChange={(e) => {
-                    setFilterDate(e.target.value);
-                    setPage(1);
-                  }}
-                  aria-label="Filter by date"
-                  className="rounded-full border border-zinc-200/80 bg-[#F5F6F8] px-3 py-1.5 text-xs text-zinc-700 outline-none focus:border-[#0D7A47]"
-                />
-                {filterDate && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setFilterDate("");
-                      setPage(1);
-                    }}
-                    aria-label="Clear date filter"
-                    className="rounded-full p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-800 cursor-pointer"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                )}
-              </div>
+              <DateRangeFilter
+                value={dateRange}
+                onChange={(next) => {
+                  setDateRange(next);
+                  setPage(1);
+                }}
+              />
             </div>
           </div>
 
-          {(customerFilter || filterDate) && (
+          {customerFilter && (
             <div className="flex sm:hidden flex-wrap items-center gap-1.5">
-              {customerFilter && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCustomerFilter("");
-                    setPage(1);
-                  }}
-                  className="inline-flex items-center gap-1 rounded-full bg-[#E7F4ED] px-2.5 py-0.5 text-[11px] font-medium text-[#0D7A47] cursor-pointer"
-                >
-                  <span>
-                    {customers.find((c) => c.id === customerFilter)?.name ||
-                      "Customer"}
-                  </span>
-                  <X className="h-3 w-3" />
-                </button>
-              )}
-              {filterDate && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setFilterDate("");
-                    setPage(1);
-                  }}
-                  className="inline-flex items-center gap-1 rounded-full bg-[#E7F4ED] px-2.5 py-0.5 text-[11px] font-medium text-[#0D7A47] cursor-pointer"
-                >
-                  <span>{filterDate}</span>
-                  <X className="h-3 w-3" />
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setCustomerFilter("");
+                  setPage(1);
+                }}
+                className="inline-flex items-center gap-1 rounded-full bg-[#E7F4ED] px-2.5 py-0.5 text-[11px] font-medium text-[#0D7A47] cursor-pointer"
+              >
+                <span>
+                  {customers.find((c) => c.id === customerFilter)?.name ||
+                    "Customer"}
+                </span>
+                <X className="h-3 w-3" />
+              </button>
             </div>
           )}
         </div>

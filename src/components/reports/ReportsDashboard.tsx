@@ -4,19 +4,22 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   ArrowRight,
-  Calendar,
   Download,
   FileBarChart2,
   Layers,
   Printer,
   RefreshCw,
   TrendingUp,
-  X,
 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { useAuth } from "@/components/auth/AuthGuard";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { BackendNotice } from "@/components/ui/BackendNotice";
+import {
+  DateRangeFilter,
+  DateRangeValue,
+  toDateRangeBounds,
+} from "@/components/ui/DateRangeFilter";
 import { ListRowsSkeleton, Skeleton } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/ToastProvider";
 import { ApiError } from "@/lib/api";
@@ -28,17 +31,11 @@ import {
   reportService,
 } from "@/services/backend";
 
-type PeriodPreset = "all" | "month" | "30d" | "quarter" | "year";
-
 function formatCurrency(value: number): string {
   return `৳${value.toLocaleString("en-US", {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })}`;
-}
-
-function toIsoDateInput(d: Date): string {
-  return d.toISOString().slice(0, 10);
 }
 
 interface ReportsDashboardProps {
@@ -59,54 +56,22 @@ export function ReportsDashboard({
   const [pnl, setPnl] = useState<ProfitLossReport | null>(null);
   const [expenses, setExpenses] = useState<ExpenseRecord[]>([]);
 
-  const [preset, setPreset] = useState<PeriodPreset>("all");
-  const [startDate, setStartDate] = useState("");
-  const [endDate, setEndDate] = useState("");
+  const [dateRange, setDateRange] = useState<DateRangeValue>({
+    startDate: "",
+    endDate: "",
+  });
+  const startDate = dateRange.startDate;
+  const endDate = dateRange.endDate;
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<{ msg: string; auth: boolean } | null>(
     null
   );
 
-  const { startIso, endIso } = useMemo(() => {
-    return {
-      startIso: startDate
-        ? new Date(`${startDate}T00:00:00.000Z`).toISOString()
-        : undefined,
-      endIso: endDate
-        ? new Date(`${endDate}T23:59:59.999Z`).toISOString()
-        : undefined,
-    };
-  }, [startDate, endDate]);
-
-  const applyPreset = (next: PeriodPreset) => {
-    setPreset(next);
-    const now = new Date();
-    if (next === "all") {
-      setStartDate("");
-      setEndDate("");
-      return;
-    }
-    const todayStr = toIsoDateInput(now);
-    setEndDate(todayStr);
-
-    if (next === "month") {
-      const first = new Date(
-        Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)
-      );
-      setStartDate(toIsoDateInput(first));
-    } else if (next === "30d") {
-      const ago = new Date(now.getTime() - 29 * 86400000);
-      setStartDate(toIsoDateInput(ago));
-    } else if (next === "quarter") {
-      const qMonth = Math.floor(now.getUTCMonth() / 3) * 3;
-      const qStart = new Date(Date.UTC(now.getUTCFullYear(), qMonth, 1));
-      setStartDate(toIsoDateInput(qStart));
-    } else if (next === "year") {
-      const yStart = new Date(Date.UTC(now.getUTCFullYear(), 0, 1));
-      setStartDate(toIsoDateInput(yStart));
-    }
-  };
+  const { startIso, endIso } = useMemo(
+    () => toDateRangeBounds(startDate, endDate),
+    [startDate, endDate]
+  );
 
   const loadData = useCallback(
     async (silent = false) => {
@@ -444,119 +409,13 @@ export function ReportsDashboard({
           </div>
 
           {/* Period Filter Bar */}
-          <div className="gsap-bento-card bento-card p-3 sm:p-5 space-y-2 lg:space-y-0 lg:flex lg:items-center lg:justify-between lg:gap-3 print:hidden">
-            {/* Mobile Compact Row (< sm): Preset Select + Single Calendar Icon Pill */}
-            <div className="flex sm:hidden items-center justify-between gap-1.5">
-              <select
-                value={preset}
-                onChange={(e) => applyPreset(e.target.value as PeriodPreset)}
-                aria-label="Select period preset"
-                className="min-w-0 flex-1 rounded-full border border-zinc-200/80 bg-[#F5F6F8] px-3 py-1.5 text-xs font-medium text-zinc-700 outline-none focus:border-[#0D7A47]"
-              >
-                <option value="all">All Time</option>
-                <option value="month">This Month</option>
-                <option value="30d">Last 30 Days</option>
-                <option value="quarter">This Quarter</option>
-                <option value="year">This Year</option>
-              </select>
-
-              <div className="relative shrink-0">
-                <div
-                  aria-hidden="true"
-                  className={`flex h-8 w-8 items-center justify-center rounded-full border transition-colors ${
-                    startDate && startDate === endDate
-                      ? "bg-[#E7F4ED] border-[#0D7A47]/30 text-[#0D7A47]"
-                      : "bg-[#F5F6F8] border-zinc-200/80 text-zinc-600"
-                  }`}
-                >
-                  <Calendar className="h-3.5 w-3.5" />
-                </div>
-                {startDate && startDate === endDate && (
-                  <span className="pointer-events-none absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-[#0D7A47] ring-2 ring-white" />
-                )}
-                <input
-                  type="date"
-                  value={startDate && startDate === endDate ? startDate : ""}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setPreset("all");
-                    setStartDate(val);
-                    setEndDate(val);
-                  }}
-                  aria-label="Filter by date"
-                  title="Filter by date"
-                  className="absolute inset-0 h-full w-full opacity-0 cursor-pointer"
-                />
-              </div>
-            </div>
-
-            {startDate && startDate === endDate && (
-              <div className="flex sm:hidden flex-wrap items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => applyPreset("all")}
-                  className="inline-flex items-center gap-1 rounded-full bg-[#E7F4ED] px-2.5 py-0.5 text-[11px] font-medium text-[#0D7A47] cursor-pointer"
-                >
-                  <span>{startDate}</span>
-                  <X className="h-3 w-3" />
-                </button>
-              </div>
-            )}
-
-            {/* Desktop/Tablet Presets (sm+) */}
-            <div className="hidden sm:flex flex-wrap items-center gap-1.5">
-              {(
-                [
-                  ["all", "All Time"],
-                  ["month", "This Month"],
-                  ["30d", "Last 30 Days"],
-                  ["quarter", "This Quarter"],
-                  ["year", "This Year"],
-                ] as const
-              ).map(([id, label]) => (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => applyPreset(id)}
-                  className={`rounded-full px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
-                    preset === id
-                      ? "bg-[#0D7A47] text-white"
-                      : "bg-[#F4F5F6] text-zinc-600 hover:bg-zinc-200"
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-
-            {/* Desktop/Tablet Single Date Input (sm+) */}
-            <div className="hidden sm:flex flex-wrap items-center gap-2">
-              <div className="flex items-center gap-1.5 rounded-full border border-zinc-200 bg-[#FAFBFB] px-3 py-1.5 text-xs text-zinc-600">
-                <Calendar className="h-3.5 w-3.5 text-zinc-400" />
-                <input
-                  type="date"
-                  value={startDate && startDate === endDate ? startDate : ""}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setPreset("all");
-                    setStartDate(val);
-                    setEndDate(val);
-                  }}
-                  aria-label="Filter by date"
-                  className="bg-transparent outline-none text-xs"
-                />
-              </div>
-              {startDate && startDate === endDate && (
-                <button
-                  type="button"
-                  onClick={() => applyPreset("all")}
-                  aria-label="Clear custom date"
-                  className="rounded-full p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-800 cursor-pointer"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              )}
-            </div>
+          <div className="gsap-bento-card bento-card p-3 sm:p-4 flex flex-wrap items-center justify-between gap-2 print:hidden">
+            <DateRangeFilter value={dateRange} onChange={setDateRange} />
+            <span className="text-[11px] font-medium text-zinc-400">
+              {startDate || endDate
+                ? `${startDate || "Start"} → ${endDate || "Today"}`
+                : "Showing all-time figures"}
+            </span>
           </div>
 
           {/* P&L Statement + Cashflow & Stock Valuation */}

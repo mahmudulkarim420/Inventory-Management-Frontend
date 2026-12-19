@@ -22,6 +22,11 @@ import { SupplierPaymentsTab } from "@/components/payments/SupplierPaymentsTab";
 import { AnimatedModal } from "@/components/ui/AnimatedModal";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { BackendNotice } from "@/components/ui/BackendNotice";
+import {
+  DateRangeFilter,
+  DateRangeValue,
+  toDateRangeBounds,
+} from "@/components/ui/DateRangeFilter";
 import { SearchableSelect } from "@/components/ui/SearchableSelect";
 import { SearchInput } from "@/components/ui/SearchInput";
 import {
@@ -98,6 +103,10 @@ function PaymentsPageContent() {
   const [invoiceQuery, setInvoiceQuery] = useState("");
   const debouncedInvoiceQuery = useDebouncedValue(invoiceQuery.trim(), 250);
   const [methodFilter, setMethodFilter] = useState<"ALL" | PaymentMethod>("ALL");
+  const [dateRange, setDateRange] = useState<DateRangeValue>({
+    startDate: "",
+    endDate: "",
+  });
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
 
@@ -142,6 +151,11 @@ function PaymentsPageContent() {
   const [inspectedSale, setInspectedSale] = useState<SaleInvoice | null>(null);
   const [inspectLoading, setInspectLoading] = useState(false);
 
+  const dateBounds = useMemo(
+    () => toDateRangeBounds(dateRange.startDate, dateRange.endDate),
+    [dateRange.startDate, dateRange.endDate]
+  );
+
   const cacheKey = useMemo(
     () =>
       buildQueryCacheKey("payments", {
@@ -149,9 +163,18 @@ function PaymentsPageContent() {
         limit: pageSize,
         customerId: customerFilter || undefined,
         paymentMethod: methodFilter !== "ALL" ? methodFilter : undefined,
+        startDate: dateBounds.startIso,
+        endDate: dateBounds.endIso,
         search: debouncedInvoiceQuery || undefined,
       }),
-    [page, pageSize, customerFilter, methodFilter, debouncedInvoiceQuery]
+    [
+      page,
+      pageSize,
+      customerFilter,
+      methodFilter,
+      dateBounds,
+      debouncedInvoiceQuery,
+    ]
   );
 
   const fetchAll = useCallback(
@@ -162,6 +185,8 @@ function PaymentsPageContent() {
           paymentService.getAll({
             customerId: customerFilter || undefined,
             paymentMethod: methodFilter !== "ALL" ? methodFilter : undefined,
+            startDate: dateBounds.startIso,
+            endDate: dateBounds.endIso,
             search: debouncedInvoiceQuery || undefined,
             page,
             limit: pageSize,
@@ -203,6 +228,7 @@ function PaymentsPageContent() {
     [
       customerFilter,
       methodFilter,
+      dateBounds,
       debouncedInvoiceQuery,
       page,
       pageSize,
@@ -227,6 +253,8 @@ function PaymentsPageContent() {
       paymentService.getAll({
         customerId: customerFilter || undefined,
         paymentMethod: methodFilter !== "ALL" ? methodFilter : undefined,
+        startDate: dateBounds.startIso,
+        endDate: dateBounds.endIso,
         search: debouncedInvoiceQuery || undefined,
         page,
         limit: pageSize,
@@ -274,6 +302,7 @@ function PaymentsPageContent() {
   }, [
     customerFilter,
     methodFilter,
+    dateBounds,
     debouncedInvoiceQuery,
     page,
     pageSize,
@@ -388,6 +417,7 @@ function PaymentsPageContent() {
       setInvoiceQuery("");
       setCustomerFilter("");
       setMethodFilter("ALL");
+      setDateRange({ startDate: "", endDate: "" });
       invalidateQueryCache("payments:");
       setShowForm(false);
       toast.success(
@@ -987,6 +1017,14 @@ function PaymentsPageContent() {
               ))}
             </div>
           </div>
+
+          <DateRangeFilter
+            value={dateRange}
+            onChange={(next) => {
+              setDateRange(next);
+              setPage(1);
+            }}
+          />
 
           {(customerFilter || methodFilter !== "ALL") && (
             <div className="flex sm:hidden flex-wrap items-center gap-1.5">

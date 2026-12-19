@@ -13,6 +13,11 @@ import { PurchaseStatusBadge } from "@/components/purchases/PurchaseStatusBadge"
 import { AnimatedModal } from "@/components/ui/AnimatedModal";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { BackendNotice } from "@/components/ui/BackendNotice";
+import {
+  DateRangeFilter,
+  DateRangeValue,
+  toDateRangeBounds,
+} from "@/components/ui/DateRangeFilter";
 import { SearchableSelect } from "@/components/ui/SearchableSelect";
 import { SearchInput } from "@/components/ui/SearchInput";
 import {
@@ -98,8 +103,17 @@ export function SupplierPaymentsTab({
   const [searchQuery, setSearchQuery] = useState("");
   const debouncedSearch = useDebouncedValue(searchQuery.trim(), 250);
   const [methodFilter, setMethodFilter] = useState<"ALL" | PaymentMethod>("ALL");
+  const [dateRange, setDateRange] = useState<DateRangeValue>({
+    startDate: "",
+    endDate: "",
+  });
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
+
+  const dateBounds = useMemo(
+    () => toDateRangeBounds(dateRange.startDate, dateRange.endDate),
+    [dateRange.startDate, dateRange.endDate]
+  );
 
   const cacheKey = useMemo(
     () =>
@@ -108,9 +122,18 @@ export function SupplierPaymentsTab({
         limit: pageSize,
         supplierId: supplierFilter || undefined,
         paymentMethod: methodFilter !== "ALL" ? methodFilter : undefined,
+        startDate: dateBounds.startIso,
+        endDate: dateBounds.endIso,
         search: debouncedSearch || undefined,
       }),
-    [page, pageSize, supplierFilter, methodFilter, debouncedSearch]
+    [
+      page,
+      pageSize,
+      supplierFilter,
+      methodFilter,
+      dateBounds,
+      debouncedSearch,
+    ]
   );
 
   const initialCache = getQueryCache<SupplierPaymentsCacheEntry>(cacheKey);
@@ -154,6 +177,8 @@ export function SupplierPaymentsTab({
           supplierPaymentService.getAll({
             supplierId: supplierFilter || undefined,
             paymentMethod: methodFilter !== "ALL" ? methodFilter : undefined,
+            startDate: dateBounds.startIso,
+            endDate: dateBounds.endIso,
             search: debouncedSearch || undefined,
             page,
             limit: pageSize,
@@ -195,7 +220,15 @@ export function SupplierPaymentsTab({
         setRefreshing(false);
       }
     },
-    [supplierFilter, methodFilter, debouncedSearch, page, pageSize, cacheKey]
+    [
+      supplierFilter,
+      methodFilter,
+      dateBounds,
+      debouncedSearch,
+      page,
+      pageSize,
+      cacheKey,
+    ]
   );
 
   const openRecordModal = useCallback(
@@ -233,6 +266,8 @@ export function SupplierPaymentsTab({
           supplierPaymentService.getAll({
             supplierId: supplierFilter || undefined,
             paymentMethod: methodFilter !== "ALL" ? methodFilter : undefined,
+            startDate: dateBounds.startIso,
+            endDate: dateBounds.endIso,
             search: debouncedSearch || undefined,
             page,
             limit: pageSize,
@@ -281,6 +316,7 @@ export function SupplierPaymentsTab({
   }, [
     supplierFilter,
     methodFilter,
+    dateBounds,
     debouncedSearch,
     page,
     pageSize,
@@ -343,6 +379,7 @@ export function SupplierPaymentsTab({
       setSearchQuery("");
       setSupplierFilter("");
       setMethodFilter("ALL");
+      setDateRange({ startDate: "", endDate: "" });
       invalidateQueryCache("supplier-payments:");
       setShowForm(false);
       void fetchAll(true);
@@ -644,59 +681,69 @@ export function SupplierPaymentsTab({
 
       {/* Supplier Payments History Table */}
       <div className="gsap-bento-card bento-card p-4 sm:p-6">
-        <div className="pb-4 border-b border-zinc-100 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
-          <div className="flex items-center gap-2 min-w-0 flex-1">
-            <SearchInput
-              value={searchQuery}
-              onChange={(val) => {
-                setSearchQuery(val);
-                setPage(1);
-              }}
-              searching={searchQuery.trim() !== debouncedSearch}
-              placeholder="Search PO or supplier..."
-              className="min-w-0 flex-1 sm:flex-initial sm:w-60 py-1.5"
-            />
-
-            <div className="w-44 shrink-0">
-              <SearchableSelect
-                variant="filter"
-                value={supplierFilter}
+        <div className="pb-4 border-b border-zinc-100 space-y-2.5">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
+              <SearchInput
+                value={searchQuery}
                 onChange={(val) => {
-                  setSupplierFilter(val);
+                  setSearchQuery(val);
                   setPage(1);
                 }}
-                options={suppliers.map((s) => ({
-                  value: s.id,
-                  label: s.name,
-                  sublabel: s.phone,
-                }))}
-                emptyOptionLabel="All Suppliers"
-                placeholder="All Suppliers"
-                searchPlaceholder="Search supplier..."
-                ariaLabel="Filter by supplier"
+                searching={searchQuery.trim() !== debouncedSearch}
+                placeholder="Search PO or supplier..."
+                className="min-w-0 flex-1 sm:flex-initial sm:w-60 py-1.5"
               />
+
+              <div className="w-44 shrink-0">
+                <SearchableSelect
+                  variant="filter"
+                  value={supplierFilter}
+                  onChange={(val) => {
+                    setSupplierFilter(val);
+                    setPage(1);
+                  }}
+                  options={suppliers.map((s) => ({
+                    value: s.id,
+                    label: s.name,
+                    sublabel: s.phone,
+                  }))}
+                  emptyOptionLabel="All Suppliers"
+                  placeholder="All Suppliers"
+                  searchPlaceholder="Search supplier..."
+                  ariaLabel="Filter by supplier"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1">
+              {(["ALL", ...SUPPLIER_PAYMENT_METHODS] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => {
+                    setMethodFilter(m);
+                    setPage(1);
+                  }}
+                  className={`rounded-full px-3 py-1.5 text-[11px] font-medium cursor-pointer transition-colors ${
+                    methodFilter === m
+                      ? "bg-[#0D7A47] text-white"
+                      : "bg-[#F5F6F8] text-zinc-600 hover:text-zinc-900"
+                  }`}
+                >
+                  {m}
+                </button>
+              ))}
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1">
-            {(["ALL", ...SUPPLIER_PAYMENT_METHODS] as const).map((m) => (
-              <button
-                key={m}
-                type="button"
-                onClick={() => {
-                  setMethodFilter(m);
-                  setPage(1);
-                }}
-                className={`rounded-full px-3 py-1.5 text-[11px] font-medium cursor-pointer transition-colors ${
-                  methodFilter === m
-                    ? "bg-[#0D7A47] text-white"
-                    : "bg-[#F5F6F8] text-zinc-600 hover:text-zinc-900"
-                }`}
-              >
-                {m}
-              </button>
-            ))}
-          </div>
+          <DateRangeFilter
+            value={dateRange}
+            onChange={(next) => {
+              setDateRange(next);
+              setPage(1);
+            }}
+          />
         </div>
 
         {/* Mobile Cards */}

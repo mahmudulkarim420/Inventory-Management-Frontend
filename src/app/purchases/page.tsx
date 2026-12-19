@@ -38,6 +38,11 @@ import { AppShell } from "@/components/layout/AppShell";
 import { AnimatedModal } from "@/components/ui/AnimatedModal";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { BackendNotice } from "@/components/ui/BackendNotice";
+import {
+  DateRangeFilter,
+  DateRangeValue,
+  toDateRangeBounds,
+} from "@/components/ui/DateRangeFilter";
 import { SearchableSelect } from "@/components/ui/SearchableSelect";
 import { SearchInput } from "@/components/ui/SearchInput";
 import {
@@ -107,7 +112,10 @@ function PurchasesPageContent() {
 
   // Live backend filter state
   const [supplierFilter, setSupplierFilter] = useState(initialSupplierId);
-  const [filterDate, setFilterDate] = useState("");
+  const [dateRange, setDateRange] = useState<DateRangeValue>({
+    startDate: "",
+    endDate: "",
+  });
   const [searchQuery, setSearchQuery] = useState("");
   const debouncedSearch = useDebouncedValue(searchQuery.trim(), 250);
   const [page, setPage] = useState(1);
@@ -171,13 +179,10 @@ function PurchasesPageContent() {
     useState<PurchaseOrder | null>(null);
   const [inspectLoading, setInspectLoading] = useState(false);
 
-  const dateBounds = useMemo(() => {
-    if (!filterDate) return { startIso: undefined, endIso: undefined };
-    return {
-      startIso: new Date(`${filterDate}T00:00:00.000Z`).toISOString(),
-      endIso: new Date(`${filterDate}T23:59:59.999Z`).toISOString(),
-    };
-  }, [filterDate]);
+  const dateBounds = useMemo(
+    () => toDateRangeBounds(dateRange.startDate, dateRange.endDate),
+    [dateRange.startDate, dateRange.endDate]
+  );
 
   const cacheKey = useMemo(
     () =>
@@ -530,7 +535,7 @@ function PurchasesPageContent() {
       setPage(1);
       setSearchQuery("");
       setSupplierFilter("");
-      setFilterDate("");
+      setDateRange({ startDate: "", endDate: "" });
       invalidateQueryCache("purchases:");
       setDraftItems([
         { ...EMPTY_PURCHASE_ITEM, productId: products[0]?.id || "" },
@@ -1158,31 +1163,13 @@ function PurchasesPageContent() {
             </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-1.5">
-            <input
-              type="date"
-              value={filterDate}
-              onChange={(e) => {
-                setFilterDate(e.target.value);
-                setPage(1);
-              }}
-              aria-label="Filter by date"
-              className="w-[122px] sm:w-auto rounded-full border border-zinc-200/80 bg-[#F5F6F8] px-2.5 sm:px-3 py-1 sm:py-1.5 text-[11px] sm:text-xs text-zinc-700 outline-none focus:border-[#0D7A47]"
-            />
-            {filterDate && (
-              <button
-                type="button"
-                onClick={() => {
-                  setFilterDate("");
-                  setPage(1);
-                }}
-                aria-label="Clear date filter"
-                className="rounded-full px-2 py-1 text-[11px] font-medium text-zinc-500 hover:bg-zinc-100 hover:text-zinc-800 cursor-pointer"
-              >
-                Clear
-              </button>
-            )}
-          </div>
+          <DateRangeFilter
+            value={dateRange}
+            onChange={(next) => {
+              setDateRange(next);
+              setPage(1);
+            }}
+          />
         </div>
 
         {/* Mobile Cards (< sm) */}

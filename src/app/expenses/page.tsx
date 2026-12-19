@@ -7,7 +7,6 @@ import {
   Loader2,
   Plus,
   RefreshCw,
-  Search,
   Tag,
   Trash2,
   Wallet,
@@ -17,6 +16,7 @@ import { AppShell } from "@/components/layout/AppShell";
 import { AnimatedModal } from "@/components/ui/AnimatedModal";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { BackendNotice } from "@/components/ui/BackendNotice";
+import { SearchInput } from "@/components/ui/SearchInput";
 import {
   NormalizedPaginationMeta,
   PaginationControls,
@@ -30,6 +30,7 @@ import {
   buildQueryCacheKey,
   getActionErrorMessage,
   getQueryCache,
+  invalidateQueryCache,
   setQueryCache,
 } from "@/lib/api";
 import { ExpenseRecord, expenseService } from "@/services/backend";
@@ -88,7 +89,7 @@ export default function ExpensesPage() {
   const [categoryFilter, setCategoryFilter] = useState<string>("ALL");
   const [filterDate, setFilterDate] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
-  const debouncedSearch = useDebouncedValue(searchQuery.trim(), 300);
+  const debouncedSearch = useDebouncedValue(searchQuery.trim(), 250);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
 
@@ -251,6 +252,11 @@ export default function ExpensesPage() {
       setTitle("");
       setAmount("");
       setNotes("");
+      setPage(1);
+      setSearchQuery("");
+      setCategoryFilter("ALL");
+      setFilterDate("");
+      invalidateQueryCache("expenses:");
       setShowForm(false);
       setKnownCategories((prev) => mergeCategories(prev, [res.data]));
       toast.success(`Recorded expense "${res.data.title}".`);
@@ -610,20 +616,17 @@ export default function ExpensesPage() {
 
                 {/* Search + Compact Mobile Icon Controls (< sm) & Desktop Date Control */}
                 <div className="flex items-center justify-between gap-1.5 sm:gap-2">
-                  <div className="flex items-center gap-1.5 sm:gap-2 rounded-full bg-[#F5F6F8] px-3 py-1.5 border border-zinc-200/70 min-w-0 flex-1 sm:flex-initial sm:w-52">
-                    <Search className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
-                    <input
-                      type="text"
-                      value={searchQuery}
-                      onChange={(e) => {
-                        setSearchQuery(e.target.value);
-                        setPage(1);
-                      }}
-                      placeholder="Search..."
-                      aria-label="Filter expense title or notes"
-                      className="flex-1 bg-transparent text-xs text-zinc-800 outline-none min-w-0"
-                    />
-                  </div>
+                  <SearchInput
+                    value={searchQuery}
+                    onChange={(val) => {
+                      setSearchQuery(val);
+                      setPage(1);
+                    }}
+                    searching={searchQuery.trim() !== debouncedSearch}
+                    placeholder="Search..."
+                    ariaLabel="Filter expense title or notes"
+                    className="min-w-0 flex-1 sm:flex-initial sm:w-52 py-1.5"
+                  />
 
                   {/* Mobile Icon-Only Filters (< sm) */}
                   <div className="flex sm:hidden shrink-0 items-center gap-1.5">

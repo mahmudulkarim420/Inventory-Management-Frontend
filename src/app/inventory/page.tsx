@@ -10,7 +10,6 @@ import {
   Eye,
   Plus,
   RefreshCw,
-  Search,
   SlidersHorizontal,
   UserCheck,
 } from "lucide-react";
@@ -19,6 +18,7 @@ import { AnimatedModal } from "@/components/ui/AnimatedModal";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { BackendNotice } from "@/components/ui/BackendNotice";
 import { SearchableSelect } from "@/components/ui/SearchableSelect";
+import { SearchInput } from "@/components/ui/SearchInput";
 import {
   NormalizedPaginationMeta,
   PaginationControls,
@@ -86,7 +86,7 @@ function InventoryPageContent() {
   const [statusFilter, setStatusFilter] = useState<"ALL" | ItemStatus>("ALL");
   const [productFilter, setProductFilter] = useState<string>(initialProductId);
   const [searchQuery, setSearchQuery] = useState("");
-  const debouncedSearch = useDebouncedValue(searchQuery.trim(), 300);
+  const debouncedSearch = useDebouncedValue(searchQuery.trim(), 250);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -538,19 +538,16 @@ function InventoryPageContent() {
       <div className="gsap-bento-card bento-card p-4 sm:p-6">
         <div className="flex flex-col gap-2.5 pb-3.5 sm:pb-4 border-b border-zinc-100">
           <div className="flex items-center gap-2">
-            <div className="flex items-center gap-2 rounded-full bg-[#F5F6F8] px-3.5 py-2 border border-zinc-200/60 flex-1 sm:max-w-xs">
-              <Search className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => {
-                  setSearchQuery(e.target.value);
-                  setPage(1);
-                }}
-                placeholder="Search product, category, or supplier..."
-                className="flex-1 bg-transparent text-xs text-zinc-800 outline-none min-w-0"
-              />
-            </div>
+            <SearchInput
+              value={searchQuery}
+              onChange={(val) => {
+                setSearchQuery(val);
+                setPage(1);
+              }}
+              searching={searchQuery.trim() !== debouncedSearch}
+              placeholder="Search product, category, or supplier..."
+              className="flex-1 sm:max-w-xs py-2"
+            />
 
             <button
               type="button"

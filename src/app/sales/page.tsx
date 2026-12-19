@@ -27,6 +27,7 @@ import { AnimatedModal } from "@/components/ui/AnimatedModal";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { BackendNotice } from "@/components/ui/BackendNotice";
 import { SearchableSelect } from "@/components/ui/SearchableSelect";
+import { SearchInput } from "@/components/ui/SearchInput";
 import {
   NormalizedPaginationMeta,
   PaginationControls,
@@ -44,6 +45,7 @@ import {
   buildQueryCacheKey,
   getActionErrorMessage,
   getQueryCache,
+  invalidateQueryCache,
   setQueryCache,
 } from "@/lib/api";
 import {
@@ -100,7 +102,7 @@ function SalesPageContent() {
 
   // Live backend + search filter state
   const [searchQuery, setSearchQuery] = useState("");
-  const debouncedSearch = useDebouncedValue(searchQuery.trim(), 300);
+  const debouncedSearch = useDebouncedValue(searchQuery.trim(), 250);
   const [customerFilter, setCustomerFilter] = useState(initialCustomerId);
   const [dueOnly, setDueOnly] = useState(false);
   const [filterDate, setFilterDate] = useState("");
@@ -600,6 +602,12 @@ function SalesPageContent() {
       };
       setSales((prev) => [createdSale, ...prev]);
       setMeta((prev) => ({ ...prev, total: prev.total + 1 }));
+      setPage(1);
+      setSearchQuery("");
+      setCustomerFilter("");
+      setDueOnly(false);
+      setFilterDate("");
+      invalidateQueryCache("sales:");
       setAvailableUnits((prev) =>
         prev
           .map((u) => {
@@ -1495,20 +1503,17 @@ function SalesPageContent() {
         <div className="pb-4 border-b border-zinc-100 space-y-2">
           <div className="flex items-center justify-between gap-1.5 sm:gap-2">
             {/* Compact Search Bar */}
-            <div className="flex items-center gap-1.5 sm:gap-2 rounded-full bg-[#F5F6F8] px-3 py-1.5 sm:px-3.5 sm:py-2 border border-zinc-200/60 min-w-0 flex-1 sm:flex-initial sm:w-56">
-              <Search className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => {
-                  setSearchQuery(e.target.value);
-                  setPage(1);
-                }}
-                placeholder="Search..."
-                aria-label="Search invoice, customer, phone"
-                className="flex-1 bg-transparent text-xs text-zinc-800 outline-none min-w-0"
-              />
-            </div>
+            <SearchInput
+              value={searchQuery}
+              onChange={(val) => {
+                setSearchQuery(val);
+                setPage(1);
+              }}
+              searching={searchQuery.trim() !== debouncedSearch}
+              placeholder="Search..."
+              ariaLabel="Search invoice, customer, phone"
+              className="min-w-0 flex-1 sm:flex-initial sm:w-56 py-1.5 sm:py-2"
+            />
 
             {/* Compact Icon Controls on Mobile (< sm), Labeled Controls on Desktop (sm+) */}
             <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">

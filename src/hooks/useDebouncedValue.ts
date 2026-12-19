@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 
-export function useDebouncedValue<T>(value: T, delayMs = 300): T {
+export function useDebouncedValue<T>(value: T, delayMs = 250): T {
   const [debounced, setDebounced] = useState<T>(value);
 
   useEffect(() => {
@@ -14,4 +14,3 @@ export function useDebouncedValue<T>(value: T, delayMs = 300): T {
 
   return debounced;
 }
-

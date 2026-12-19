@@ -12,7 +12,6 @@ import {
   Plus,
   Printer,
   RefreshCw,
-  Search,
   Smartphone,
   UserCheck,
   Users,
@@ -24,6 +23,7 @@ import { AnimatedModal } from "@/components/ui/AnimatedModal";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { BackendNotice } from "@/components/ui/BackendNotice";
 import { SearchableSelect } from "@/components/ui/SearchableSelect";
+import { SearchInput } from "@/components/ui/SearchInput";
 import {
   NormalizedPaginationMeta,
   PaginationControls,
@@ -37,6 +37,7 @@ import {
   buildQueryCacheKey,
   getActionErrorMessage,
   getQueryCache,
+  invalidateQueryCache,
   setQueryCache,
 } from "@/lib/api";
 import {
@@ -95,7 +96,7 @@ function PaymentsPageContent() {
   // Filters
   const [customerFilter, setCustomerFilter] = useState(initialCustomerId);
   const [invoiceQuery, setInvoiceQuery] = useState("");
-  const debouncedInvoiceQuery = useDebouncedValue(invoiceQuery.trim(), 300);
+  const debouncedInvoiceQuery = useDebouncedValue(invoiceQuery.trim(), 250);
   const [methodFilter, setMethodFilter] = useState<"ALL" | PaymentMethod>("ALL");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -383,6 +384,11 @@ function PaymentsPageContent() {
             : prev.map((s) => (s.id === updatedInv.id ? updatedInv : s))
         );
       }
+      setPage(1);
+      setInvoiceQuery("");
+      setCustomerFilter("");
+      setMethodFilter("ALL");
+      invalidateQueryCache("payments:");
       setShowForm(false);
       toast.success(
         `Payment recorded for ${
@@ -857,20 +863,17 @@ function PaymentsPageContent() {
         <div className="pb-4 border-b border-zinc-100 space-y-2">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
             <div className="flex items-center justify-between gap-1.5 sm:gap-2">
-              <div className="flex items-center gap-1.5 sm:gap-2 rounded-full bg-[#F5F6F8] px-3 py-1.5 sm:px-3.5 sm:py-2 border border-zinc-200/60 min-w-0 flex-1 sm:flex-initial sm:w-60">
-                <Search className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
-                <input
-                  type="text"
-                  value={invoiceQuery}
-                  onChange={(e) => {
-                    setInvoiceQuery(e.target.value);
-                    setPage(1);
-                  }}
-                  placeholder="Search INV-..."
-                  aria-label="Search by Invoice number"
-                  className="flex-1 bg-transparent text-xs text-zinc-800 outline-none min-w-0"
-                />
-              </div>
+              <SearchInput
+                value={invoiceQuery}
+                onChange={(val) => {
+                  setInvoiceQuery(val);
+                  setPage(1);
+                }}
+                searching={invoiceQuery.trim() !== debouncedInvoiceQuery}
+                placeholder="Search INV-..."
+                ariaLabel="Search by Invoice number"
+                className="min-w-0 flex-1 sm:flex-initial sm:w-60 py-1.5 sm:py-2"
+              />
 
               {/* Mobile Icon-Only Filters (< sm) */}
               <div className="flex sm:hidden shrink-0 items-center gap-1.5">

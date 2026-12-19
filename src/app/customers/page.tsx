@@ -17,7 +17,6 @@ import {
   Plus,
   Receipt,
   RefreshCw,
-  Search,
   Trash2,
   Users,
 } from "lucide-react";
@@ -25,6 +24,7 @@ import { AppShell } from "@/components/layout/AppShell";
 import { AnimatedModal } from "@/components/ui/AnimatedModal";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { BackendNotice } from "@/components/ui/BackendNotice";
+import { SearchInput } from "@/components/ui/SearchInput";
 import {
   NormalizedPaginationMeta,
   PaginationControls,
@@ -38,6 +38,7 @@ import {
   buildQueryCacheKey,
   getActionErrorMessage,
   getQueryCache,
+  invalidateQueryCache,
   setQueryCache,
 } from "@/lib/api";
 import {
@@ -72,7 +73,7 @@ export default function CustomersPage() {
     () => initialCache?.meta ?? { page: 1, limit: 10, total: 0, totalPages: 1 }
   );
   const [query, setQuery] = useState("");
-  const debouncedQuery = useDebouncedValue(query.trim(), 300);
+  const debouncedQuery = useDebouncedValue(query.trim(), 250);
   const [hasDueOnly, setHasDueOnly] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -250,6 +251,10 @@ export default function CustomersPage() {
           ...prev,
         ]);
         setMeta((prev) => ({ ...prev, total: prev.total + 1 }));
+        setPage(1);
+        setQuery("");
+        setHasDueOnly(false);
+        invalidateQueryCache("customers:");
         setShowForm(false);
         toast.success(`Added customer "${res.data.name}".`);
       }
@@ -848,19 +853,16 @@ export default function CustomersPage() {
 
       {/* Search & Due Filter Toolbar */}
       <div className="gsap-bento-card bento-card p-3 sm:p-4 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 sm:gap-2 rounded-full bg-[#F5F6F8] px-3 py-1.5 sm:px-3.5 sm:py-2 border border-zinc-200/60 min-w-0 flex-1 sm:max-w-xs">
-          <Search className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
-          <input
-            type="text"
-            value={query}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              setPage(1);
-            }}
-            placeholder="Search name or phone..."
-            className="flex-1 bg-transparent text-xs text-zinc-800 outline-none min-w-0"
-          />
-        </div>
+        <SearchInput
+          value={query}
+          onChange={(val) => {
+            setQuery(val);
+            setPage(1);
+          }}
+          searching={query.trim() !== debouncedQuery}
+          placeholder="Search name or phone..."
+          className="min-w-0 flex-1 sm:max-w-xs py-1.5 sm:py-2"
+        />
         <button
           type="button"
           onClick={() => {

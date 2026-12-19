@@ -20,7 +20,6 @@ import {
   Package,
   Plus,
   RefreshCw,
-  Search,
   Sparkles,
   UserCheck,
   Wallet,
@@ -40,6 +39,7 @@ import { AnimatedModal } from "@/components/ui/AnimatedModal";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { BackendNotice } from "@/components/ui/BackendNotice";
 import { SearchableSelect } from "@/components/ui/SearchableSelect";
+import { SearchInput } from "@/components/ui/SearchInput";
 import {
   NormalizedPaginationMeta,
   PaginationControls,
@@ -57,6 +57,7 @@ import {
   buildQueryCacheKey,
   getActionErrorMessage,
   getQueryCache,
+  invalidateQueryCache,
   setQueryCache,
 } from "@/lib/api";
 import {
@@ -108,7 +109,7 @@ function PurchasesPageContent() {
   const [supplierFilter, setSupplierFilter] = useState(initialSupplierId);
   const [filterDate, setFilterDate] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
-  const debouncedSearch = useDebouncedValue(searchQuery.trim(), 300);
+  const debouncedSearch = useDebouncedValue(searchQuery.trim(), 250);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
 
@@ -526,6 +527,11 @@ function PurchasesPageContent() {
       setMeta((prev) => ({ ...prev, total: prev.total + 1 }));
       setInvoiceNumber("");
       setPaidAmount("0");
+      setPage(1);
+      setSearchQuery("");
+      setSupplierFilter("");
+      setFilterDate("");
+      invalidateQueryCache("purchases:");
       setDraftItems([
         { ...EMPTY_PURCHASE_ITEM, productId: products[0]?.id || "" },
       ]);
@@ -1121,19 +1127,16 @@ function PurchasesPageContent() {
       <div className="gsap-bento-card bento-card p-4 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-zinc-100">
           <div className="flex items-center gap-2 min-w-0 flex-1">
-            <div className="flex items-center gap-1.5 rounded-full bg-[#F5F6F8] px-3 py-1 sm:py-1.5 border border-zinc-200/70 min-w-0 flex-1 sm:max-w-[220px]">
-              <Search className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => {
-                  setSearchQuery(e.target.value);
-                  setPage(1);
-                }}
-                placeholder="Search invoice or supplier..."
-                className="flex-1 bg-transparent text-xs text-zinc-800 outline-none min-w-0"
-              />
-            </div>
+            <SearchInput
+              value={searchQuery}
+              onChange={(val) => {
+                setSearchQuery(val);
+                setPage(1);
+              }}
+              searching={searchQuery.trim() !== debouncedSearch}
+              placeholder="Search invoice or supplier..."
+              className="min-w-0 flex-1 sm:max-w-[230px] py-1 sm:py-1.5"
+            />
             <div className="w-[140px] sm:w-44 shrink-0">
               <SearchableSelect
                 variant="filter"

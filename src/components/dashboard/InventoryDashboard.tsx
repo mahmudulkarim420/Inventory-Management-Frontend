@@ -27,12 +27,6 @@ import {
 import { SideRail } from "@/components/layout/SideRail";
 import { AuthGuard, useAuth } from "@/components/auth/AuthGuard";
 import { DashboardHeader } from "@/components/layout/DashboardHeader";
-import {
-  DateRangeFilter,
-  DateRangeValue,
-  getPresetDateRange,
-  toDateRangeBounds,
-} from "@/components/ui/DateRangeFilter";
 import { StockValuationCard } from "@/components/dashboard/StockValuationCard";
 import { WeeklyRestockCard } from "@/components/dashboard/WeeklyRestockCard";
 import { StockMovementCard } from "@/components/dashboard/StockMovementCard";
@@ -270,19 +264,8 @@ export function InventoryDashboard() {
   const { user, loading: authLoading } = useAuth();
   const [activeSideSection, setActiveSideSection] =
     useState<SideSectionId>("overview");
-  const [dateRange, setDateRange] = useState<DateRangeValue>(() =>
-    getPresetDateRange("today")
-  );
-  const isAllTime = !dateRange.startDate && !dateRange.endDate;
 
-  const cacheKey = useMemo(
-    () =>
-      buildQueryCacheKey("dashboard", {
-        startDate: dateRange.startDate || undefined,
-        endDate: dateRange.endDate || undefined,
-      }),
-    [dateRange.startDate, dateRange.endDate]
-  );
+  const cacheKey = useMemo(() => buildQueryCacheKey("dashboard", {}), []);
 
   const initialCache = getQueryCache<DashboardCacheEntry>(cacheKey);
 
@@ -317,11 +300,6 @@ export function InventoryDashboard() {
   useEffect(() => {
     if (authLoading || !user) return;
     let active = true;
-    const { startIso, endIso } = toDateRangeBounds(
-      dateRange.startDate,
-      dateRange.endDate
-    );
-    const bounds = { startDate: startIso, endDate: endIso };
     const cached = getQueryCache<DashboardCacheEntry>(cacheKey);
     if (cached) {
       queueMicrotask(() => {
@@ -338,11 +316,11 @@ export function InventoryDashboard() {
 
     Promise.allSettled([
       reportService.getDashboard(),
-      reportService.getProfitLoss(bounds.startDate, bounds.endDate),
+      reportService.getProfitLoss(),
       inventoryService.getAll({ limit: 100 }),
       supplierService.getAll({ limit: 100 }),
-      purchaseService.getAll({ ...bounds, limit: 100 }),
-      saleService.getAll({ ...bounds, limit: 100 }),
+      purchaseService.getAll({ limit: 100 }),
+      saleService.getAll({ limit: 100 }),
     ]).then((results) => {
       if (!active) return;
       const [dashRes, plRes, invRes, supRes, purRes, saleRes] = results;
@@ -392,7 +370,7 @@ export function InventoryDashboard() {
     return () => {
       active = false;
     };
-  }, [authLoading, user, dateRange.startDate, dateRange.endDate, cacheKey]);
+  }, [authLoading, user, cacheKey]);
 
   // Subtle GPU transform entrance (keeps opacity: 1 from frame 1 for instant LCP and zero CLS)
   useEffect(() => {
@@ -417,34 +395,6 @@ export function InventoryDashboard() {
 
     return () => ctx.revert();
   }, []);
-
-  // Subtle card wave pulse when switching date ranges
-  const isFirstRangeRef = useRef(true);
-  useEffect(() => {
-    if (isFirstRangeRef.current) {
-      isFirstRangeRef.current = false;
-      return;
-    }
-    if (!rootRef.current) return;
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-
-    const ctx = gsap.context(() => {
-      gsap.fromTo(
-        ".gsap-bento-card",
-        { scale: 0.992, y: 4 },
-        {
-          scale: 1,
-          y: 0,
-          duration: 0.42,
-          stagger: 0.04,
-          ease: "power2.out",
-          clearProps: "transform",
-        }
-      );
-    }, rootRef);
-
-    return () => ctx.revert();
-  }, [dateRange.startDate, dateRange.endDate]);
 
   const allHistoryItems = useMemo(
     () => inventoryUnits.map(mapUnitToHistoryItem),
@@ -514,33 +464,28 @@ export function InventoryDashboard() {
     [sales]
   );
 
-  const salesCollected =
-    isAllTime && liveReport
-      ? liveReport.sales.totalCollected
-      : periodSalesCollected;
+  const salesCollected = liveReport
+    ? liveReport.sales.totalCollected
+    : periodSalesCollected;
 
-  const invoiceCount =
-    isAllTime && liveReport
-      ? liveReport.sales.totalInvoices
-      : sales.length;
+  const invoiceCount = liveReport
+    ? liveReport.sales.totalInvoices
+    : sales.length;
   const invoicesBadge = `${invoiceCount} ${
     invoiceCount === 1 ? "Invoice" : "Invoices"
   }`;
 
-  const salesRevenue =
-    isAllTime && liveReport
-      ? liveReport.sales.totalRevenue
-      : periodSalesRevenue;
+  const salesRevenue = liveReport
+    ? liveReport.sales.totalRevenue
+    : periodSalesRevenue;
 
-  const purchaseCost =
-    isAllTime && liveReport
-      ? liveReport.purchases.totalPurchaseCost
-      : periodPurchaseCost;
+  const purchaseCost = liveReport
+    ? liveReport.purchases.totalPurchaseCost
+    : periodPurchaseCost;
 
-  const customerDue =
-    isAllTime && liveReport
-      ? liveReport.sales.totalCustomerDue
-      : periodCustomerDue;
+  const customerDue = liveReport
+    ? liveReport.sales.totalCustomerDue
+    : periodCustomerDue;
 
   const supplierDue =
     liveReport?.purchases.totalSupplierDue !== undefined
@@ -557,18 +502,6 @@ export function InventoryDashboard() {
             ),
           0
         );
-
-  const periodCogs = profitLossReport?.summary.costOfGoodsSold ?? 0;
-  const periodExpenses =
-    profitLossReport?.summary.totalExpenses ??
-    (isAllTime && liveReport ? liveReport.expenses.totalExpenses : 0);
-  const periodNetProfit =
-    profitLossReport?.summary.netProfit ??
-    salesRevenue - periodCogs - periodExpenses;
-  const purchaseOrderCount =
-    isAllTime && liveReport
-      ? liveReport.purchases.totalPurchases
-      : purchases.length;
 
   const ownerProfitSecondary = useMemo(() => {
     if (profitLossReport) {
@@ -606,11 +539,8 @@ export function InventoryDashboard() {
               className="hidden lg:block w-[52px] shrink-0"
               aria-hidden="true"
             />
-            <div className="flex-1 space-y-3">
+            <div className="flex-1">
               <DashboardHeader userName={userName} />
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <DateRangeFilter value={dateRange} onChange={setDateRange} />
-              </div>
             </div>
           </div>
 
@@ -621,130 +551,7 @@ export function InventoryDashboard() {
               onSelectSection={setActiveSideSection}
             />
 
-            <main className="flex-1 space-y-5">
-              {/* At-a-Glance Daily/Period Profit & Loss Overview */}
-              <section className="gsap-bento-card bento-card p-4 sm:p-5 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h2 className="text-[15px] sm:text-[16px] font-semibold text-zinc-900">
-                      Profit &amp; Loss Overview
-                    </h2>
-                    <p className="text-[11.5px] text-zinc-400">
-                      {isAllTime
-                        ? "All-time financial summary"
-                        : dateRange.startDate === dateRange.endDate
-                          ? `Summary for ${dateRange.startDate}`
-                          : `Summary for ${dateRange.startDate || "Start"} → ${dateRange.endDate || "Today"}`}
-                    </p>
-                  </div>
-                  <span className="rounded-full bg-[#F5F6F8] px-3 py-1 text-[11px] font-semibold text-zinc-600 tabular-nums">
-                    {invoiceCount} {invoiceCount === 1 ? "sale" : "sales"} ·{" "}
-                    {purchaseOrderCount}{" "}
-                    {purchaseOrderCount === 1 ? "purchase" : "purchases"}
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-3 tabular-nums">
-                  <div className="rounded-2xl bg-[#F7F8FA] p-3 border border-zinc-200/60">
-                    <p className="text-[11px] font-medium text-zinc-500">
-                      Purchases (কেনা)
-                    </p>
-                    <p className="mt-1 text-[15px] font-bold text-zinc-900">
-                      ৳{formatBdt(purchaseCost)}
-                    </p>
-                    <p className="mt-0.5 text-[10.5px] text-zinc-400">
-                      {purchaseOrderCount}{" "}
-                      {purchaseOrderCount === 1 ? "order" : "orders"}
-                    </p>
-                  </div>
-
-                  <div className="rounded-2xl bg-[#F7F8FA] p-3 border border-zinc-200/60">
-                    <p className="text-[11px] font-medium text-zinc-500">
-                      Sales (বিক্রি)
-                    </p>
-                    <p className="mt-1 text-[15px] font-bold text-[#0D7A47]">
-                      ৳{formatBdt(salesRevenue)}
-                    </p>
-                    <p className="mt-0.5 text-[10.5px] text-zinc-400">
-                      {invoiceCount}{" "}
-                      {invoiceCount === 1 ? "invoice" : "invoices"}
-                    </p>
-                  </div>
-
-                  <div className="rounded-2xl bg-[#F7F8FA] p-3 border border-zinc-200/60">
-                    <p className="text-[11px] font-medium text-zinc-500">
-                      COGS (বিক্রীত পণ্যের খরচ)
-                    </p>
-                    <p className="mt-1 text-[15px] font-bold text-zinc-800">
-                      -৳{formatBdt(periodCogs)}
-                    </p>
-                    <p className="mt-0.5 text-[10.5px] text-zinc-400">
-                      Cost of sold items
-                    </p>
-                  </div>
-
-                  <div className="rounded-2xl bg-[#F7F8FA] p-3 border border-zinc-200/60">
-                    <p className="text-[11px] font-medium text-zinc-500">
-                      Operating Expenses (খরচ)
-                    </p>
-                    <p className="mt-1 text-[15px] font-bold text-rose-600">
-                      -৳{formatBdt(periodExpenses)}
-                    </p>
-                    <p className="mt-0.5 text-[10.5px] text-zinc-400">
-                      Period overhead
-                    </p>
-                  </div>
-
-                  <div className="rounded-2xl bg-[#F4FBF7] p-3 border border-emerald-200/70">
-                    <p className="text-[11px] font-medium text-[#0D7A47]">
-                      Customer Due (পাবো)
-                    </p>
-                    <p className="mt-1 text-[15px] font-bold text-[#0D7A47]">
-                      +৳{formatBdt(customerDue)}
-                    </p>
-                    <p className="mt-0.5 text-[10.5px] text-emerald-700/80">
-                      Receivable
-                    </p>
-                  </div>
-
-                  <div className="rounded-2xl bg-amber-50/70 p-3 border border-amber-200/70">
-                    <p className="text-[11px] font-medium text-amber-800">
-                      Supplier Due (দেবো)
-                    </p>
-                    <p className="mt-1 text-[15px] font-bold text-amber-700">
-                      -৳{formatBdt(supplierDue)}
-                    </p>
-                    <p className="mt-0.5 text-[10.5px] text-amber-700/80">
-                      Payable
-                    </p>
-                  </div>
-                </div>
-
-                {/* Bottom Highlight Banner — Final Net Result */}
-                <div
-                  className={`rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-white ${
-                    periodNetProfit < 0
-                      ? "bg-gradient-to-r from-rose-600 to-red-700"
-                      : "bg-gradient-to-r from-[#0A7843] to-[#086336]"
-                  }`}
-                >
-                  <div className="flex items-center gap-2">
-                    <span className="rounded-full bg-white/20 px-2.5 py-0.5 text-[10.5px] font-bold uppercase tracking-wider">
-                      {periodNetProfit < 0 ? "Net Loss" : "Net Profit"}
-                    </span>
-                    <span className="text-xs text-white/90">
-                      Sales − COGS − Operating Expenses
-                    </span>
-                  </div>
-                  <span className="text-[17px] sm:text-[19px] font-bold tabular-nums">
-                    {periodNetProfit < 0
-                      ? `LOSS: -৳${formatBdt(Math.abs(periodNetProfit))}`
-                      : `PROFIT: +৳${formatBdt(periodNetProfit)}`}
-                  </span>
-                </div>
-              </section>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-[minmax(280px,1fr)_minmax(0,1.65fr)_minmax(290px,1fr)] gap-5">
+            <main className="flex-1 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-[minmax(280px,1fr)_minmax(0,1.65fr)_minmax(290px,1fr)] gap-5">
               {/* Column 1: Stock Valuation + Sales Collected */}
               <div className="flex flex-col gap-5">
                 <StockValuationCard
@@ -801,7 +608,6 @@ export function InventoryDashboard() {
                   loading={dataLoading}
                   onInspectAll={() => router.push("/inventory")}
                 />
-              </div>
               </div>
             </main>
           </div>

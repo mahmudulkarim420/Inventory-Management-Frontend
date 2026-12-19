@@ -1046,7 +1046,9 @@ function PaymentsPageContent() {
                         onClick={() => void handleInspectSale(pay.saleId)}
                         className="font-mono text-[13px] font-semibold text-[#0D7A47] hover:underline truncate cursor-pointer"
                       >
-                        {pay.sale?.invoiceNumber || pay.saleId.slice(0, 8)}
+                        {pay.sale?.invoiceNumber ||
+                          (pay.saleId ?? pay.sale?.id ?? "").slice(0, 8) ||
+                          "N/A"}
                       </button>
                       <p className="text-[11px] text-zinc-600 truncate mt-0.5">
                         {pay.customer?.name || "Customer"}
@@ -1140,7 +1142,9 @@ function PaymentsPageContent() {
                           onClick={() => void handleInspectSale(pay.saleId)}
                           className="font-mono font-semibold text-[#0D7A47] hover:underline cursor-pointer"
                         >
-                          {pay.sale?.invoiceNumber || pay.saleId.slice(0, 8)}
+                          {pay.sale?.invoiceNumber ||
+                            (pay.saleId ?? pay.sale?.id ?? "").slice(0, 8) ||
+                            "N/A"}
                         </button>
                       </td>
                       <td className="py-3 pr-4 text-xs">

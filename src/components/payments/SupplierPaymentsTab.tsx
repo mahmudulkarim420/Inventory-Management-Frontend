@@ -57,9 +57,32 @@ interface SupplierPaymentsCacheEntry {
 
 function getPurchaseDue(p: PurchaseOrder): number {
   if (p.dueAmount !== undefined && p.dueAmount !== null) {
-    return Math.max(0, Number(p.dueAmount));
+    return Math.max(0, Number(p.dueAmount) || 0);
   }
-  return Math.max(0, Number(p.totalAmount || 0) - Number(p.paidAmount || 0));
+  return Math.max(
+    0,
+    (Number(p.totalAmount || 0) || 0) - (Number(p.paidAmount || 0) || 0)
+  );
+}
+
+function getPurchaseOrderRef(p: PurchaseOrder): string {
+  const inv = p.invoiceNumber?.trim();
+  if (inv) return inv;
+  const id = p.id ?? "";
+  return id ? `PO #${id.slice(0, 8)}` : "N/A";
+}
+
+function getPaymentPurchaseRef(pay: SupplierPayment): string {
+  const inv = pay.purchase?.invoiceNumber?.trim();
+  if (inv) return inv;
+  const pid = pay.purchaseId ?? pay.purchase?.id ?? "";
+  return pid ? `PO #${pid.slice(0, 8)}` : "N/A";
+}
+
+function formatSafeDate(raw?: string | null): string {
+  if (!raw) return "—";
+  const dt = new Date(raw);
+  return Number.isNaN(dt.getTime()) ? "—" : dt.toLocaleDateString();
 }
 
 export function SupplierPaymentsTab({
@@ -434,7 +457,7 @@ export function SupplierPaymentsTab({
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
                       <span className="text-xs font-semibold text-zinc-900 truncate">
-                        {p.invoiceNumber || `PO #${p.id.slice(0, 8)}`}
+                        {getPurchaseOrderRef(p)}
                       </span>
                       <PurchaseStatusBadge status={p.status} />
                     </div>
@@ -525,7 +548,7 @@ export function SupplierPaymentsTab({
               </option>
               {modalDuePurchases.map((p) => (
                 <option key={p.id} value={p.id}>
-                  {p.invoiceNumber || `PO #${p.id.slice(0, 8)}`} — Due: ৳
+                  {getPurchaseOrderRef(p)} — Due: ৳
                   {getPurchaseDue(p).toLocaleString("en-US", {
                     minimumFractionDigits: 2,
                   })}{" "}
@@ -685,9 +708,9 @@ export function SupplierPaymentsTab({
               No supplier payments recorded yet.
             </p>
           ) : (
-            payments.map((pay) => (
+            payments.map((pay, idx) => (
               <div
-                key={pay.id}
+                key={pay.id || `sp-mob-${idx}`}
                 className="rounded-2xl bg-[#F8F9FA] p-3.5 border border-zinc-200/50 space-y-1.5"
               >
                 <div className="flex items-start justify-between gap-2">
@@ -696,20 +719,19 @@ export function SupplierPaymentsTab({
                       {pay.supplier?.name || "Supplier"}
                     </p>
                     <p className="text-[11px] text-zinc-500 truncate">
-                      {pay.purchase?.invoiceNumber ||
-                        `PO #${pay.purchaseId.slice(0, 8)}`}
+                      {getPaymentPurchaseRef(pay)}
                     </p>
                   </div>
                   <div className="text-right shrink-0">
                     <p className="text-[13px] font-semibold text-red-600 tabular-nums">
                       -৳
-                      {Number(pay.amount).toLocaleString("en-US", {
+                      {(Number(pay.amount || 0) || 0).toLocaleString("en-US", {
                         minimumFractionDigits: 2,
                       })}
                     </p>
                     <p className="text-[10.5px] text-zinc-400">
-                      {pay.paymentMethod} ·{" "}
-                      {new Date(pay.paymentDate).toLocaleDateString()}
+                      {pay.paymentMethod || "CASH"} ·{" "}
+                      {formatSafeDate(pay.paymentDate)}
                     </p>
                   </div>
                 </div>
@@ -749,15 +771,15 @@ export function SupplierPaymentsTab({
                   </td>
                 </tr>
               ) : (
-                payments.map((pay) => (
-                  <tr key={pay.id} className="hover:bg-zinc-50/70">
+                payments.map((pay, idx) => (
+                  <tr key={pay.id || `sp-row-${idx}`} className="hover:bg-zinc-50/70">
                     <td className="py-3 pr-4">
                       <div className="flex items-center gap-2.5">
                         <span className="flex h-8 w-8 items-center justify-center rounded-full bg-amber-50 text-amber-700">
                           <CreditCard className="h-4 w-4" />
                         </span>
                         <span className="text-[13px] font-semibold text-zinc-900">
-                          {pay.paymentMethod}
+                          {pay.paymentMethod || "CASH"}
                         </span>
                       </div>
                     </td>
@@ -772,18 +794,17 @@ export function SupplierPaymentsTab({
                       )}
                     </td>
                     <td className="py-3 pr-4 text-xs font-mono text-zinc-700">
-                      {pay.purchase?.invoiceNumber ||
-                        pay.purchaseId.slice(0, 8)}
+                      {getPaymentPurchaseRef(pay)}
                     </td>
                     <td className="py-3 pr-4 text-xs text-zinc-500 max-w-xs truncate">
                       {pay.notes || "—"}
                     </td>
                     <td className="py-3 pr-4 text-xs text-zinc-500">
-                      {new Date(pay.paymentDate).toLocaleDateString()}
+                      {formatSafeDate(pay.paymentDate)}
                     </td>
                     <td className="py-3 text-right text-[13px] font-semibold text-red-600 tabular-nums">
                       -৳
-                      {Number(pay.amount).toLocaleString("en-US", {
+                      {(Number(pay.amount || 0) || 0).toLocaleString("en-US", {
                         minimumFractionDigits: 2,
                       })}
                     </td>

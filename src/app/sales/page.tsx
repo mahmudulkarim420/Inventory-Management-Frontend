@@ -51,7 +51,7 @@ import {
 } from "@/services/backend";
 
 interface DraftSaleItem {
-  serialNumber: string;
+  inventoryItemId: string;
   salePrice: string;
   quantity: string;
 }
@@ -77,14 +77,6 @@ function getInvoiceStatus(sale: SaleInvoice): {
     return { label: "PARTIAL", className: "bg-amber-50 text-amber-700" };
   }
   return { label: "UNPAID", className: "bg-red-50 text-red-700" };
-}
-
-function getWarrantyText(saleDate: string, warrantyDays?: number | null) {
-  if (!warrantyDays || warrantyDays <= 0) return "No Warranty";
-  const dt = new Date(saleDate);
-  if (Number.isNaN(dt.getTime())) return `${warrantyDays} Days`;
-  const expiry = new Date(dt.getTime() + warrantyDays * 86400000);
-  return `${warrantyDays}d (Exp: ${expiry.toLocaleDateString()})`;
 }
 
 interface SalesCacheEntry {
@@ -146,7 +138,7 @@ function SalesPageContent() {
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("CASH");
   const [notes, setNotes] = useState("");
   const [draftItems, setDraftItems] = useState<DraftSaleItem[]>([
-    { serialNumber: "", salePrice: "", quantity: "1" },
+    { inventoryItemId: "", salePrice: "", quantity: "1" },
   ]);
 
   // Quick "+ New Customer" inline sub-form inside New Sale Modal
@@ -436,23 +428,16 @@ function SalesPageContent() {
     if (!q) return availableUnits;
     return availableUnits.filter(
       (u) =>
-        u.serialNumber.toLowerCase().includes(q) ||
         (u.product?.name || "").toLowerCase().includes(q) ||
-        (u.product?.category || "").toLowerCase().includes(q)
+        (u.product?.category || "").toLowerCase().includes(q) ||
+        u.condition.toLowerCase().includes(q)
     );
   }, [availableUnits, unitSearch]);
 
-  const getDraftRowQty = useCallback(
-    (item: DraftSaleItem) => {
-      const found = availableUnits.find(
-        (u) => u.serialNumber === item.serialNumber
-      );
-      if (!found || found.isSerialized !== false) return 1;
-      const parsed = Math.floor(Number(item.quantity));
-      return Number.isFinite(parsed) && parsed >= 1 ? parsed : 1;
-    },
-    [availableUnits]
-  );
+  const getDraftRowQty = useCallback((item: DraftSaleItem) => {
+    const parsed = Math.floor(Number(item.quantity));
+    return Number.isFinite(parsed) && parsed >= 1 ? parsed : 1;
+  }, []);
 
   const draftSubTotal = useMemo(
     () =>
@@ -469,9 +454,7 @@ function SalesPageContent() {
   const draftTotalCost = useMemo(
     () =>
       draftItems.reduce((sum, item) => {
-        const found = availableUnits.find(
-          (u) => u.serialNumber === item.serialNumber
-        );
+        const found = availableUnits.find((u) => u.id === item.inventoryItemId);
         return (
           sum +
           (found ? Number(found.purchasePrice) || 0 : 0) * getDraftRowQty(item)
@@ -484,7 +467,7 @@ function SalesPageContent() {
   const openNewSaleModal = () => {
     setShowQuickCustomer(false);
     setUnitSearch("");
-    setDraftItems([{ serialNumber: "", salePrice: "", quantity: "1" }]);
+    setDraftItems([{ inventoryItemId: "", salePrice: "", quantity: "1" }]);
     setDiscount("0");
     setPaidAmount("0");
     setPaymentMethod("CASH");
@@ -499,53 +482,48 @@ function SalesPageContent() {
       toast.error("Select or add a customer first.");
       return;
     }
-    const requestedByCode = new Map<string, number>();
+    const requestedById = new Map<string, number>();
     const validItems: Array<{
-      serialNumber: string;
+      inventoryItemId: string;
       salePrice: number;
       quantity: number;
-      isSerialized: boolean;
     }> = [];
 
     for (let idx = 0; idx < draftItems.length; idx++) {
       const row = draftItems[idx];
-      const code = row.serialNumber.trim();
+      const itemId = row.inventoryItemId.trim();
       const price = Number(row.salePrice);
-      if (!code || !Number.isFinite(price) || price <= 0) continue;
+      if (!itemId || !Number.isFinite(price) || price <= 0) continue;
 
-      const unit = availableUnits.find((u) => u.serialNumber === code);
-      const isBatch = unit?.isSerialized === false;
-      const availQty = Math.max(1, Number(unit?.quantity ?? 1));
-      const qty = isBatch ? Number(row.quantity) : 1;
+      const unit = availableUnits.find((u) => u.id === itemId);
+      const availQty = Math.max(0, Number(unit?.quantity ?? 0));
+      const qty = Number(row.quantity);
 
-      if (isBatch && (!Number.isInteger(qty) || qty < 1)) {
-        toast.error(`Quantity must be a whole number of at least 1 for "${code}".`);
-        return;
-      }
-
-      const nextRequested = (requestedByCode.get(code) ?? 0) + qty;
-      if (!isBatch && nextRequested > 1) {
-        toast.error(`Serialized unit "${code}" can only be sold once per invoice.`);
-        return;
-      }
-      if (isBatch && nextRequested > availQty) {
+      if (!Number.isInteger(qty) || qty < 1) {
         toast.error(
-          `Requested quantity (${nextRequested}) exceeds available stock (${availQty}) for "${code}".`
+          `Quantity must be a whole number of at least 1 for "${unit?.product?.name || "item"}".`
         );
         return;
       }
 
-      requestedByCode.set(code, nextRequested);
+      const nextRequested = (requestedById.get(itemId) ?? 0) + qty;
+      if (nextRequested > availQty) {
+        toast.error(
+          `Requested quantity (${nextRequested}) exceeds available stock (${availQty}) for "${unit?.product?.name || "item"}".`
+        );
+        return;
+      }
+
+      requestedById.set(itemId, nextRequested);
       validItems.push({
-        serialNumber: code,
+        inventoryItemId: itemId,
         salePrice: price,
         quantity: qty,
-        isSerialized: !isBatch,
       });
     }
 
     if (validItems.length === 0) {
-      toast.error("Select at least one available unit with a valid price.");
+      toast.error("Select at least one available item with a valid price.");
       return;
     }
 
@@ -558,18 +536,14 @@ function SalesPageContent() {
         paidAmount: Number(paidAmount) || 0,
         paymentMethod,
         notes: notes.trim() || undefined,
-        items: validItems.map((i) => ({
-          serialNumber: i.serialNumber,
-          salePrice: i.salePrice,
-          quantity: i.quantity,
-        })),
+        items: validItems,
       });
       const matchedCustomer = customers.find((c) => c.id === customerId);
       const soldQuantities = new Map<string, number>();
       for (const item of validItems) {
         soldQuantities.set(
-          item.serialNumber,
-          (soldQuantities.get(item.serialNumber) ?? 0) + item.quantity
+          item.inventoryItemId,
+          (soldQuantities.get(item.inventoryItemId) ?? 0) + item.quantity
         );
       }
       const createdSale: SaleInvoice = {
@@ -584,13 +558,10 @@ function SalesPageContent() {
       setAvailableUnits((prev) =>
         prev
           .map((u) => {
-            const soldQty = soldQuantities.get(u.serialNumber);
+            const soldQty = soldQuantities.get(u.id);
             if (!soldQty) return u;
-            if (u.isSerialized === false) {
-              const remaining = Math.max(0, Number(u.quantity ?? 1) - soldQty);
-              return remaining > 0 ? { ...u, quantity: remaining } : null;
-            }
-            return null;
+            const remaining = Math.max(0, Number(u.quantity ?? 0) - soldQty);
+            return remaining > 0 ? { ...u, quantity: remaining } : null;
           })
           .filter((u): u is InventoryUnit => u !== null)
       );
@@ -845,13 +816,13 @@ function SalesPageContent() {
                   onClick={() =>
                     setDraftItems((prev) => [
                       ...prev,
-                      { serialNumber: "", salePrice: "", quantity: "1" },
+                      { inventoryItemId: "", salePrice: "", quantity: "1" },
                     ])
                   }
                   className="inline-flex items-center gap-1 rounded-full bg-[#E7F4ED] px-3 py-1 text-[11px] font-semibold text-[#0D7A47] hover:bg-[#d5ecdf] cursor-pointer"
                 >
                   <Plus className="h-3 w-3" />
-                  <span>Add Unit</span>
+                  <span>Add Item</span>
                 </button>
               </div>
             </div>
@@ -859,19 +830,16 @@ function SalesPageContent() {
             <div className="max-h-60 overflow-y-auto space-y-2 pr-1 thin-scrollbar">
               {draftItems.map((item, idx) => {
                 const selectedUnit = availableUnits.find(
-                  (u) => u.serialNumber === item.serialNumber
+                  (u) => u.id === item.inventoryItemId
                 );
-                const isBatch = selectedUnit?.isSerialized === false;
-                const availQty = Math.max(1, Number(selectedUnit?.quantity ?? 1));
-                const rowQty = isBatch
-                  ? Math.max(1, Math.floor(Number(item.quantity) || 1))
-                  : 1;
+                const availQty = Math.max(0, Number(selectedUnit?.quantity ?? 0));
+                const rowQty = Math.max(1, Math.floor(Number(item.quantity) || 1));
+                const unitCost = Number(selectedUnit?.purchasePrice || 0);
                 const unitSalePrice = Number(item.salePrice) || 0;
                 const lineTotal = unitSalePrice * rowQty;
                 const lineMargin =
                   selectedUnit && unitSalePrice > 0
-                    ? (unitSalePrice - Number(selectedUnit.purchasePrice || 0)) *
-                      rowQty
+                    ? (unitSalePrice - unitCost) * rowQty
                     : 0;
 
                 return (
@@ -882,13 +850,13 @@ function SalesPageContent() {
                     <div className="grid grid-cols-1 sm:grid-cols-[1.5fr_0.55fr_0.85fr_auto] gap-2 items-center">
                       <select
                         required
-                        value={item.serialNumber}
+                        value={item.inventoryItemId}
                         onChange={(e) => {
                           const chosen = availableUnits.find(
-                            (u) => u.serialNumber === e.target.value
+                            (u) => u.id === e.target.value
                           );
                           updateDraftItem(idx, {
-                            serialNumber: e.target.value,
+                            inventoryItemId: e.target.value,
                             quantity: "1",
                             ...(chosen && !item.salePrice
                               ? {
@@ -904,16 +872,13 @@ function SalesPageContent() {
                         aria-label="Available inventory item"
                         className="w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs outline-none focus:border-[#0D7A47]"
                       >
-                        <option value="">Select serial or batch...</option>
+                        <option value="">Select available product...</option>
                         {filteredModalUnits.map((u) => {
-                          const uBatch = u.isSerialized === false;
-                          const uQty = Math.max(1, Number(u.quantity ?? 1));
+                          const uQty = Math.max(0, Number(u.quantity ?? 0));
                           return (
-                            <option key={u.id} value={u.serialNumber}>
-                              {u.serialNumber}
-                              {uBatch ? ` (BATCH · ${uQty} avail)` : ""} ·{" "}
-                              {u.product?.name || "Unit"} [{u.condition}] · Cost
-                              ৳{Number(u.purchasePrice)}
+                            <option key={u.id} value={u.id}>
+                              {u.product?.name || "Item"} [{u.condition}] ·{" "}
+                              {uQty} avail · Cost ৳{Number(u.purchasePrice)}
                             </option>
                           );
                         })}
@@ -923,24 +888,15 @@ function SalesPageContent() {
                         <input
                           type="number"
                           min={1}
-                          max={isBatch ? availQty : 1}
+                          max={availQty > 0 ? availQty : undefined}
                           step={1}
-                          disabled={!isBatch}
-                          value={isBatch ? item.quantity : "1"}
+                          value={item.quantity}
                           onChange={(e) =>
                             updateDraftItem(idx, { quantity: e.target.value })
                           }
                           aria-label="Sale Quantity"
-                          title={
-                            isBatch
-                              ? `Quantity (max ${availQty} available)`
-                              : "Serialized item locked to 1"
-                          }
-                          className={`w-full rounded-xl border px-2.5 py-2 text-xs font-semibold outline-none tabular-nums ${
-                            isBatch
-                              ? "border-[#0D7A47]/40 bg-white text-zinc-900 focus:border-[#0D7A47]"
-                              : "border-zinc-200 bg-zinc-100 text-zinc-500 cursor-not-allowed"
-                          }`}
+                          title={`Quantity (max ${availQty} available)`}
+                          className="w-full rounded-xl border border-zinc-200 bg-white px-2.5 py-2 text-xs font-semibold text-zinc-900 outline-none tabular-nums focus:border-[#0D7A47]"
                         />
                       </div>
 
@@ -986,31 +942,29 @@ function SalesPageContent() {
                           >
                             {selectedUnit.condition}
                           </span>
-                          {isBatch ? (
-                            <span className="rounded-full bg-indigo-50 border border-indigo-200/80 px-2 py-0.5 text-[10px] font-semibold text-indigo-700 tabular-nums">
-                              {availQty} available
-                            </span>
-                          ) : (
-                            <span className="text-[10.5px] text-zinc-400">
-                              Serialized (Qty locked: 1)
-                            </span>
-                          )}
-                          <span>
-                            {selectedUnit.warrantyDays
-                              ? `${selectedUnit.warrantyDays}d warranty`
-                              : "No warranty"}
+                          <span className="rounded-full bg-indigo-50 border border-indigo-200/80 px-2 py-0.5 text-[10px] font-semibold text-indigo-700 tabular-nums">
+                            {availQty} avail
+                          </span>
+                          <span className="tabular-nums">
+                            Unit Cost: ৳{unitCost.toFixed(2)}
                           </span>
                         </div>
                         {unitSalePrice > 0 && (
                           <div className="flex items-center gap-2 tabular-nums">
                             <span>
-                              Line Total:{" "}
+                              {rowQty} × ৳{unitSalePrice.toFixed(2)} ={" "}
                               <strong className="text-zinc-800">
                                 ৳{lineTotal.toFixed(2)}
                               </strong>
                             </span>
-                            <span className="text-[#0D7A47] font-medium">
-                              (Margin ৳{lineMargin.toFixed(2)})
+                            <span
+                              className={`font-medium ${
+                                lineMargin >= 0
+                                  ? "text-[#0D7A47]"
+                                  : "text-red-600"
+                              }`}
+                            >
+                              (Est. Margin ৳{lineMargin.toFixed(2)})
                             </span>
                           </div>
                         )}
@@ -1294,9 +1248,11 @@ function SalesPageContent() {
                   const qty = Math.max(1, Number(item.quantity ?? 1));
                   const unitPrice = Number(item.salePrice || 0);
                   const lineTotal = unitPrice * qty;
-                  const unitCost = Number(item.unitCost || 0);
+                  const unitCost = Number(
+                    item.unitCost ?? unit?.purchasePrice ?? 0
+                  );
                   const lineCost = unitCost * qty;
-                  const isBatch = unit?.isSerialized === false || qty > 1;
+                  const estMargin = lineTotal - lineCost;
                   return (
                     <div
                       key={item.id}
@@ -1304,19 +1260,9 @@ function SalesPageContent() {
                     >
                       <div className="min-w-0">
                         <p className="font-semibold text-zinc-900">
-                          {unit?.product?.name || "Hardware Unit"}
+                          {unit?.product?.name || "Inventory Item"}
                         </p>
                         <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                          <span className="font-mono text-[11px] font-semibold text-[#0D7A47]">
-                            {isBatch
-                              ? unit?.serialNumber
-                              : `SN: ${unit?.serialNumber}`}
-                          </span>
-                          {isBatch && (
-                            <span className="rounded-full bg-indigo-50 border border-indigo-200/80 px-2 py-0.5 text-[10px] font-semibold text-indigo-700">
-                              BATCH • Qty {qty}
-                            </span>
-                          )}
                           {unit?.condition && (
                             <span
                               className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
@@ -1328,11 +1274,8 @@ function SalesPageContent() {
                               {unit.condition}
                             </span>
                           )}
-                          <span className="text-[11px] text-zinc-500">
-                            {getWarrantyText(
-                              inspectedSale.saleDate,
-                              unit?.warrantyDays
-                            )}
+                          <span className="text-[11px] text-zinc-500 tabular-nums">
+                            Unit Cost ৳{unitCost.toFixed(2)}
                           </span>
                         </div>
                       </div>
@@ -1344,9 +1287,12 @@ function SalesPageContent() {
                           {qty} × ৳{unitPrice.toFixed(2)} = ৳
                           {lineTotal.toFixed(2)}
                         </p>
-                        <p className="text-[10.5px] text-zinc-400">
-                          Cost ৳{lineCost.toFixed(2)} · Margin ৳
-                          {(lineTotal - lineCost).toFixed(2)}
+                        <p
+                          className={`text-[10.5px] font-medium ${
+                            estMargin >= 0 ? "text-[#0D7A47]" : "text-red-600"
+                          }`}
+                        >
+                          Est. Margin ৳{estMargin.toFixed(2)}
                         </p>
                       </div>
                     </div>

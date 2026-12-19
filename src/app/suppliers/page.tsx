@@ -17,7 +17,9 @@ import {
   RefreshCw,
   Search,
   Trash2,
+  Wallet,
 } from "lucide-react";
+import { PurchaseStatusBadge } from "@/components/purchases/PurchaseStatusBadge";
 import { AppShell } from "@/components/layout/AppShell";
 import { AnimatedModal } from "@/components/ui/AnimatedModal";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
@@ -38,11 +40,21 @@ import {
   setQueryCache,
 } from "@/lib/api";
 import {
+  PaymentMethod,
   PurchaseOrder,
   purchaseService,
   Supplier,
+  SupplierPayment,
+  supplierPaymentService,
   supplierService,
 } from "@/services/backend";
+
+const SUPPLIER_PAYMENT_METHODS: PaymentMethod[] = [
+  "CASH",
+  "BANK",
+  "BKASH",
+  "NAGAD",
+];
 
 interface SuppliersCacheEntry {
   suppliers: Supplier[];
@@ -98,9 +110,25 @@ export default function SuppliersPage() {
 
   // Supplier History Modal (GET /suppliers/:id)
   const [inspectedSupplier, setInspectedSupplier] = useState<
-    (Supplier & { purchases?: PurchaseOrder[] }) | null
+    | (Supplier & {
+        purchases?: PurchaseOrder[];
+        payments?: SupplierPayment[];
+        supplierPayments?: SupplierPayment[];
+      })
+    | null
   >(null);
   const [inspectLoading, setInspectLoading] = useState(false);
+
+  // Pay Supplier Due Modal
+  const [paySupplier, setPaySupplier] = useState<Supplier | null>(null);
+  const [payPurchases, setPayPurchases] = useState<PurchaseOrder[]>([]);
+  const [payPurchasesLoading, setPayPurchasesLoading] = useState(false);
+  const [payPurchaseId, setPayPurchaseId] = useState("");
+  const [payAmount, setPayAmount] = useState("");
+  const [payMethod, setPayMethod] = useState<PaymentMethod>("CASH");
+  const [payNotes, setPayNotes] = useState("");
+  const [paying, setPaying] = useState(false);
+  const payLockRef = useRef(false);
 
   const cacheKey = useMemo(
     () =>
@@ -310,15 +338,146 @@ export default function SuppliersPage() {
     }
   };
 
+  const openPayDueModal = async (sup: Supplier, preselectPurchaseId?: string) => {
+    setPaySupplier(sup);
+    setPayPurchaseId("");
+    setPayAmount("");
+    setPayMethod("CASH");
+    setPayNotes("");
+    setPayPurchases([]);
+    setPayPurchasesLoading(true);
+    try {
+      const res = await purchaseService.getAll({
+        supplierId: sup.id,
+        dueOnly: true,
+        limit: 100,
+      });
+      const dueList = (Array.isArray(res.data) ? res.data : []).filter(
+        (p) => Number(p.dueAmount ?? Number(p.totalAmount) - Number(p.paidAmount || 0)) > 0
+      );
+      setPayPurchases(dueList);
+      const chosen =
+        dueList.find((p) => p.id === preselectPurchaseId) || dueList[0];
+      if (chosen) {
+        setPayPurchaseId(chosen.id);
+        const rem = Number(
+          chosen.dueAmount ?? Number(chosen.totalAmount) - Number(chosen.paidAmount || 0)
+        );
+        setPayAmount(String(rem));
+      }
+    } catch (err) {
+      toast.error(
+        getActionErrorMessage(err, "Failed to load due purchase orders.")
+      );
+    } finally {
+      setPayPurchasesLoading(false);
+    }
+  };
+
+  const selectedPayPurchase = payPurchases.find((p) => p.id === payPurchaseId);
+  const maxPayDue = selectedPayPurchase
+    ? Number(
+        selectedPayPurchase.dueAmount ??
+          Number(selectedPayPurchase.totalAmount) -
+            Number(selectedPayPurchase.paidAmount || 0)
+      )
+    : undefined;
+
+  const handlePayDueSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!payPurchaseId || payLockRef.current || paying) return;
+    const amt = Number(payAmount);
+    if (!Number.isFinite(amt) || amt <= 0) {
+      toast.error("Enter a valid payment amount.");
+      return;
+    }
+    if (maxPayDue !== undefined && amt > maxPayDue) {
+      toast.error(`Amount cannot exceed remaining due (৳${maxPayDue.toFixed(2)}).`);
+      return;
+    }
+    payLockRef.current = true;
+    setPaying(true);
+    try {
+      await supplierPaymentService.create({
+        purchaseId: payPurchaseId,
+        amount: amt,
+        paymentMethod: payMethod,
+        notes: payNotes.trim() || undefined,
+      });
+      toast.success(
+        `Recorded payment of ৳${amt.toLocaleString("en-US", { minimumFractionDigits: 2 })}.`
+      );
+      const supId = paySupplier?.id;
+      setPaySupplier(null);
+      if (inspectedSupplier && supId === inspectedSupplier.id) {
+        void handleInspect(supId);
+      }
+      void loadData(true);
+    } catch (err) {
+      toast.error(getActionErrorMessage(err, "Failed to record payment."));
+    } finally {
+      payLockRef.current = false;
+      setPaying(false);
+    }
+  };
+
+  const getSupplierSummary = useCallback(
+    (sup: Supplier) => {
+      const supPurchases = purchases.filter((p) => p.supplierId === sup.id);
+      const computedPurchased = supPurchases.reduce(
+        (sum, p) => sum + Number(p.totalAmount || 0),
+        0
+      );
+      const computedPaid = supPurchases.reduce(
+        (sum, p) => sum + Number(p.paidAmount || 0),
+        0
+      );
+      const computedDue = supPurchases.reduce(
+        (sum, p) =>
+          sum +
+          Number(
+            p.dueAmount ??
+              Math.max(0, Number(p.totalAmount || 0) - Number(p.paidAmount || 0))
+          ),
+        0
+      );
+      const totalPurchased =
+        supPurchases.length > 0 ? computedPurchased : 0;
+      const totalPaid =
+        sup.totalPaid !== undefined ? Number(sup.totalPaid) : computedPaid;
+      const totalDue =
+        sup.totalDue !== undefined ? Number(sup.totalDue) : computedDue;
+      return {
+        totalPurchased:
+          sup.totalPaid !== undefined || sup.totalDue !== undefined
+            ? Math.max(computedPurchased, totalPaid + totalDue)
+            : totalPurchased,
+        totalPaid,
+        totalDue,
+      };
+    },
+    [purchases]
+  );
+
   const stats = useMemo(() => {
     const totalSpend = purchases.reduce(
       (sum, p) => sum + Number(p.totalAmount || 0),
+      0
+    );
+    const totalDue = purchases.reduce(
+      (sum, p) =>
+        sum +
+        Number(
+          p.dueAmount ??
+            Math.max(0, Number(p.totalAmount || 0) - Number(p.paidAmount || 0))
+        ),
       0
     );
     return {
       totalSuppliers: meta.total > 0 ? meta.total : suppliers.length,
       totalOrders: totalOrders > 0 ? totalOrders : purchases.length,
       totalSpend,
+      totalDue,
     };
   }, [suppliers, purchases, totalOrders, meta.total]);
 
@@ -361,7 +520,7 @@ export default function SuppliersPage() {
       )}
 
       {/* Supplier-Specific KPI Strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
         <div className="gsap-bento-card rounded-[20px] sm:rounded-[22px] bg-gradient-to-br from-[#0A7843] to-[#086336] p-3.5 sm:p-5 text-white shadow-[0_8px_20px_rgba(13,122,71,0.2)]">
           <p className="text-[11px] sm:text-[11.5px] font-medium text-emerald-100/85">
             Total Suppliers
@@ -378,13 +537,26 @@ export default function SuppliersPage() {
             <AnimatedNumber value={stats.totalOrders} />
           </div>
         </div>
-        <div className="col-span-2 sm:col-span-1 gsap-bento-card bento-card p-3.5 sm:p-5">
+        <div className="gsap-bento-card bento-card p-3.5 sm:p-5">
           <p className="text-[11px] sm:text-[11.5px] font-medium text-zinc-400">
             Total Purchase Spend
           </p>
           <div className="mt-1 sm:mt-1.5 text-[20px] sm:text-[26px] font-bold text-[#0D7A47]">
             <AnimatedNumber
               value={stats.totalSpend}
+              decimals={2}
+              prefix="৳"
+              mutedDecimals
+            />
+          </div>
+        </div>
+        <div className="gsap-bento-card bento-card p-3.5 sm:p-5">
+          <p className="text-[11px] sm:text-[11.5px] font-medium text-zinc-400">
+            Total Supplier Due
+          </p>
+          <div className="mt-1 sm:mt-1.5 text-[20px] sm:text-[26px] font-bold text-amber-600">
+            <AnimatedNumber
+              value={stats.totalDue}
               decimals={2}
               prefix="৳"
               mutedDecimals
@@ -524,17 +696,153 @@ export default function SuppliersPage() {
         )}
       </AnimatedModal>
 
-      {/* Supplier Purchase History Modal (GET /suppliers/:id) */}
+      {/* Pay Supplier Due Modal */}
+      <AnimatedModal
+        open={Boolean(paySupplier)}
+        onClose={() => setPaySupplier(null)}
+        title="Pay Supplier Due"
+        subtitle={
+          paySupplier
+            ? `${paySupplier.name} (${paySupplier.phone})`
+            : undefined
+        }
+        icon={<Wallet className="h-4 w-4" />}
+        maxWidthClass="max-w-md"
+      >
+        {payPurchasesLoading ? (
+          <p className="py-8 text-center text-xs text-zinc-400">
+            Loading unpaid purchase orders...
+          </p>
+        ) : payPurchases.length === 0 ? (
+          <p className="py-8 text-center text-xs text-zinc-400">
+            This supplier has no pending due purchase orders.
+          </p>
+        ) : (
+          <form onSubmit={handlePayDueSubmit} className="space-y-4">
+            <label className="block">
+              <span className="block text-xs font-medium text-zinc-600 mb-1">
+                Purchase Order
+              </span>
+              <select
+                required
+                value={payPurchaseId}
+                onChange={(e) => {
+                  const id = e.target.value;
+                  setPayPurchaseId(id);
+                  const found = payPurchases.find((p) => p.id === id);
+                  if (found) {
+                    const rem = Number(
+                      found.dueAmount ??
+                        Number(found.totalAmount) -
+                          Number(found.paidAmount || 0)
+                    );
+                    setPayAmount(String(rem));
+                  }
+                }}
+                className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
+              >
+                {payPurchases.map((p) => {
+                  const rem = Number(
+                    p.dueAmount ??
+                      Number(p.totalAmount) - Number(p.paidAmount || 0)
+                  );
+                  return (
+                    <option key={p.id} value={p.id}>
+                      {p.invoiceNumber || `Order #${p.id.slice(0, 8)}`} — Due ৳
+                      {rem.toLocaleString("en-US", {
+                        minimumFractionDigits: 2,
+                      })}
+                    </option>
+                  );
+                })}
+              </select>
+            </label>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="block">
+                <span className="block text-xs font-medium text-zinc-600 mb-1">
+                  Amount (৳)
+                  {maxPayDue !== undefined
+                    ? ` (Max ৳${maxPayDue.toFixed(2)})`
+                    : ""}
+                </span>
+                <input
+                  type="number"
+                  required
+                  min={0.01}
+                  max={maxPayDue}
+                  step="0.01"
+                  value={payAmount}
+                  onChange={(e) => setPayAmount(e.target.value)}
+                  className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm font-semibold tabular-nums outline-none focus:border-[#0D7A47] focus:bg-white"
+                />
+              </label>
+              <label className="block">
+                <span className="block text-xs font-medium text-zinc-600 mb-1">
+                  Payment Method
+                </span>
+                <select
+                  value={payMethod}
+                  onChange={(e) =>
+                    setPayMethod(e.target.value as PaymentMethod)
+                  }
+                  className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
+                >
+                  {SUPPLIER_PAYMENT_METHODS.map((m) => (
+                    <option key={m} value={m}>
+                      {m}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            <label className="block">
+              <span className="block text-xs font-medium text-zinc-600 mb-1">
+                Notes (optional)
+              </span>
+              <input
+                type="text"
+                value={payNotes}
+                onChange={(e) => setPayNotes(e.target.value)}
+                placeholder="Transaction reference"
+                className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
+              />
+            </label>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-zinc-100">
+              <button
+                type="button"
+                onClick={() => setPaySupplier(null)}
+                className="rounded-full px-4 py-2 text-xs font-medium text-zinc-600 hover:bg-zinc-100 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={paying}
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#0D7A47] px-5 py-2 text-xs font-semibold text-white hover:bg-[#096138] disabled:opacity-60 cursor-pointer"
+              >
+                {paying && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                <span>{paying ? "Recording..." : "Record Payment"}</span>
+              </button>
+            </div>
+          </form>
+        )}
+      </AnimatedModal>
+
+      {/* Supplier Purchase & Payment History Modal (GET /suppliers/:id) */}
       <AnimatedModal
         open={Boolean(inspectedSupplier) || inspectLoading}
         onClose={() => setInspectedSupplier(null)}
         title={inspectedSupplier?.name || "Supplier History"}
         subtitle={
           inspectedSupplier
-            ? `${inspectedSupplier.phone} · Recent Purchase Orders`
+            ? `${inspectedSupplier.phone} · Purchases & Payment Ledger`
             : "Loading purchase history..."
         }
         icon={<Building2 className="h-4 w-4" />}
+        maxWidthClass="max-w-xl"
       >
         {inspectLoading ? (
           <p className="py-6 text-center text-sm text-zinc-400">
@@ -562,70 +870,191 @@ export default function SuppliersPage() {
               )}
             </div>
 
-            {/* Recent Purchases */}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <p className="font-semibold text-zinc-700">
-                  Recent Purchases ({inspectedSupplier.purchases?.length ?? 0})
-                </p>
-                <Link
-                  href={`/purchases?supplierId=${inspectedSupplier.id}`}
-                  onClick={() => setInspectedSupplier(null)}
-                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0D7A47] hover:underline"
-                >
-                  <Plus className="h-3 w-3" />
-                  <span>Record Purchase</span>
-                </Link>
-              </div>
-              <div className="space-y-2 max-h-60 overflow-y-auto thin-scrollbar">
-                {!inspectedSupplier.purchases ||
-                inspectedSupplier.purchases.length === 0 ? (
-                  <p className="py-6 text-center text-zinc-400">
-                    No purchase orders recorded with this supplier yet.
-                  </p>
-                ) : (
-                  inspectedSupplier.purchases.map((p) => (
-                    <div
-                      key={p.id}
-                      className="flex items-center justify-between gap-2 rounded-xl bg-[#F8F9FA] px-3.5 py-2.5"
-                    >
-                      <div className="min-w-0">
-                        <p className="font-semibold text-zinc-900 truncate">
-                          {p.invoiceNumber || `Order #${p.id.slice(0, 8)}`}
-                        </p>
-                        <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-zinc-400">
-                          <span className="inline-flex items-center gap-1">
-                            <Calendar className="h-3 w-3" />
-                            {new Date(p.purchaseDate).toLocaleDateString()}
-                          </span>
-                          {(p._count?.items !== undefined || p.items) && (
-                            <span>
-                              {(p._count?.items ?? p.items?.length ?? 0)}{" "}
-                              {(p._count?.items ?? p.items?.length ?? 0) === 1
-                                ? "unit"
-                                : "units"}
-                            </span>
-                          )}
-                          <Link
-                            href={`/purchases?supplierId=${inspectedSupplier.id}`}
-                            onClick={() => setInspectedSupplier(null)}
-                            className="font-mono text-[#0D7A47] hover:underline truncate"
-                          >
-                            ID: {p.id.slice(0, 8)}…
-                          </Link>
-                        </div>
-                      </div>
-                      <span className="font-semibold text-zinc-900 tabular-nums shrink-0">
+            {(() => {
+              const summary = getSupplierSummary(inspectedSupplier);
+              const historyPayments =
+                inspectedSupplier.supplierPayments ??
+                inspectedSupplier.payments ??
+                [];
+              return (
+                <>
+                  <div className="grid grid-cols-3 gap-2.5 text-center tabular-nums">
+                    <div className="rounded-xl bg-[#F8F9FA] p-3">
+                      <p className="text-[10.5px] text-zinc-400">
+                        Total Purchased
+                      </p>
+                      <p className="font-bold text-zinc-900 text-sm mt-0.5">
                         ৳
-                        {Number(p.totalAmount).toLocaleString("en-US", {
+                        {summary.totalPurchased.toLocaleString("en-US", {
                           minimumFractionDigits: 2,
                         })}
-                      </span>
+                      </p>
                     </div>
-                  ))
-                )}
-              </div>
-            </div>
+                    <div className="rounded-xl bg-[#E7F4ED]/60 p-3">
+                      <p className="text-[10.5px] text-zinc-500">Total Paid</p>
+                      <p className="font-bold text-[#0D7A47] text-sm mt-0.5">
+                        ৳
+                        {summary.totalPaid.toLocaleString("en-US", {
+                          minimumFractionDigits: 2,
+                        })}
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-amber-50 p-3">
+                      <p className="text-[10.5px] text-amber-700">Total Due</p>
+                      <p className="font-bold text-amber-600 text-sm mt-0.5">
+                        ৳
+                        {summary.totalDue.toLocaleString("en-US", {
+                          minimumFractionDigits: 2,
+                        })}
+                      </p>
+                    </div>
+                  </div>
+
+                  {summary.totalDue > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => void openPayDueModal(inspectedSupplier)}
+                      className="w-full inline-flex items-center justify-center gap-1.5 rounded-full bg-[#0D7A47] px-4 py-2 text-xs font-semibold text-white hover:bg-[#096138] cursor-pointer"
+                    >
+                      <Wallet className="h-3.5 w-3.5" />
+                      <span>Pay Supplier Due</span>
+                    </button>
+                  )}
+
+                  {/* Recent Purchases */}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <p className="font-semibold text-zinc-700">
+                        Recent Purchases (
+                        {inspectedSupplier.purchases?.length ?? 0})
+                      </p>
+                      <Link
+                        href={`/purchases?supplierId=${inspectedSupplier.id}`}
+                        onClick={() => setInspectedSupplier(null)}
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0D7A47] hover:underline"
+                      >
+                        <Plus className="h-3 w-3" />
+                        <span>Record Purchase</span>
+                      </Link>
+                    </div>
+                    <div className="space-y-2 max-h-48 overflow-y-auto thin-scrollbar">
+                      {!inspectedSupplier.purchases ||
+                      inspectedSupplier.purchases.length === 0 ? (
+                        <p className="py-5 text-center text-zinc-400">
+                          No purchase orders recorded with this supplier yet.
+                        </p>
+                      ) : (
+                        inspectedSupplier.purchases.map((p) => {
+                          const total = Number(p.totalAmount || 0);
+                          const paid = Number(p.paidAmount || 0);
+                          const due = Number(
+                            p.dueAmount ?? Math.max(0, total - paid)
+                          );
+                          const status =
+                            p.status ||
+                            (total > 0 && paid >= total
+                              ? "PAID"
+                              : paid > 0
+                                ? "PARTIAL"
+                                : "UNPAID");
+                          return (
+                            <div
+                              key={p.id}
+                              className="flex items-center justify-between gap-2 rounded-xl bg-[#F8F9FA] px-3.5 py-2.5"
+                            >
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-2">
+                                  <p className="font-semibold text-zinc-900 truncate">
+                                    {p.invoiceNumber ||
+                                      `Order #${p.id.slice(0, 8)}`}
+                                  </p>
+                                  <PurchaseStatusBadge status={status} />
+                                </div>
+                                <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-zinc-400">
+                                  <span className="inline-flex items-center gap-1">
+                                    <Calendar className="h-3 w-3" />
+                                    {new Date(
+                                      p.purchaseDate
+                                    ).toLocaleDateString()}
+                                  </span>
+                                  <span>
+                                    Paid ৳{paid.toFixed(2)} · Due ৳
+                                    {due.toFixed(2)}
+                                  </span>
+                                </div>
+                              </div>
+                              <div className="text-right shrink-0 space-y-1">
+                                <span className="block font-semibold text-zinc-900 tabular-nums">
+                                  ৳
+                                  {total.toLocaleString("en-US", {
+                                    minimumFractionDigits: 2,
+                                  })}
+                                </span>
+                                {due > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void openPayDueModal(
+                                        inspectedSupplier,
+                                        p.id
+                                      )
+                                    }
+                                    className="rounded-full bg-[#E7F4ED] px-2 py-0.5 text-[10px] font-semibold text-[#0D7A47] hover:bg-[#d5ecdf] cursor-pointer"
+                                  >
+                                    Pay Due
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Supplier Payment History */}
+                  <div className="space-y-2 pt-2 border-t border-zinc-100">
+                    <p className="font-semibold text-zinc-700">
+                      Payment History ({historyPayments.length})
+                    </p>
+                    {historyPayments.length === 0 ? (
+                      <p className="py-4 text-center text-zinc-400">
+                        No supplier payments recorded yet.
+                      </p>
+                    ) : (
+                      <div className="space-y-1.5 max-h-40 overflow-y-auto thin-scrollbar">
+                        {historyPayments.map((pay) => (
+                          <div
+                            key={pay.id}
+                            className="flex items-center justify-between rounded-xl bg-[#F7F8FA] px-3 py-2"
+                          >
+                            <div>
+                              <span className="font-semibold text-zinc-800">
+                                {pay.paymentMethod}
+                              </span>
+                              <span className="ml-2 text-zinc-400">
+                                {new Date(pay.paymentDate).toLocaleDateString()}
+                              </span>
+                              {pay.purchase?.invoiceNumber && (
+                                <span className="ml-2 text-zinc-500">
+                                  {pay.purchase.invoiceNumber}
+                                </span>
+                              )}
+                            </div>
+                            <span className="font-semibold text-[#0D7A47] tabular-nums">
+                              ৳
+                              {Number(pay.amount).toLocaleString("en-US", {
+                                minimumFractionDigits: 2,
+                              })}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </>
+              );
+            })()}
           </div>
         ) : null}
       </AnimatedModal>
@@ -663,77 +1092,120 @@ export default function SuppliersPage() {
             No suppliers match your search. Click &apos;Add Supplier&apos; above to create one.
           </div>
         ) : (
-          suppliers.map((sup) => (
-            <div
-              key={sup.id}
-              className="gsap-bento-card bento-card p-5 flex flex-col justify-between gap-4"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-start gap-3 min-w-0">
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#E7F4ED] text-[#0D7A47]">
-                    <Building2 className="h-4 w-4" />
-                  </span>
-                  <div className="space-y-1 min-w-0">
-                    <h3 className="text-[15px] font-semibold text-zinc-900 truncate">
-                      {sup.name}
-                    </h3>
-                    <p className="flex items-center gap-1.5 text-xs text-zinc-500">
-                      <Phone className="h-3 w-3 shrink-0" />
-                      <span className="truncate">{sup.phone}</span>
-                    </p>
-                    {sup.email && (
+          suppliers.map((sup) => {
+            const summary = getSupplierSummary(sup);
+            return (
+              <div
+                key={sup.id}
+                className="gsap-bento-card bento-card p-5 flex flex-col justify-between gap-4"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-start gap-3 min-w-0">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#E7F4ED] text-[#0D7A47]">
+                      <Building2 className="h-4 w-4" />
+                    </span>
+                    <div className="space-y-1 min-w-0">
+                      <h3 className="text-[15px] font-semibold text-zinc-900 truncate">
+                        {sup.name}
+                      </h3>
                       <p className="flex items-center gap-1.5 text-xs text-zinc-500">
-                        <Mail className="h-3 w-3 shrink-0" />
-                        <span className="truncate">{sup.email}</span>
+                        <Phone className="h-3 w-3 shrink-0" />
+                        <span className="truncate">{sup.phone}</span>
                       </p>
-                    )}
-                    {sup.address && (
-                      <p className="flex items-center gap-1.5 text-xs text-zinc-400">
-                        <MapPin className="h-3 w-3 shrink-0" />
-                        <span className="truncate">{sup.address}</span>
-                      </p>
-                    )}
+                      {sup.email && (
+                        <p className="flex items-center gap-1.5 text-xs text-zinc-500">
+                          <Mail className="h-3 w-3 shrink-0" />
+                          <span className="truncate">{sup.email}</span>
+                        </p>
+                      )}
+                      {sup.address && (
+                        <p className="flex items-center gap-1.5 text-xs text-zinc-400">
+                          <MapPin className="h-3 w-3 shrink-0" />
+                          <span className="truncate">{sup.address}</span>
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => openEditModal(sup)}
+                      aria-label={`Edit ${sup.name}`}
+                      className="rounded-full p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-800 transition-colors cursor-pointer"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDeleteTarget(sup)}
+                      aria-label={`Delete ${sup.name}`}
+                      className="rounded-full p-1.5 text-zinc-400 hover:bg-red-50 hover:text-red-600 transition-colors cursor-pointer"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
                   </div>
                 </div>
-                <div className="flex items-center gap-1 shrink-0">
+
+                {/* Supplier Financial Summary */}
+                <div className="grid grid-cols-3 gap-2 rounded-2xl bg-[#F7F8FA] p-2.5 text-center tabular-nums">
+                  <div>
+                    <p className="text-[10px] text-zinc-400">Purchased</p>
+                    <p className="text-[11.5px] font-semibold text-zinc-900 mt-0.5 truncate">
+                      ৳{summary.totalPurchased.toLocaleString("en-US")}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[10px] text-zinc-400">Paid</p>
+                    <p className="text-[11.5px] font-semibold text-[#0D7A47] mt-0.5 truncate">
+                      ৳{summary.totalPaid.toLocaleString("en-US")}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[10px] text-zinc-400">Due</p>
+                    <p
+                      className={`text-[11.5px] font-semibold mt-0.5 truncate ${
+                        summary.totalDue > 0
+                          ? "text-amber-600"
+                          : "text-zinc-400"
+                      }`}
+                    >
+                      ৳{summary.totalDue.toLocaleString("en-US")}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-100 pt-3 text-xs">
                   <button
                     type="button"
-                    onClick={() => openEditModal(sup)}
-                    aria-label={`Edit ${sup.name}`}
-                    className="rounded-full p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-800 transition-colors cursor-pointer"
+                    onClick={() => void handleInspect(sup.id)}
+                    className="inline-flex items-center gap-1 font-semibold text-zinc-700 hover:text-[#0D7A47] cursor-pointer"
                   >
-                    <Pencil className="h-3.5 w-3.5" />
+                    <Eye className="h-3.5 w-3.5" />
+                    <span>History</span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => setDeleteTarget(sup)}
-                    aria-label={`Delete ${sup.name}`}
-                    className="rounded-full p-1.5 text-zinc-400 hover:bg-red-50 hover:text-red-600 transition-colors cursor-pointer"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    {summary.totalDue > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => void openPayDueModal(sup)}
+                        className="inline-flex items-center gap-1 rounded-full bg-[#0D7A47] px-3 py-1 text-[11.5px] font-semibold text-white hover:bg-[#096138] transition-colors cursor-pointer"
+                      >
+                        <Wallet className="h-3 w-3" />
+                        <span>Pay Due</span>
+                      </button>
+                    )}
+                    <Link
+                      href={`/purchases?supplierId=${sup.id}`}
+                      className="inline-flex items-center gap-1 rounded-full bg-[#E7F4ED] px-3 py-1 text-[11.5px] font-semibold text-[#0D7A47] hover:bg-[#d7eee2] transition-colors"
+                    >
+                      <ArrowDownLeft className="h-3.5 w-3.5" />
+                      <span>+ Purchase</span>
+                    </Link>
+                  </div>
                 </div>
               </div>
-
-              <div className="flex items-center justify-between gap-2 border-t border-zinc-100 pt-3 text-xs">
-                <button
-                  type="button"
-                  onClick={() => void handleInspect(sup.id)}
-                  className="inline-flex items-center gap-1 font-semibold text-zinc-700 hover:text-[#0D7A47] cursor-pointer"
-                >
-                  <Eye className="h-3.5 w-3.5" />
-                  <span>History</span>
-                </button>
-                <Link
-                  href={`/purchases?supplierId=${sup.id}`}
-                  className="inline-flex items-center gap-1 rounded-full bg-[#E7F4ED] px-3 py-1 text-[11.5px] font-semibold text-[#0D7A47] hover:bg-[#d7eee2] transition-colors"
-                >
-                  <ArrowDownLeft className="h-3.5 w-3.5" />
-                  <span>+ Purchase</span>
-                </Link>
-              </div>
-            </div>
-          ))
+            );
+          })
         )}
       </div>
       )}

@@ -582,7 +582,7 @@ export function TopNav({
                       .slice(0, 30)
                       .map((u) => ({
                         id: u.id,
-                        sku: u.serialNumber,
+                        sku: `${u.condition} · Qty ${u.quantity ?? 0}`,
                         name: u.product?.name || "Hardware Unit",
                         category: "electronics",
                         deltaPercent: u.condition,

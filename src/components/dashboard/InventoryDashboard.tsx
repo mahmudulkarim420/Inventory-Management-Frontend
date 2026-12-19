@@ -116,13 +116,12 @@ function mapUnitToHistoryItem(u: InventoryUnit): InventoryHistoryItem {
     DAMAGED: "Damaged",
   };
   const dt = new Date(u.createdAt);
-  const qty = Math.max(0, Number(u.quantity ?? 1));
-  const isBatch = u.isSerialized === false;
+  const qty = Math.max(0, Number(u.quantity ?? 0));
   const effectiveQty = qty > 0 ? qty : 1;
   return {
     id: u.id,
-    sku: isBatch ? `BATCH: ${u.serialNumber} (${qty})` : `SN: ${u.serialNumber}`,
-    name: u.product?.name || "Hardware Unit",
+    sku: `${qty} ${qty === 1 ? "unit" : "units"} · ${u.condition}`,
+    name: u.product?.name || "Inventory Item",
     category: "electronics",
     deltaPercent: u.condition === "NEW" ? "+NEW" : "USED",
     date: dt.toLocaleDateString("en-GB", {
@@ -130,7 +129,7 @@ function mapUnitToHistoryItem(u: InventoryUnit): InventoryHistoryItem {
       month: "short",
       year: "numeric",
     }),
-    time: isBatch ? `${u.condition} · ${qty} units` : u.condition,
+    time: `${u.condition} · ${qty} ${qty === 1 ? "unit" : "units"}`,
     status: statusMap[u.status] ?? "In Stock",
     quantity: qty,
     valueUsd: (Number(u.purchasePrice) || 0) * effectiveQty,
@@ -589,6 +588,22 @@ export function InventoryDashboard() {
       ? liveReport.sales.totalCustomerDue
       : periodCustomerDue;
 
+  const supplierDue =
+    liveReport?.purchases.totalSupplierDue !== undefined
+      ? liveReport.purchases.totalSupplierDue
+      : purchases.reduce(
+          (sum, p) =>
+            sum +
+            Number(
+              p.dueAmount ??
+                Math.max(
+                  0,
+                  Number(p.totalAmount || 0) - Number(p.paidAmount || 0)
+                )
+            ),
+          0
+        );
+
   const ownerProfitSecondary = useMemo(() => {
     if (profitLossReport) {
       return `Net Profit ৳${formatBdt(profitLossReport.summary.netProfit)} · Expenses ৳${formatBdt(profitLossReport.summary.totalExpenses)}`;
@@ -682,10 +697,14 @@ export function InventoryDashboard() {
                 />
                 <PendingRestockCard
                   customerDueValue={customerDue}
+                  supplierDueValue={supplierDue}
                   dueInvoiceCount={dueInvoiceCount}
                   suppliers={suppliers}
                   totalSupplierCount={suppliers.length}
                   onInspectDue={() => router.push("/payments")}
+                  onInspectSupplierDue={() =>
+                    router.push("/payments?tab=suppliers")
+                  }
                   onInspectSuppliers={() => router.push("/suppliers")}
                 />
               </div>

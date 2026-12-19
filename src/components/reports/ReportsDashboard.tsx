@@ -191,6 +191,10 @@ export function ReportsDashboard({
       ["All-Time Total Collected (BDT)", summary?.sales.totalCollected ?? 0],
       ["All-Time Customer Due (BDT)", summary?.sales.totalCustomerDue ?? 0],
       [
+        "All-Time Supplier Due (BDT)",
+        summary?.purchases.totalSupplierDue ?? 0,
+      ],
+      [
         "All-Time Purchase Cost (BDT)",
         summary?.purchases.totalPurchaseCost ?? 0,
       ],
@@ -401,6 +405,47 @@ export function ReportsDashboard({
                 · All-time due{" "}
                 {formatCurrency(summary?.sales.totalCustomerDue ?? 0)}
               </p>
+            </div>
+          </div>
+
+          {/* Receivables vs Payables Strip */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-5 print:grid-cols-2 print:gap-3">
+            <div className="gsap-bento-card bento-card p-3.5 sm:p-5 flex items-center justify-between gap-3 print:shadow-none">
+              <div>
+                <p className="text-[11px] sm:text-xs font-medium text-zinc-400">
+                  Total Customer Due (Receivables)
+                </p>
+                <div className="mt-1 text-[19px] sm:text-[24px] font-bold text-[#0D7A47]">
+                  <AnimatedNumber
+                    value={summary?.sales.totalCustomerDue ?? 0}
+                    decimals={2}
+                    prefix="৳"
+                    mutedDecimals
+                  />
+                </div>
+              </div>
+              <span className="rounded-full bg-[#E7F4ED] px-2.5 py-1 text-[10.5px] font-semibold text-[#0D7A47]">
+                Inflow Owed
+              </span>
+            </div>
+
+            <div className="gsap-bento-card bento-card p-3.5 sm:p-5 flex items-center justify-between gap-3 print:shadow-none">
+              <div>
+                <p className="text-[11px] sm:text-xs font-medium text-zinc-400">
+                  Total Supplier Due (Payables)
+                </p>
+                <div className="mt-1 text-[19px] sm:text-[24px] font-bold text-amber-600">
+                  <AnimatedNumber
+                    value={summary?.purchases.totalSupplierDue ?? 0}
+                    decimals={2}
+                    prefix="৳"
+                    mutedDecimals
+                  />
+                </div>
+              </div>
+              <span className="rounded-full bg-amber-50 px-2.5 py-1 text-[10.5px] font-semibold text-amber-700">
+                Outflow Owed
+              </span>
             </div>
           </div>
 

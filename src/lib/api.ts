@@ -317,6 +317,25 @@ async function performRequest<T>(
     } else if (scope) {
       invalidateQueryCache(`${scope}:`);
       invalidateQueryCache("dashboard:");
+      if (scope === "supplier-payments" || scope === "purchases") {
+        invalidateQueryCache("purchases:");
+        invalidateQueryCache("suppliers:");
+        invalidateQueryCache("supplier-payments:");
+        invalidateQueryCache("reports:");
+        if (scope === "purchases") {
+          invalidateQueryCache("inventory:");
+          invalidateQueryCache("products:");
+        }
+      } else if (scope === "payments" || scope === "sales") {
+        invalidateQueryCache("sales:");
+        invalidateQueryCache("customers:");
+        invalidateQueryCache("payments:");
+        invalidateQueryCache("reports:");
+        if (scope === "sales") {
+          invalidateQueryCache("inventory:");
+          invalidateQueryCache("products:");
+        }
+      }
     }
   }
 

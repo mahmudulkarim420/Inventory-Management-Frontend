@@ -685,7 +685,7 @@ export default function CustomersPage() {
               >
                 <Receipt className="h-3.5 w-3.5" />
                 <span>
-                  Purchase &amp; Serial History (
+                  Purchase History (
                   {inspectedCustomer.sales?.length ?? 0})
                 </span>
               </button>
@@ -771,9 +771,6 @@ export default function CustomersPage() {
                             const qty = Math.max(1, Number(item.quantity ?? 1));
                             const unitPrice = Number(item.salePrice || 0);
                             const lineTotal = unitPrice * qty;
-                            const isBatch =
-                              item.inventoryItem?.isSerialized === false ||
-                              qty > 1;
                             return (
                               <div
                                 key={item.id}
@@ -782,16 +779,11 @@ export default function CustomersPage() {
                                 <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                                   <span className="font-medium text-zinc-800 truncate">
                                     {item.inventoryItem?.product?.name ||
-                                      "Hardware Unit"}
+                                      "Inventory Item"}
                                   </span>
-                                  <span className="font-mono font-semibold text-[#0D7A47]">
-                                    {item.inventoryItem?.serialNumber}
+                                  <span className="rounded-full bg-indigo-50 border border-indigo-200/80 px-1.5 py-0.5 text-[9.5px] font-semibold text-indigo-700">
+                                    Qty {qty}
                                   </span>
-                                  {isBatch && (
-                                    <span className="rounded-full bg-indigo-50 border border-indigo-200/80 px-1.5 py-0.5 text-[9.5px] font-semibold text-indigo-700">
-                                      Qty {qty}
-                                    </span>
-                                  )}
                                   {item.inventoryItem?.condition && (
                                     <span
                                       className={`rounded-full px-2 py-0.5 text-[9.5px] font-semibold ${

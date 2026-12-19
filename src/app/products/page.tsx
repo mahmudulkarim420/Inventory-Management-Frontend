@@ -691,17 +691,17 @@ export default function ProductsPage() {
         )}
       </AnimatedModal>
 
-      {/* Product Available Units Inspector Modal */}
+      {/* Product Available Stock Inspector Modal */}
       <AnimatedModal
         open={Boolean(inspectedProduct) || inspectLoading}
         onClose={() => setInspectedProduct(null)}
-        title={inspectedProduct?.name || "Available Serialized Units"}
+        title={inspectedProduct?.name || "Available Stock"}
         subtitle={
           inspectedProduct
             ? `${normalizeCategory(inspectedProduct.category)}${
                 inspectedProduct.brand ? ` · ${inspectedProduct.brand}` : ""
               }${inspectedProduct.model ? ` (${inspectedProduct.model})` : ""}`
-            : "Loading available serialized units..."
+            : "Loading available stock..."
         }
         icon={<Boxes className="h-4 w-4" />}
       >
@@ -718,7 +718,7 @@ export default function ProductsPage() {
             )}
             <div className="flex items-center justify-between gap-2">
               <p className="text-xs font-semibold text-zinc-700">
-                Available Serialized Units (
+                Available Stock Entries (
                 {inspectedProduct.inventoryItems?.length ?? 0})
               </p>
               <Link
@@ -747,8 +747,7 @@ export default function ProductsPage() {
                 </div>
               ) : (
                 inspectedProduct.inventoryItems.map((unit) => {
-                  const isBatch = unit.isSerialized === false;
-                  const qty = Math.max(0, Number(unit.quantity ?? 1));
+                  const qty = Math.max(0, Number(unit.quantity ?? 0));
                   const unitCost = Number(unit.purchasePrice || 0);
                   return (
                     <div
@@ -757,18 +756,6 @@ export default function ProductsPage() {
                     >
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <p className="font-mono font-semibold text-[#0D7A47] truncate">
-                            {isBatch
-                              ? unit.serialNumber
-                              : `SN: ${unit.serialNumber}`}
-                          </p>
-                          {isBatch && (
-                            <span className="rounded-full bg-indigo-50 border border-indigo-200/80 px-2 py-0.5 text-[10px] font-semibold text-indigo-700 tabular-nums">
-                              BATCH • {qty} available
-                            </span>
-                          )}
-                        </div>
-                        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-500">
                           <span
                             className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
                               unit.condition === "NEW"
@@ -778,28 +765,24 @@ export default function ProductsPage() {
                           >
                             {unit.condition}
                           </span>
-                          <span>
-                            {unit.warrantyDays && unit.warrantyDays > 0
-                              ? `${unit.warrantyDays} Days Warranty`
-                              : "No Warranty"}
+                          <span className="rounded-full bg-indigo-50 border border-indigo-200/80 px-2 py-0.5 text-[10px] font-semibold text-indigo-700 tabular-nums">
+                            {qty} available
                           </span>
                         </div>
+                        <p className="mt-1 text-[11px] text-zinc-500 tabular-nums">
+                          Unit Cost: ৳{unitCost.toFixed(2)}
+                        </p>
                       </div>
                       <div className="text-right tabular-nums shrink-0">
                         <span className="font-semibold text-zinc-900">
                           ৳
-                          {unitCost.toLocaleString("en-US", {
+                          {(unitCost * qty).toLocaleString("en-US", {
                             minimumFractionDigits: 2,
                           })}
                         </span>
-                        {isBatch && (
-                          <p className="text-[10.5px] text-zinc-400">
-                            Total ৳
-                            {(unitCost * qty).toLocaleString("en-US", {
-                              minimumFractionDigits: 2,
-                            })}
-                          </p>
-                        )}
+                        <p className="text-[10.5px] text-zinc-400">
+                          Total Value
+                        </p>
                       </div>
                     </div>
                   );

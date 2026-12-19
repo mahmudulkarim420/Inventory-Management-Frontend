@@ -50,13 +50,14 @@ export default function OrdersPage() {
   // Purchase form state
   const [supplierId, setSupplierId] = useState("");
   const [productId, setProductId] = useState("");
-  const [serialNumber, setSerialNumber] = useState("");
+  const [purchaseQty, setPurchaseQty] = useState("1");
   const [condition, setCondition] = useState<ProductCondition>("NEW");
   const [purchasePrice, setPurchasePrice] = useState("100");
 
   // Sale form state
   const [customerId, setCustomerId] = useState("");
-  const [saleSerial, setSaleSerial] = useState("");
+  const [saleItemId, setSaleItemId] = useState("");
+  const [saleQty, setSaleQty] = useState("1");
   const [salePrice, setSalePrice] = useState("150");
   const [paidAmount, setPaidAmount] = useState("150");
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("CASH");
@@ -140,16 +141,16 @@ export default function OrdersPage() {
         items: [
           {
             productId,
-            serialNumber,
+            quantity: Math.max(1, Math.floor(Number(purchaseQty) || 1)),
             condition,
             purchasePrice: Number(purchasePrice),
           },
         ],
       });
       setPurchases((prev) => [res.data, ...prev]);
-      setSerialNumber("");
+      setPurchaseQty("1");
       setShowForm(false);
-      toast.success("Purchase recorded & serialized unit added to stock.");
+      toast.success("Purchase recorded & stock added.");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to create purchase.");
     }
@@ -163,10 +164,17 @@ export default function OrdersPage() {
         discount: 0,
         paidAmount: Number(paidAmount),
         paymentMethod,
-        items: [{ serialNumber: saleSerial, salePrice: Number(salePrice) }],
+        items: [
+          {
+            inventoryItemId: saleItemId,
+            quantity: Math.max(1, Math.floor(Number(saleQty) || 1)),
+            salePrice: Number(salePrice),
+          },
+        ],
       });
       setSales((prev) => [res.data, ...prev]);
-      setSaleSerial("");
+      setSaleItemId("");
+      setSaleQty("1");
       setShowForm(false);
       toast.success(`Sale invoice ${res.data.invoiceNumber} created.`);
     } catch (err) {
@@ -293,15 +301,16 @@ export default function OrdersPage() {
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label className="block text-xs font-medium text-zinc-600 mb-1">
-                Serial Number
+                Quantity
               </label>
               <input
-                type="text"
+                type="number"
                 required
-                minLength={2}
-                value={serialNumber}
-                onChange={(e) => setSerialNumber(e.target.value)}
-                placeholder="SN-9001"
+                min={1}
+                step={1}
+                value={purchaseQty}
+                onChange={(e) => setPurchaseQty(e.target.value)}
+                placeholder="1"
                 className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
               />
             </div>
@@ -380,15 +389,14 @@ export default function OrdersPage() {
             </div>
             <div>
               <label className="block text-xs font-medium text-zinc-600 mb-1">
-                Serial Number
+                Inventory Item ID
               </label>
               <input
                 type="text"
                 required
-                minLength={2}
-                value={saleSerial}
-                onChange={(e) => setSaleSerial(e.target.value)}
-                placeholder="SN-9001"
+                value={saleItemId}
+                onChange={(e) => setSaleItemId(e.target.value)}
+                placeholder="Item ID"
                 className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
               />
             </div>

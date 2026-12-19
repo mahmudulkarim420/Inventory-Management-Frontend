@@ -12,6 +12,7 @@ export type UserRole = "OWNER";
 export type ProductCondition = "NEW" | "USED";
 export type ItemStatus = "AVAILABLE" | "SOLD" | "DAMAGED";
 export type PaymentMethod = "CASH" | "BKASH" | "NAGAD" | "BANK" | "CARD";
+export type PurchasePaymentStatus = "PAID" | "PARTIAL" | "UNPAID";
 
 export interface AuthUser {
   id: string;
@@ -39,13 +40,10 @@ export interface Product {
 
 export interface InventoryUnit {
   id: string;
-  serialNumber: string;
-  isSerialized?: boolean;
-  quantity?: number;
+  quantity: number;
   condition: ProductCondition;
   status: ItemStatus;
   purchasePrice: number | string;
-  warrantyDays?: number | null;
   productId: string;
   product?: Pick<Product, "id" | "name" | "category" | "brand" | "model">;
   purchase?: {
@@ -72,7 +70,10 @@ export interface Supplier {
   email?: string | null;
   address?: string | null;
   createdAt: string;
-  _count?: { purchases?: number };
+  totalPurchased?: number;
+  totalPaid?: number;
+  totalDue?: number;
+  _count?: { purchases?: number; supplierPayments?: number };
 }
 
 export interface Customer {
@@ -98,12 +99,18 @@ export interface PurchaseOrder {
     address?: string | null;
   };
   createdBy?: { id: string; name?: string; role?: UserRole } | null;
-  _count?: { items?: number };
+  _count?: { items?: number; payments?: number };
   totalAmount: number | string;
+  paidAmount: number | string;
+  dueAmount: number | string;
+  status: PurchasePaymentStatus;
   purchaseDate: string;
   notes?: string | null;
   items?: InventoryUnit[];
+  payments?: SupplierPayment[];
 }
+
+export type Purchase = PurchaseOrder;
 
 export interface SaleInvoiceItem {
   id: string;
@@ -152,6 +159,25 @@ export interface PaymentRecord {
   notes?: string | null;
 }
 
+export interface SupplierPayment {
+  id: string;
+  supplierId?: string;
+  supplier?: Pick<Supplier, "id" | "name"> & { phone?: string | null };
+  purchaseId: string;
+  purchase?: Pick<PurchaseOrder, "id" | "invoiceNumber"> & {
+    totalAmount?: number | string;
+    paidAmount?: number | string;
+    dueAmount?: number | string;
+    status?: PurchasePaymentStatus;
+  };
+  amount: number | string;
+  paymentMethod: PaymentMethod;
+  paymentDate: string;
+  notes?: string | null;
+}
+
+export type SupplierPaymentRecord = SupplierPayment;
+
 export interface ExpenseRecord {
   id: string;
   title: string;
@@ -176,6 +202,8 @@ export interface DashboardReportSummary {
   purchases: {
     totalPurchases: number;
     totalPurchaseCost: number;
+    totalPaidToSuppliers?: number;
+    totalSupplierDue?: number;
   };
   stock: {
     totalAvailableUnits: number;
@@ -391,10 +419,8 @@ export const inventoryService = {
     const qs = params.toString() ? `?${params.toString()}` : "";
     return apiFetch<InventoryUnit[]>(`/inventory${qs}`);
   },
-  getBySerial(serialNumber: string) {
-    return apiFetch<InventoryUnit>(
-      `/inventory/serial/${encodeURIComponent(serialNumber)}`
-    );
+  getById(id: string) {
+    return apiFetch<InventoryUnit>(`/inventory/${encodeURIComponent(id)}`);
   },
   updateStatus(id: string, status: "AVAILABLE" | "DAMAGED") {
     return apiFetch<InventoryUnit>(`/inventory/${id}/status`, {
@@ -418,9 +444,13 @@ export const supplierService = {
     return apiFetch<Supplier[]>(`/suppliers${qs}`);
   },
   getById(id: string) {
-    return apiFetch<Supplier & { purchases?: PurchaseOrder[] }>(
-      `/suppliers/${id}`
-    );
+    return apiFetch<
+      Supplier & {
+        purchases?: PurchaseOrder[];
+        payments?: SupplierPayment[];
+        supplierPayments?: SupplierPayment[];
+      }
+    >(`/suppliers/${id}`);
   },
   create(payload: {
     name: string;
@@ -510,6 +540,8 @@ export const customerService = {
 export const purchaseService = {
   getAll(filters?: {
     supplierId?: string;
+    dueOnly?: boolean;
+    status?: PurchasePaymentStatus;
     startDate?: string;
     endDate?: string;
     search?: string;
@@ -518,6 +550,8 @@ export const purchaseService = {
   }) {
     const params = new URLSearchParams();
     if (filters?.supplierId) params.set("supplierId", filters.supplierId);
+    if (filters?.dueOnly) params.set("dueOnly", "true");
+    if (filters?.status) params.set("status", filters.status);
     if (filters?.startDate) params.set("startDate", filters.startDate);
     if (filters?.endDate) params.set("endDate", filters.endDate);
     if (filters?.search) params.set("search", filters.search);
@@ -533,14 +567,13 @@ export const purchaseService = {
     invoiceNumber?: string;
     purchaseDate?: string;
     notes?: string;
+    paidAmount?: number;
+    paymentMethod?: PaymentMethod;
     items: Array<{
       productId: string;
-      serialNumber?: string;
       condition: ProductCondition;
       purchasePrice: number;
-      warrantyDays?: number;
-      isSerialized?: boolean;
-      quantity?: number;
+      quantity: number;
     }>;
   }) {
     return apiFetch<PurchaseOrder>("/purchases", {
@@ -580,7 +613,11 @@ export const saleService = {
     paymentMethod: PaymentMethod;
     saleDate?: string;
     notes?: string;
-    items: Array<{ serialNumber: string; salePrice: number; quantity?: number }>;
+    items: Array<{
+      inventoryItemId: string;
+      salePrice: number;
+      quantity: number;
+    }>;
   }) {
     return apiFetch<SaleInvoice>("/sales", {
       method: "POST",
@@ -621,6 +658,41 @@ export const paymentService = {
         body: JSON.stringify(payload),
       }
     );
+  },
+};
+
+export const supplierPaymentService = {
+  getAll(filters?: {
+    supplierId?: string;
+    purchaseId?: string;
+    paymentMethod?: PaymentMethod;
+    search?: string;
+    page?: number;
+    limit?: number;
+  }) {
+    const params = new URLSearchParams();
+    if (filters?.supplierId) params.set("supplierId", filters.supplierId);
+    if (filters?.purchaseId) params.set("purchaseId", filters.purchaseId);
+    if (filters?.paymentMethod) params.set("paymentMethod", filters.paymentMethod);
+    if (filters?.search) params.set("search", filters.search);
+    appendPagination(params, filters);
+    const qs = params.toString() ? `?${params.toString()}` : "";
+    return apiFetch<SupplierPayment[]>(`/supplier-payments${qs}`);
+  },
+  create(payload: {
+    purchaseId: string;
+    amount: number;
+    paymentMethod: PaymentMethod;
+    paymentDate?: string;
+    notes?: string;
+  }) {
+    return apiFetch<{
+      payment: SupplierPayment;
+      updatedPurchase?: PurchaseOrder;
+    }>("/supplier-payments", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
   },
 };
 

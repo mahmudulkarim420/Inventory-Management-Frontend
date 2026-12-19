@@ -127,11 +127,11 @@ export function InventoryHistoryCard({
             Recent Inventory Units
           </h2>
           <p className="mt-0.5 text-[12px] text-zinc-400">
-            Serialized stock &amp; hardware movements
+            Quantity-based stock movements
           </p>
         </div>
         <CardExpandButton
-          label="View all serialized inventory"
+          label="View all stock inventory"
           onClick={onInspectAll}
         />
       </div>
@@ -142,7 +142,7 @@ export function InventoryHistoryCard({
           <MobileRowsSkeleton count={4} />
         ) : items.length === 0 ? (
           <p className="py-8 text-center text-xs text-zinc-400">
-            No serialized inventory units recorded yet.
+            No inventory items recorded yet.
           </p>
         ) : (
           items.slice(0, 4).map((item) => {
@@ -193,7 +193,7 @@ export function InventoryHistoryCard({
         <table className="w-full min-w-[540px] border-collapse text-left">
           <thead>
             <tr className="text-[11.5px] font-medium text-zinc-400">
-              <th className="pb-3 font-medium">Product &amp; Serial</th>
+              <th className="pb-3 font-medium">Product</th>
               <th className="pb-3 font-medium">Date</th>
               <th className="pb-3 font-medium">Condition / Time</th>
               <th className="pb-3 font-medium">Status</th>
@@ -209,7 +209,7 @@ export function InventoryHistoryCard({
                   colSpan={5}
                   className="py-8 text-center text-xs text-zinc-400"
                 >
-                  No serialized inventory units recorded yet.
+                  No inventory items recorded yet.
                 </td>
               </tr>
             ) : (

@@ -9,19 +9,23 @@ import { CardExpandButton } from "@/components/ui/CardExpandButton";
 
 interface PendingRestockCardProps {
   customerDueValue: number;
+  supplierDueValue?: number;
   dueInvoiceCount: number;
   suppliers?: SupplierProfile[];
   totalSupplierCount?: number;
   onInspectDue?: () => void;
+  onInspectSupplierDue?: () => void;
   onInspectSuppliers?: () => void;
 }
 
 export function PendingRestockCard({
   customerDueValue,
+  supplierDueValue = 0,
   dueInvoiceCount,
   suppliers = [],
   totalSupplierCount,
   onInspectDue,
+  onInspectSupplierDue,
   onInspectSuppliers,
 }: PendingRestockCardProps) {
   const [hoveredSupplierId, setHoveredSupplierId] = useState<string | null>(
@@ -156,6 +160,37 @@ export function PendingRestockCard({
                   dueInvoiceCount === 1 ? "Invoice" : "Invoices"
                 }`}
           </span>
+        </div>
+
+        {/* Supplier Due Summary (Payables) */}
+        <div
+          onClick={(e) => {
+            if (onInspectSupplierDue) {
+              e.stopPropagation();
+              onInspectSupplierDue();
+            }
+          }}
+          className={`mt-3.5 rounded-2xl border border-amber-200/70 bg-amber-50/60 px-3.5 py-2.5 flex items-center justify-between gap-2 ${
+            onInspectSupplierDue ? "cursor-pointer hover:bg-amber-50" : ""
+          }`}
+        >
+          <div>
+            <p className="text-[11px] font-medium text-amber-800">
+              Total Supplier Due
+            </p>
+            <p className="text-[10.5px] text-amber-600/90">
+              Payables owed to vendors
+            </p>
+          </div>
+          <div className="text-[15px] font-bold text-amber-700 tabular-nums">
+            <AnimatedNumber
+              value={supplierDueValue}
+              decimals={2}
+              prefix="৳"
+              mutedDecimals
+              duration={1.0}
+            />
+          </div>
         </div>
       </div>
 

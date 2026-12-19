@@ -19,6 +19,7 @@ import {
   X,
 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
+import { SupplierPaymentsTab } from "@/components/payments/SupplierPaymentsTab";
 import { AnimatedModal } from "@/components/ui/AnimatedModal";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { BackendNotice } from "@/components/ui/BackendNotice";
@@ -82,6 +83,13 @@ function PaymentsPageContent() {
   const toast = useToast();
   const searchParams = useSearchParams();
   const initialCustomerId = searchParams.get("customerId") ?? "";
+  const initialTab =
+    searchParams.get("tab") === "suppliers" ? "suppliers" : "customers";
+  const [activeTab, setActiveTab] = useState<"customers" | "suppliers">(
+    initialTab
+  );
+  const [supplierOpenSignal, setSupplierOpenSignal] = useState(0);
+  const [supplierRefreshSignal, setSupplierRefreshSignal] = useState(0);
 
   // Filters
   const [customerFilter, setCustomerFilter] = useState(initialCustomerId);
@@ -440,13 +448,19 @@ function PaymentsPageContent() {
     <AppShell
       title="Payments"
       titleMuted="Ledger"
-      subtitle="Track customer payments, due collections, and cash/digital payment methods"
+      subtitle="Track customer receivables (inflow) and supplier payables (outflow)"
       inlineActionsOnMobile
       actions={
         <div className="flex items-center gap-1.5 sm:gap-2">
           <button
             type="button"
-            onClick={() => void fetchAll(false)}
+            onClick={() => {
+              if (activeTab === "suppliers") {
+                setSupplierRefreshSignal((n) => n + 1);
+              } else {
+                void fetchAll(false);
+              }
+            }}
             aria-label="Refresh payments"
             title="Refresh payments"
             className="inline-flex shrink-0 h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-full bg-white text-zinc-600 border border-zinc-200/80 hover:bg-zinc-50 cursor-pointer"
@@ -457,15 +471,60 @@ function PaymentsPageContent() {
           </button>
           <button
             type="button"
-            onClick={openRecordModal}
+            onClick={() => {
+              if (activeTab === "suppliers") {
+                setSupplierOpenSignal((n) => n + 1);
+              } else {
+                openRecordModal();
+              }
+            }}
             className="inline-flex shrink-0 items-center gap-1 sm:gap-1.5 rounded-full bg-[#0D7A47] px-3 py-1.5 sm:px-4 sm:py-2 text-[11.5px] sm:text-[13px] font-semibold text-white hover:bg-[#096138] cursor-pointer whitespace-nowrap"
           >
             <Plus className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-            <span>Record Payment</span>
+            <span>
+              {activeTab === "suppliers"
+                ? "Record Supplier Payment"
+                : "Record Payment"}
+            </span>
           </button>
         </div>
       }
     >
+      {/* Two-Tab Toggle: Customer Receivables vs Supplier Payables */}
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="inline-flex rounded-full bg-white border border-zinc-200/80 p-1 shadow-[0_2px_10px_rgba(0,0,0,0.03)]">
+          <button
+            type="button"
+            onClick={() => setActiveTab("customers")}
+            className={`rounded-full px-4 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+              activeTab === "customers"
+                ? "bg-[#0D7A47] text-white"
+                : "text-zinc-600 hover:text-zinc-900"
+            }`}
+          >
+            Customer Payments (Receivables / Inflow)
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("suppliers")}
+            className={`rounded-full px-4 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+              activeTab === "suppliers"
+                ? "bg-[#0D7A47] text-white"
+                : "text-zinc-600 hover:text-zinc-900"
+            }`}
+          >
+            Supplier Payments (Payables / Outflow)
+          </button>
+        </div>
+      </div>
+
+      {activeTab === "suppliers" ? (
+        <SupplierPaymentsTab
+          openSignal={supplierOpenSignal}
+          refreshSignal={supplierRefreshSignal}
+        />
+      ) : (
+        <>
       {error && (
         <BackendNotice
           message={error.msg}
@@ -740,8 +799,6 @@ function PaymentsPageContent() {
                 const qty = Math.max(1, Number(item.quantity ?? 1));
                 const unitPrice = Number(item.salePrice || 0);
                 const lineTotal = unitPrice * qty;
-                const isBatch =
-                  item.inventoryItem?.isSerialized === false || qty > 1;
                 return (
                   <div
                     key={item.id}
@@ -749,28 +806,18 @@ function PaymentsPageContent() {
                   >
                     <div>
                       <p className="font-semibold text-zinc-900">
-                        {item.inventoryItem?.product?.name || "Hardware Unit"}
+                        {item.inventoryItem?.product?.name || "Inventory Item"}
                       </p>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <p className="font-mono text-[11px] text-[#0D7A47]">
-                          {isBatch
-                            ? item.inventoryItem?.serialNumber
-                            : `SN: ${item.inventoryItem?.serialNumber}`}
-                        </p>
-                        {isBatch && (
-                          <span className="rounded-full bg-indigo-50 border border-indigo-200/80 px-1.5 py-0.5 text-[9.5px] font-semibold text-indigo-700">
-                            Qty {qty}
-                          </span>
-                        )}
-                      </div>
+                      <p className="text-[11px] text-zinc-500">
+                        {item.inventoryItem?.condition || "NEW"} · Qty {qty}
+                      </p>
                     </div>
                     <div className="text-right tabular-nums">
                       <span className="font-semibold text-zinc-900 block">
                         ৳{lineTotal.toFixed(2)}
                       </span>
                       <span className="text-[10.5px] text-zinc-500 block">
-                        {qty} × ৳{unitPrice.toFixed(2)} = ৳
-                        {lineTotal.toFixed(2)}
+                        {qty} × ৳{unitPrice.toFixed(2)}
                       </span>
                     </div>
                   </div>
@@ -1126,6 +1173,8 @@ function PaymentsPageContent() {
           />
         )}
       </div>
+        </>
+      )}
     </AppShell>
   );
 }

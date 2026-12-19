@@ -7,9 +7,9 @@ import {
   ArrowLeft,
   Calendar,
   CreditCard,
+  Package,
   Printer,
   Receipt,
-  ShieldCheck,
   UserCheck,
 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
@@ -17,18 +17,6 @@ import { BackendNotice } from "@/components/ui/BackendNotice";
 import { FormCardSkeleton } from "@/components/ui/Skeleton";
 import { ApiError } from "@/lib/api";
 import { SaleInvoice, saleService } from "@/services/backend";
-
-function formatExpiryDate(saleDate: string, warrantyDays?: number | null) {
-  if (!warrantyDays || warrantyDays <= 0) return null;
-  const start = new Date(saleDate);
-  if (Number.isNaN(start.getTime())) return null;
-  const expiry = new Date(start.getTime() + warrantyDays * 86400000);
-  const expired = expiry.getTime() < Date.now();
-  return {
-    label: expiry.toLocaleDateString(),
-    expired,
-  };
-}
 
 function SaleDetailContent() {
   const params = useParams<{ id: string }>();
@@ -75,8 +63,8 @@ function SaleDetailContent() {
       titleMuted="Invoice"
       subtitle={
         sale
-          ? `Invoice ${sale.invoiceNumber} · Warranty & payment verification`
-          : "Invoice lookup & serialized warranty verification"
+          ? `Invoice ${sale.invoiceNumber} · Items, margins & payment summary`
+          : "Invoice lookup & payment summary"
       }
       actions={
         <div className="flex items-center gap-2">
@@ -85,7 +73,7 @@ function SaleDetailContent() {
             className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 bg-white px-3.5 py-2 text-[13px] font-medium text-zinc-700 hover:bg-zinc-50"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            <span>Serial Inventory</span>
+            <span>Stock Inventory</span>
           </Link>
           <Link
             href="/sales"
@@ -170,13 +158,12 @@ function SaleDetailContent() {
               </div>
             </div>
 
-            {/* Sold Serialized Units & Warranty */}
+            {/* Sold Items */}
             <div className="space-y-3">
               <div className="flex items-center gap-2">
-                <ShieldCheck className="h-4 w-4 text-[#0D7A47]" />
+                <Package className="h-4 w-4 text-[#0D7A47]" />
                 <h2 className="text-sm font-semibold text-zinc-900">
-                  Sold Serialized Units &amp; Warranty (
-                  {sale.items?.length ?? 0})
+                  Sold Items ({sale.items?.length ?? 0})
                 </h2>
               </div>
 
@@ -185,11 +172,11 @@ function SaleDetailContent() {
                   const unit = item.inventoryItem;
                   const qty = Math.max(1, Number(item.quantity ?? 1));
                   const unitPrice = Number(item.salePrice || 0);
+                  const unitCost = Number(
+                    item.unitCost ?? unit?.purchasePrice ?? 0
+                  );
                   const lineTotal = unitPrice * qty;
-                  const isBatch = unit?.isSerialized === false || qty > 1;
-                  const warranty = unit
-                    ? formatExpiryDate(sale.saleDate, unit.warrantyDays)
-                    : null;
+                  const estMargin = (unitPrice - unitCost) * qty;
                   return (
                     <div
                       key={item.id}
@@ -197,36 +184,23 @@ function SaleDetailContent() {
                     >
                       <div>
                         <p className="font-semibold text-zinc-900 text-[13px]">
-                          {unit?.product?.name || "Hardware Unit"}
+                          {unit?.product?.name || "Inventory Item"}
                         </p>
-                        <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
-                          <p className="font-mono text-[#0D7A47] font-semibold">
-                            {isBatch
-                              ? unit?.serialNumber || item.inventoryItemId
-                              : `SN: ${unit?.serialNumber || item.inventoryItemId}`}
-                          </p>
-                          {isBatch && (
-                            <span className="rounded-full bg-indigo-50 border border-indigo-200/80 px-2 py-0.5 text-[10px] font-semibold text-indigo-700">
-                              BATCH • Qty {qty}
-                            </span>
-                          )}
-                        </div>
+                        <p className="text-[11px] text-zinc-500 mt-0.5 tabular-nums">
+                          {unit?.condition || "NEW"} · Unit Cost ৳
+                          {unitCost.toFixed(2)}
+                        </p>
                       </div>
                       <div className="flex flex-wrap items-center gap-3">
                         <span
-                          className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                            warranty
-                              ? warranty.expired
-                                ? "bg-red-50 text-red-700"
-                                : "bg-[#E7F4ED] text-[#0D7A47]"
-                              : "bg-zinc-200/70 text-zinc-600"
+                          className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold tabular-nums ${
+                            estMargin >= 0
+                              ? "bg-[#E7F4ED] text-[#0D7A47]"
+                              : "bg-red-50 text-red-700"
                           }`}
                         >
-                          {warranty
-                            ? `${unit?.warrantyDays}d · ${
-                                warranty.expired ? "Expired" : "Expires"
-                              } ${warranty.label}`
-                            : "No Warranty"}
+                          Est. Margin: {estMargin >= 0 ? "+" : ""}৳
+                          {estMargin.toFixed(2)}
                         </span>
                         <div className="text-right tabular-nums">
                           <span className="font-semibold text-zinc-900 text-[13px] block">

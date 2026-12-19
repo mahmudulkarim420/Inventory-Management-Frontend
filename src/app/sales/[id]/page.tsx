@@ -170,7 +170,9 @@ function SaleDetailContent() {
               <div className="space-y-2">
                 {(sale.items || []).map((item) => {
                   const unit = item.inventoryItem;
-                  const qty = Math.max(1, Number(item.quantity ?? 1));
+                  const qty = Number(item.quantity ?? 1);
+                  const unitLabel =
+                    item.unit || unit?.unit || unit?.product?.unit || "PCS";
                   const unitPrice = Number(item.salePrice || 0);
                   const unitCost = Number(
                     item.unitCost ?? unit?.purchasePrice ?? 0
@@ -204,11 +206,18 @@ function SaleDetailContent() {
                         </span>
                         <div className="text-right tabular-nums">
                           <span className="font-semibold text-zinc-900 text-[13px] block">
-                            ৳{lineTotal.toFixed(2)}
+                            ৳
+                            {lineTotal.toLocaleString("en-US", {
+                              minimumFractionDigits: 2,
+                              maximumFractionDigits: 2,
+                            })}
                           </span>
                           <span className="text-[10.5px] text-zinc-500 block">
-                            {qty} × ৳{unitPrice.toFixed(2)} = ৳
-                            {lineTotal.toFixed(2)}
+                            {qty} {unitLabel} × ৳{unitPrice.toFixed(2)} = ৳
+                            {lineTotal.toLocaleString("en-US", {
+                              minimumFractionDigits: 2,
+                              maximumFractionDigits: 2,
+                            })}
                           </span>
                         </div>
                       </div>

@@ -435,8 +435,8 @@ function SalesPageContent() {
   }, [availableUnits, unitSearch]);
 
   const getDraftRowQty = useCallback((item: DraftSaleItem) => {
-    const parsed = Math.floor(Number(item.quantity));
-    return Number.isFinite(parsed) && parsed >= 1 ? parsed : 1;
+    const parsed = Number(item.quantity);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
   }, []);
 
   const draftSubTotal = useMemo(
@@ -496,12 +496,20 @@ function SalesPageContent() {
       if (!itemId || !Number.isFinite(price) || price <= 0) continue;
 
       const unit = availableUnits.find((u) => u.id === itemId);
+      const unitType = unit?.unit || unit?.product?.unit || "PCS";
       const availQty = Math.max(0, Number(unit?.quantity ?? 0));
       const qty = Number(row.quantity);
 
-      if (!Number.isInteger(qty) || qty < 1) {
+      if (unitType === "KG") {
+        if (!Number.isFinite(qty) || qty < 0.001) {
+          toast.error(
+            `Quantity must be at least 0.001 KG for "${unit?.product?.name || "item"}".`
+          );
+          return;
+        }
+      } else if (!Number.isInteger(qty) || qty < 1) {
         toast.error(
-          `Quantity must be a whole number of at least 1 for "${unit?.product?.name || "item"}".`
+          `Quantity must be a whole number of at least 1 PCS for "${unit?.product?.name || "item"}".`
         );
         return;
       }
@@ -509,7 +517,7 @@ function SalesPageContent() {
       const nextRequested = (requestedById.get(itemId) ?? 0) + qty;
       if (nextRequested > availQty) {
         toast.error(
-          `Requested quantity (${nextRequested}) exceeds available stock (${availQty}) for "${unit?.product?.name || "item"}".`
+          `Requested quantity (${nextRequested} ${unitType}) exceeds available stock (${availQty} ${unitType}) for "${unit?.product?.name || "item"}".`
         );
         return;
       }
@@ -832,8 +840,11 @@ function SalesPageContent() {
                 const selectedUnit = availableUnits.find(
                   (u) => u.id === item.inventoryItemId
                 );
+                const unitType =
+                  selectedUnit?.unit || selectedUnit?.product?.unit || "PCS";
+                const isKg = unitType === "KG";
                 const availQty = Math.max(0, Number(selectedUnit?.quantity ?? 0));
-                const rowQty = Math.max(1, Math.floor(Number(item.quantity) || 1));
+                const rowQty = Math.max(0, Number(item.quantity) || 0);
                 const unitCost = Number(selectedUnit?.purchasePrice || 0);
                 const unitSalePrice = Number(item.salePrice) || 0;
                 const lineTotal = unitSalePrice * rowQty;
@@ -847,7 +858,7 @@ function SalesPageContent() {
                     key={idx}
                     className="rounded-2xl bg-[#F7F8FA] p-2.5 border border-zinc-200/60 space-y-2"
                   >
-                    <div className="grid grid-cols-1 sm:grid-cols-[1.5fr_0.55fr_0.85fr_auto] gap-2 items-center">
+                    <div className="grid grid-cols-1 sm:grid-cols-[1.5fr_0.65fr_0.85fr_auto] gap-2 items-center">
                       <select
                         required
                         value={item.inventoryItemId}
@@ -875,29 +886,37 @@ function SalesPageContent() {
                         <option value="">Select available product...</option>
                         {filteredModalUnits.map((u) => {
                           const uQty = Math.max(0, Number(u.quantity ?? 0));
+                          const uLabel = u.unit || u.product?.unit || "PCS";
                           return (
                             <option key={u.id} value={u.id}>
                               {u.product?.name || "Item"} [{u.condition}] ·{" "}
-                              {uQty} avail · Cost ৳{Number(u.purchasePrice)}
+                              {uQty} {uLabel} avail · Cost ৳
+                              {Number(u.purchasePrice)}
                             </option>
                           );
                         })}
                       </select>
 
-                      <div className="min-w-0">
+                      <div className="min-w-0 flex items-center rounded-xl border border-zinc-200 bg-white focus-within:border-[#0D7A47] overflow-hidden">
                         <input
                           type="number"
-                          min={1}
+                          min={isKg ? 0.001 : 1}
                           max={availQty > 0 ? availQty : undefined}
-                          step={1}
+                          step={isKg ? "0.001" : "1"}
                           value={item.quantity}
                           onChange={(e) =>
                             updateDraftItem(idx, { quantity: e.target.value })
                           }
+                          placeholder={isKg ? "1.5" : "1"}
                           aria-label="Sale Quantity"
-                          title={`Quantity (max ${availQty} available)`}
-                          className="w-full rounded-xl border border-zinc-200 bg-white px-2.5 py-2 text-xs font-semibold text-zinc-900 outline-none tabular-nums focus:border-[#0D7A47]"
+                          title={`Quantity (max ${availQty} ${unitType} available)`}
+                          className="min-w-0 flex-1 bg-transparent px-2.5 py-2 text-xs font-semibold text-zinc-900 outline-none tabular-nums"
                         />
+                        {selectedUnit && (
+                          <span className="shrink-0 bg-zinc-100 border-l border-zinc-200 px-2 py-2 text-[10px] font-semibold text-zinc-600">
+                            {unitType}
+                          </span>
+                        )}
                       </div>
 
                       <input
@@ -943,7 +962,7 @@ function SalesPageContent() {
                             {selectedUnit.condition}
                           </span>
                           <span className="rounded-full bg-indigo-50 border border-indigo-200/80 px-2 py-0.5 text-[10px] font-semibold text-indigo-700 tabular-nums">
-                            {availQty} avail
+                            {availQty} {unitType} avail
                           </span>
                           <span className="tabular-nums">
                             Unit Cost: ৳{unitCost.toFixed(2)}
@@ -952,9 +971,13 @@ function SalesPageContent() {
                         {unitSalePrice > 0 && (
                           <div className="flex items-center gap-2 tabular-nums">
                             <span>
-                              {rowQty} × ৳{unitSalePrice.toFixed(2)} ={" "}
+                              {rowQty} {unitType} × ৳{unitSalePrice.toFixed(2)} ={" "}
                               <strong className="text-zinc-800">
-                                ৳{lineTotal.toFixed(2)}
+                                ৳
+                                {lineTotal.toLocaleString("en-US", {
+                                  minimumFractionDigits: 2,
+                                  maximumFractionDigits: 2,
+                                })}
                               </strong>
                             </span>
                             <span
@@ -1245,7 +1268,9 @@ function SalesPageContent() {
               <div className="max-h-52 overflow-y-auto space-y-2 thin-scrollbar">
                 {(inspectedSale.items || []).map((item) => {
                   const unit = item.inventoryItem;
-                  const qty = Math.max(1, Number(item.quantity ?? 1));
+                  const qty = Number(item.quantity ?? 1);
+                  const unitLabel =
+                    item.unit || unit?.unit || unit?.product?.unit || "PCS";
                   const unitPrice = Number(item.salePrice || 0);
                   const lineTotal = unitPrice * qty;
                   const unitCost = Number(
@@ -1281,11 +1306,18 @@ function SalesPageContent() {
                       </div>
                       <div className="text-right tabular-nums shrink-0">
                         <p className="font-semibold text-zinc-900">
-                          ৳{lineTotal.toFixed(2)}
+                          ৳
+                          {lineTotal.toLocaleString("en-US", {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                          })}
                         </p>
                         <p className="text-[10.5px] text-zinc-500">
-                          {qty} × ৳{unitPrice.toFixed(2)} = ৳
-                          {lineTotal.toFixed(2)}
+                          {qty} {unitLabel} × ৳{unitPrice.toFixed(2)} = ৳
+                          {lineTotal.toLocaleString("en-US", {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                          })}
                         </p>
                         <p
                           className={`text-[10.5px] font-medium ${

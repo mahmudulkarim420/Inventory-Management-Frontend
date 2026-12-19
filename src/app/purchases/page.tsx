@@ -425,7 +425,7 @@ function PurchasesPageContent() {
       return;
     }
 
-    const validation = validateDraftPurchaseItems(draftItems);
+    const validation = validateDraftPurchaseItems(draftItems, products);
     if (!validation.valid) {
       toast.error(validation.error || "Please check purchase items.");
       return;
@@ -960,7 +960,8 @@ function PurchasesPageContent() {
               </p>
               <div className="space-y-2 max-h-56 overflow-y-auto thin-scrollbar pr-1">
                 {(inspectedPurchase.items || []).map((unit) => {
-                  const unitQty = Math.max(1, Number(unit.quantity ?? 1));
+                  const unitQty = Number(unit.quantity ?? 0);
+                  const unitLabel = unit.unit || unit.product?.unit || "PCS";
                   const unitCost = Number(unit.purchasePrice || 0);
                   return (
                     <div
@@ -982,7 +983,7 @@ function PurchasesPageContent() {
                             {unit.condition}
                           </span>
                           <span className="text-[11px] text-zinc-500 tabular-nums">
-                            Qty: {unitQty} × ৳{unitCost.toFixed(2)}
+                            {unitQty} {unitLabel} × ৳{unitCost.toFixed(2)}
                           </span>
                         </div>
                       </div>

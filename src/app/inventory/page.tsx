@@ -435,7 +435,7 @@ function InventoryPageContent() {
                 <p className="text-zinc-400">Available Qty</p>
                 <p className="mt-0.5 font-semibold text-[#0D7A47] tabular-nums">
                   {Math.max(0, Number(inspectedUnit.quantity ?? 0))}{" "}
-                  {Number(inspectedUnit.quantity ?? 0) === 1 ? "unit" : "units"}
+                  {inspectedUnit.unit || inspectedUnit.product?.unit || "PCS"}
                 </p>
               </div>
               <div>
@@ -718,6 +718,7 @@ function InventoryPageContent() {
           ) : (
             units.map((unit) => {
               const qty = Math.max(0, Number(unit.quantity ?? 0));
+              const unitLabel = unit.unit || unit.product?.unit || "PCS";
               const unitCost = Number(unit.purchasePrice || 0);
               const totalValue = unitCost * qty;
               return (
@@ -735,8 +736,11 @@ function InventoryPageContent() {
                         {unit.product?.name || unit.productId}
                       </p>
                       <p className="text-[11px] text-zinc-500 mt-0.5 tabular-nums">
-                        Qty: <strong className="text-[#0D7A47]">{qty}</strong> ·{" "}
-                        {unit.condition}
+                        Qty:{" "}
+                        <strong className="text-[#0D7A47]">
+                          {qty} {unitLabel}
+                        </strong>{" "}
+                        · {unit.condition}
                       </p>
                     </button>
                     <div className="flex items-center gap-1.5 shrink-0">
@@ -748,7 +752,7 @@ function InventoryPageContent() {
                           })}
                         </span>
                         <span className="text-[10.5px] text-zinc-500 block">
-                          ৳{unitCost.toFixed(2)} / unit
+                          ৳{unitCost.toFixed(2)} / {unitLabel}
                         </span>
                       </div>
                       <button
@@ -819,6 +823,7 @@ function InventoryPageContent() {
               ) : (
                 units.map((unit) => {
                   const qty = Math.max(0, Number(unit.quantity ?? 0));
+                  const unitLabel = unit.unit || unit.product?.unit || "PCS";
                   const unitCost = Number(unit.purchasePrice || 0);
                   const totalValue = unitCost * qty;
                   return (
@@ -844,7 +849,7 @@ function InventoryPageContent() {
                         <ConditionBadge condition={unit.condition} />
                       </td>
                       <td className="py-3 pr-4 text-right text-[13px] font-semibold text-[#0D7A47] tabular-nums">
-                        {qty}
+                        {qty} {unitLabel}
                       </td>
                       <td className="py-3 pr-4 text-right text-[13px] text-zinc-700 tabular-nums">
                         ৳

@@ -133,7 +133,7 @@ export default function NewPurchasePage() {
       return;
     }
 
-    const validation = validateDraftPurchaseItems(draftItems);
+    const validation = validateDraftPurchaseItems(draftItems, products);
     if (!validation.valid) {
       toast.error(validation.error || "Please check purchase items.");
       return;

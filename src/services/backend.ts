@@ -13,6 +13,7 @@ export type ProductCondition = "NEW" | "USED";
 export type ItemStatus = "AVAILABLE" | "SOLD" | "DAMAGED";
 export type PaymentMethod = "CASH" | "BKASH" | "NAGAD" | "BANK" | "CARD";
 export type PurchasePaymentStatus = "PAID" | "PARTIAL" | "UNPAID";
+export type UnitType = "PCS" | "KG";
 
 export interface AuthUser {
   id: string;
@@ -27,6 +28,7 @@ export interface Product {
   id: string;
   name: string;
   category: string;
+  unit?: UnitType;
   brand?: string | null;
   model?: string | null;
   description?: string | null;
@@ -41,11 +43,12 @@ export interface Product {
 export interface InventoryUnit {
   id: string;
   quantity: number;
+  unit?: UnitType;
   condition: ProductCondition;
   status: ItemStatus;
   purchasePrice: number | string;
   productId: string;
-  product?: Pick<Product, "id" | "name" | "category" | "brand" | "model">;
+  product?: Pick<Product, "id" | "name" | "category" | "brand" | "model" | "unit">;
   purchase?: {
     id: string;
     invoiceNumber?: string | null;
@@ -116,6 +119,7 @@ export interface SaleInvoiceItem {
   id: string;
   inventoryItemId: string;
   quantity?: number;
+  unit?: UnitType;
   unitCost: number | string;
   salePrice: number | string;
   inventoryItem?: InventoryUnit;
@@ -365,6 +369,7 @@ export const productService = {
   create(payload: {
     name: string;
     category: string;
+    unit?: UnitType;
     brand?: string;
     model?: string;
     description?: string;
@@ -379,6 +384,7 @@ export const productService = {
     payload: {
       name?: string;
       category?: string;
+      unit?: UnitType;
       brand?: string;
       model?: string;
       description?: string;

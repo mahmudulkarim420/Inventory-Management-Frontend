@@ -49,6 +49,17 @@ type WhatsAppItemShape = {
   productName?: string | null;
   name?: string | null;
   unit?: string | null;
+  quantity?: number | string | null;
+  qty?: number | string | null;
+  purchasePrice?: number | string | null;
+  salePrice?: number | string | null;
+  unitPrice?: number | string | null;
+  unitCost?: number | string | null;
+  cost?: number | string | null;
+  price?: number | string | null;
+  lineTotal?: number | string | null;
+  total?: number | string | null;
+  subtotal?: number | string | null;
   product?: { name?: string | null; unit?: string | null } | null;
   inventoryItem?: {
     unit?: string | null;
@@ -95,10 +106,16 @@ export function buildSaleInvoiceWhatsAppText(sale: SaleInvoice): string {
     for (const item of sale.items) {
       const shape = item as unknown as WhatsAppItemShape;
       const productName = resolveItemProductName(shape);
-      const qty = Number(item.quantity ?? 1);
+      const qty = Number(shape.quantity ?? shape.qty ?? 1);
       const unit = resolveItemUnit(shape);
-      const unitPrice = Number(item.salePrice || 0);
-      const lineTotal = unitPrice * qty;
+      const rawUnitPrice = Number(
+        shape.salePrice ?? shape.unitPrice ?? shape.price ?? 0
+      );
+      const lineTotal = Number(
+        shape.lineTotal ?? shape.total ?? shape.subtotal ?? rawUnitPrice * qty
+      );
+      const unitPrice =
+        rawUnitPrice > 0 || qty <= 0 ? rawUnitPrice : lineTotal / qty;
       lines.push(
         `• ${productName} — ${qty} ${unit} × ৳${formatBdt(unitPrice)} = ৳${formatBdt(lineTotal)}`
       );
@@ -140,12 +157,22 @@ export function buildPurchaseInvoiceWhatsAppText(
     for (const item of purchase.items) {
       const shape = item as unknown as WhatsAppItemShape;
       const productName = resolveItemProductName(shape);
-      const qty = Number(item.quantity ?? 1);
+      const qty = Number(shape.quantity ?? shape.qty ?? 0);
       const unit = resolveItemUnit(shape);
-      const unitCost = Number(item.purchasePrice || 0);
-      const lineTotal = unitCost * qty;
+      const rawUnitPrice = Number(
+        shape.purchasePrice ??
+          shape.unitPrice ??
+          shape.unitCost ??
+          shape.cost ??
+          0
+      );
+      const lineTotal = Number(
+        shape.lineTotal ?? shape.total ?? shape.subtotal ?? rawUnitPrice * qty
+      );
+      const unitPrice =
+        rawUnitPrice > 0 || qty <= 0 ? rawUnitPrice : lineTotal / qty;
       lines.push(
-        `• ${productName} — ${qty} ${unit} × ৳${formatBdt(unitCost)} = ৳${formatBdt(lineTotal)}`
+        `• ${productName} — ${qty} ${unit} × ৳${formatBdt(unitPrice)} = ৳${formatBdt(lineTotal)}`
       );
     }
   }

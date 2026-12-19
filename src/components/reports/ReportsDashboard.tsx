@@ -32,10 +32,12 @@ import {
 } from "@/services/backend";
 
 function formatCurrency(value: number): string {
-  return `৳${value.toLocaleString("en-US", {
+  const abs = Math.abs(value);
+  const formatted = abs.toLocaleString("en-US", {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
-  })}`;
+  });
+  return value < 0 ? `-৳${formatted}` : `৳${formatted}`;
 }
 
 interface ReportsDashboardProps {
@@ -286,14 +288,31 @@ export function ReportsDashboard({
 
           {/* KPI Row */}
           <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-5 print:grid-cols-2 print:gap-3">
-            <div className="gsap-bento-card rounded-[20px] sm:rounded-[24px] bg-gradient-to-br from-[#0A7843] to-[#086336] p-3.5 sm:p-5 text-white shadow-[0_10px_24px_rgba(13,122,71,0.22)] print:shadow-none print:border print:border-zinc-300 print:text-zinc-900">
-              <p className="text-[11px] sm:text-xs font-medium text-emerald-100/85 print:text-zinc-500">
-                Net Profit
-              </p>
-              <div className="mt-1.5 sm:mt-2 text-[19px] sm:text-[28px] font-bold">
-                <AnimatedNumber value={netProfit} decimals={2} prefix="৳" />
+            <div
+              className={`gsap-bento-card rounded-[20px] sm:rounded-[24px] p-3.5 sm:p-5 text-white print:shadow-none print:border print:border-zinc-300 print:text-zinc-900 ${
+                netProfit < 0
+                  ? "bg-gradient-to-br from-rose-600 to-red-700 shadow-[0_10px_24px_rgba(225,29,72,0.24)]"
+                  : "bg-gradient-to-br from-[#0A7843] to-[#086336] shadow-[0_10px_24px_rgba(13,122,71,0.22)]"
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[11px] sm:text-xs font-medium text-white/90 print:text-zinc-500">
+                  {netProfit < 0 ? "Net Loss" : "Net Profit"}
+                </p>
+                {netProfit < 0 && (
+                  <span className="rounded-full bg-white/20 px-2 py-0.5 text-[10px] font-bold tracking-wide text-white">
+                    LOSS
+                  </span>
+                )}
               </div>
-              <p className="mt-1.5 sm:mt-2 text-[10.5px] sm:text-[11.5px] text-emerald-100/80 print:text-zinc-500">
+              <div className="mt-1.5 sm:mt-2 text-[19px] sm:text-[28px] font-bold">
+                <AnimatedNumber
+                  value={Math.abs(netProfit)}
+                  decimals={2}
+                  prefix={netProfit < 0 ? "-৳" : "৳"}
+                />
+              </div>
+              <p className="mt-1.5 sm:mt-2 text-[10.5px] sm:text-[11.5px] text-white/90 print:text-zinc-500">
                 Net margin: {netMargin.toFixed(1)}% · Gross profit{" "}
                 {formatCurrency(grossProfit)}
               </p>

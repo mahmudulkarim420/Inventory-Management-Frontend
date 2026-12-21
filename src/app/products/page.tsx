@@ -7,13 +7,10 @@ import {
   ArrowUpRight,
   Boxes,
   Eye,
-  LayoutGrid,
-  List,
   Loader2,
   PackagePlus,
   Pencil,
   RefreshCw,
-  Tag,
   Trash2,
 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
@@ -27,12 +24,12 @@ import {
   resolvePaginatedList,
 } from "@/components/ui/PaginationControls";
 import {
-  CardGridSkeleton,
   MobileRowsSkeleton,
   TableRowsSkeleton,
 } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/ToastProvider";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
+import { compareProductsNaturally } from "@/lib/productSort";
 import {
   ApiError,
   buildQueryCacheKey,
@@ -100,8 +97,11 @@ export default function ProductsPage() {
     Record<string, number>
   >(() => initialCache?.avgCostByProduct ?? {});
   const [selectedCategory, setSelectedCategory] = useState<string>("ALL");
-  const [viewMode, setViewMode] = useState<"grid" | "table">("grid");
   const [query, setQuery] = useState("");
+  const sortedProducts = useMemo(
+    () => [...products].sort(compareProductsNaturally),
+    [products]
+  );
   const debouncedQuery = useDebouncedValue(query.trim(), 250);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -535,35 +535,6 @@ export default function ProductsPage() {
             placeholder="Search name or category..."
             className="min-w-0 flex-1 sm:max-w-xs py-1.5 sm:py-2"
           />
-
-          <div className="flex shrink-0 items-center gap-1 rounded-full bg-[#F5F6F8] p-1 border border-zinc-200/70">
-            <button
-              type="button"
-              onClick={() => setViewMode("grid")}
-              aria-label="Grid cards view"
-              className={`inline-flex items-center gap-1 rounded-full px-2.5 sm:px-3 py-1 text-[11px] sm:text-xs font-medium transition-colors cursor-pointer ${
-                viewMode === "grid"
-                  ? "bg-[#0D7A47] text-white"
-                  : "text-zinc-500 hover:text-zinc-900"
-              }`}
-            >
-              <LayoutGrid className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Grid</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode("table")}
-              aria-label="Compact table view"
-              className={`inline-flex items-center gap-1 rounded-full px-2.5 sm:px-3 py-1 text-[11px] sm:text-xs font-medium transition-colors cursor-pointer ${
-                viewMode === "table"
-                  ? "bg-[#0D7A47] text-white"
-                  : "text-zinc-500 hover:text-zinc-900"
-              }`}
-            >
-              <List className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Table</span>
-            </button>
-          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
@@ -835,140 +806,18 @@ export default function ProductsPage() {
         ) : null}
       </AnimatedModal>
 
-      {/* Catalog Display (Grid Cards or Compact Table) */}
-      {viewMode === "grid" ? (
-        loading && products.length === 0 ? (
-          <CardGridSkeleton count={6} />
-        ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          {products.length === 0 ? (
-            <div className="gsap-bento-card bento-card p-8 col-span-full text-center text-sm text-zinc-400">
-              No products match your filter.
-            </div>
-          ) : (
-            products.map((prod) => {
-              const totalAvail = prod.stock?.totalAvailable ?? 0;
-              const isOutOfStock = totalAvail === 0;
-              const unitLabel = prod.unit || "PCS";
-              const avgCost = Number(
-                prod.avgCost ??
-                  prod.averageCost ??
-                  prod.stock?.avgCost ??
-                  prod.stock?.averageCost ??
-                  avgCostByProduct[prod.id] ??
-                  0
-              );
-              const totalStockValue = Number(
-                prod.stock?.totalValue ?? avgCost * totalAvail
-              );
-              return (
-                <div
-                  key={prod.id}
-                  className={`gsap-bento-card bento-card p-5 flex flex-col justify-between gap-4 ${
-                    isOutOfStock ? "border-amber-200/80" : ""
-                  }`}
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-start gap-3 min-w-0">
-                      <span
-                        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
-                          isOutOfStock
-                            ? "bg-amber-50 text-amber-600"
-                            : "bg-[#E7F4ED] text-[#0D7A47]"
-                        }`}
-                      >
-                        <Tag className="h-4 w-4" />
-                      </span>
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <h3 className="text-[15px] font-semibold text-zinc-900 truncate">
-                            {prod.name}
-                          </h3>
-                          {isOutOfStock && (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200/80 px-2 py-0.5 text-[10px] font-semibold text-amber-700">
-                              <AlertTriangle className="h-2.5 w-2.5" />
-                              Out of Stock
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-xs text-zinc-500 mt-0.5 truncate">
-                          {normalizeCategory(prod.category)} · {unitLabel}
-                        </p>
-                        {prod.description && (
-                          <p className="text-[11.5px] text-zinc-400 mt-1 line-clamp-2">
-                            {prod.description}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => openEditModal(prod)}
-                        aria-label={`Edit ${prod.name}`}
-                        className="rounded-full p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-800 transition-colors cursor-pointer"
-                      >
-                        <Pencil className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setDeleteTarget(prod)}
-                        aria-label={`Delete ${prod.name}`}
-                        className="rounded-full p-1.5 text-zinc-400 hover:bg-red-50 hover:text-red-600 transition-colors cursor-pointer"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-between gap-2 border-t border-zinc-100 pt-3 text-xs">
-                    <div className="flex flex-wrap items-center gap-2 tabular-nums">
-                      <span
-                        className={`font-semibold ${
-                          isOutOfStock ? "text-amber-700" : "text-zinc-900"
-                        }`}
-                      >
-                        {totalAvail} {unitLabel}
-                      </span>
-                      <span className="rounded-full bg-[#F5F6F8] px-2 py-0.5 text-[10.5px] font-medium text-zinc-600">
-                        Avg Cost: ৳{avgCost.toFixed(2)}
-                      </span>
-                      <span className="text-[11px] font-semibold text-[#0D7A47]">
-                        Val: ৳
-                        {totalStockValue.toLocaleString("en-US", {
-                          minimumFractionDigits: 2,
-                          maximumFractionDigits: 2,
-                        })}
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => void handleInspectProduct(prod.id)}
-                      className="inline-flex shrink-0 items-center gap-1 font-semibold text-[#0D7A47] hover:underline cursor-pointer"
-                    >
-                      <Eye className="h-3.5 w-3.5" />
-                      <span>Units</span>
-                    </button>
-                  </div>
-                </div>
-              );
-            })
-          )}
-        </div>
-        )
-      ) : (
-        <div className="gsap-bento-card bento-card p-4 sm:p-6 min-w-0">
+      {/* Catalog Display (Table View) */}
+      <div className="gsap-bento-card bento-card p-4 sm:p-6 min-w-0">
           {/* Mobile Compact Table Rows (< sm) */}
           <div className="sm:hidden divide-y divide-zinc-100">
             {loading ? (
               <MobileRowsSkeleton count={5} />
-            ) : products.length === 0 ? (
+            ) : sortedProducts.length === 0 ? (
               <p className="py-8 text-center text-sm text-zinc-400">
                 No products match your filter.
               </p>
             ) : (
-              products.map((prod) => {
+              sortedProducts.map((prod) => {
                 const totalAvail = prod.stock?.totalAvailable ?? 0;
                 const isOutOfStock = totalAvail === 0;
                 const unitLabel = prod.unit || "PCS";
@@ -1067,6 +916,7 @@ export default function ProductsPage() {
             <table className="w-full min-w-[680px] text-left border-collapse">
               <thead>
                 <tr className="text-[11.5px] font-medium text-zinc-400 border-b border-zinc-100">
+                  <th className="pb-3 pr-2 w-10 text-center">SL</th>
                   <th className="pb-3">Product</th>
                   <th className="pb-3">Category</th>
                   <th className="pb-3">Unit</th>
@@ -1078,18 +928,19 @@ export default function ProductsPage() {
               </thead>
               <tbody className="divide-y divide-zinc-100">
                 {loading ? (
-                  <TableRowsSkeleton rows={6} cols={7} />
-                ) : products.length === 0 ? (
+                  <TableRowsSkeleton rows={6} cols={8} />
+                ) : sortedProducts.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={7}
+                      colSpan={8}
                       className="py-8 text-center text-sm text-zinc-400"
                     >
                       No products match your filter.
                     </td>
                   </tr>
                 ) : (
-                  products.map((prod) => {
+                  sortedProducts.map((prod, idx) => {
+                    const sl = (page - 1) * pageSize + idx + 1;
                     const totalAvail = prod.stock?.totalAvailable ?? 0;
                     const isOutOfStock = totalAvail === 0;
                     const unitLabel = prod.unit || "PCS";
@@ -1106,6 +957,9 @@ export default function ProductsPage() {
                     );
                     return (
                       <tr key={prod.id} className="hover:bg-zinc-50/70">
+                        <td className="py-3 pr-2 text-center font-medium text-zinc-400 tabular-nums">
+                          {sl}
+                        </td>
                         <td className="py-3 pr-4">
                           <p className="text-[13px] font-semibold text-zinc-900">
                             {prod.name}
@@ -1185,8 +1039,7 @@ export default function ProductsPage() {
               </tbody>
             </table>
           </div>
-        </div>
-      )}
+      </div>
 
       {!loading && meta.total > 0 && (
         <div className="bento-card px-4 sm:px-6 pb-4">

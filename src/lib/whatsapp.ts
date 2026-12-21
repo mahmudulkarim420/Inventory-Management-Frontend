@@ -206,6 +206,54 @@ export function buildPurchaseInvoiceWhatsAppText(
   return lines.join("\n");
 }
 
+export interface PartyAccountSummary {
+  name: string;
+  phone?: string | null;
+  totalBills?: number;
+  totalPurchased?: number;
+  totalPaid?: number;
+  totalDue?: number;
+}
+
+function buildPartySummaryWhatsAppText(
+  roleLabel: "Supplier" | "Customer",
+  party: PartyAccountSummary
+): string {
+  const totalAmount = Number(party.totalPurchased || 0);
+  const totalDue = Number(party.totalDue || 0);
+  const totalPaid =
+    party.totalPaid !== undefined
+      ? Number(party.totalPaid)
+      : Math.max(0, totalAmount - totalDue);
+  const totalBills = Number(party.totalBills ?? 0);
+
+  return [
+    "*AKE Enterprise*",
+    `*Account Summary (${roleLabel})*`,
+    `*Name:* ${party.name || roleLabel}`,
+    `*Phone:* ${party.phone || "N/A"}`,
+    "",
+    `*Total Bills:* ${totalBills}`,
+    `*Total Amount:* ৳${formatBdt(totalAmount)}`,
+    `*Total Paid:* ৳${formatBdt(totalPaid)}`,
+    `*Total Due:* ৳${formatBdt(totalDue)}`,
+    "",
+    "Thank you for doing business with us!",
+  ].join("\n");
+}
+
+export function buildSupplierSummaryWhatsAppText(
+  supplier: PartyAccountSummary
+): string {
+  return buildPartySummaryWhatsAppText("Supplier", supplier);
+}
+
+export function buildCustomerSummaryWhatsAppText(
+  customer: PartyAccountSummary
+): string {
+  return buildPartySummaryWhatsAppText("Customer", customer);
+}
+
 export function openWhatsAppShare(
   phone: string | undefined | null,
   message: string

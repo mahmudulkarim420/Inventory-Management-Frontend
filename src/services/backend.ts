@@ -672,6 +672,22 @@ export const paymentService = {
       }
     );
   },
+  createBulk(payload: {
+    customerId: string;
+    amount: number;
+    paymentMethod: PaymentMethod;
+    paymentDate?: string;
+    notes?: string;
+  }) {
+    return apiFetch<{
+      payments?: PaymentRecord[];
+      allocatedCount?: number;
+      remainingTotalDue?: number;
+    }>("/payments/bulk", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
 };
 
 export const supplierPaymentService = {
@@ -707,6 +723,22 @@ export const supplierPaymentService = {
       payment: SupplierPayment;
       updatedPurchase?: PurchaseOrder;
     }>("/supplier-payments", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+  createBulk(payload: {
+    supplierId: string;
+    amount: number;
+    paymentMethod: PaymentMethod;
+    paymentDate?: string;
+    notes?: string;
+  }) {
+    return apiFetch<{
+      payments?: SupplierPayment[];
+      allocatedCount?: number;
+      remainingTotalDue?: number;
+    }>("/supplier-payments/bulk", {
       method: "POST",
       body: JSON.stringify(payload),
     });

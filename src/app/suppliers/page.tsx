@@ -11,6 +11,7 @@ import {
   Loader2,
   Mail,
   MapPin,
+  MessageCircle,
   Pencil,
   Phone,
   Plus,
@@ -32,6 +33,10 @@ import {
 import { CardGridSkeleton } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/ToastProvider";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
+import {
+  buildSupplierSummaryWhatsAppText,
+  openWhatsAppShare,
+} from "@/lib/whatsapp";
 import {
   ApiError,
   buildQueryCacheKey,
@@ -360,14 +365,27 @@ export default function SuppliersPage() {
         (p) => Number(p.dueAmount ?? Number(p.totalAmount) - Number(p.paidAmount || 0)) > 0
       );
       setPayPurchases(dueList);
-      const chosen =
-        dueList.find((p) => p.id === preselectPurchaseId) || dueList[0];
-      if (chosen) {
-        setPayPurchaseId(chosen.id);
-        const rem = Number(
-          chosen.dueAmount ?? Number(chosen.totalAmount) - Number(chosen.paidAmount || 0)
+      if (preselectPurchaseId) {
+        const chosen = dueList.find((p) => p.id === preselectPurchaseId) || dueList[0];
+        if (chosen) {
+          setPayPurchaseId(chosen.id);
+          const rem = Number(
+            chosen.dueAmount ?? Number(chosen.totalAmount) - Number(chosen.paidAmount || 0)
+          );
+          setPayAmount(String(rem));
+        }
+      } else if (dueList.length > 0) {
+        const total = dueList.reduce(
+          (sum, p) =>
+            sum +
+            Number(
+              p.dueAmount ??
+                Math.max(0, Number(p.totalAmount) - Number(p.paidAmount || 0))
+            ),
+          0
         );
-        setPayAmount(String(rem));
+        setPayPurchaseId("__ALL_FIFO__");
+        setPayAmount(String(total));
       }
     } catch (err) {
       toast.error(
@@ -378,14 +396,31 @@ export default function SuppliersPage() {
     }
   };
 
+  const isBulkPayFifo = payPurchaseId === "__ALL_FIFO__";
+  const combinedPayDue = useMemo(
+    () =>
+      payPurchases.reduce(
+        (sum, p) =>
+          sum +
+          Number(
+            p.dueAmount ??
+              Math.max(0, Number(p.totalAmount) - Number(p.paidAmount || 0))
+          ),
+        0
+      ),
+    [payPurchases]
+  );
+
   const selectedPayPurchase = payPurchases.find((p) => p.id === payPurchaseId);
-  const maxPayDue = selectedPayPurchase
-    ? Number(
-        selectedPayPurchase.dueAmount ??
-          Number(selectedPayPurchase.totalAmount) -
-            Number(selectedPayPurchase.paidAmount || 0)
-      )
-    : undefined;
+  const maxPayDue = isBulkPayFifo
+    ? combinedPayDue
+    : selectedPayPurchase
+      ? Number(
+          selectedPayPurchase.dueAmount ??
+            Number(selectedPayPurchase.totalAmount) -
+              Number(selectedPayPurchase.paidAmount || 0)
+        )
+      : undefined;
 
   const handlePayDueSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -402,17 +437,30 @@ export default function SuppliersPage() {
     payLockRef.current = true;
     setPaying(true);
     try {
-      await supplierPaymentService.create({
-        purchaseId: payPurchaseId,
-        amount: amt,
-        paymentMethod: payMethod,
-        notes: payNotes.trim() || undefined,
-      });
+      if (isBulkPayFifo && paySupplier) {
+        await supplierPaymentService.createBulk({
+          supplierId: paySupplier.id,
+          amount: amt,
+          paymentMethod: payMethod,
+          notes: payNotes.trim() || undefined,
+        });
+      } else {
+        await supplierPaymentService.create({
+          purchaseId: payPurchaseId,
+          amount: amt,
+          paymentMethod: payMethod,
+          notes: payNotes.trim() || undefined,
+        });
+      }
       toast.success(
         `Recorded payment of ৳${amt.toLocaleString("en-US", { minimumFractionDigits: 2 })}.`
       );
       const supId = paySupplier?.id;
       setPaySupplier(null);
+      invalidateQueryCache("suppliers:");
+      invalidateQueryCache("supplier-payments:");
+      invalidateQueryCache("purchases:");
+      invalidateQueryCache("dashboard:");
       if (inspectedSupplier && supId === inspectedSupplier.id) {
         void handleInspect(supId);
       }
@@ -723,9 +771,22 @@ export default function SuppliersPage() {
           </p>
         ) : (
           <form onSubmit={handlePayDueSubmit} className="space-y-4">
+            <div className="rounded-xl bg-amber-50/80 border border-amber-200/80 px-3 py-2 text-xs flex items-center justify-between">
+              <span className="text-amber-800 font-medium">
+                {payPurchases.length} unpaid{" "}
+                {payPurchases.length === 1 ? "bill" : "bills"}
+              </span>
+              <span className="font-bold text-amber-700 tabular-nums">
+                Total Due: ৳
+                {combinedPayDue.toLocaleString("en-US", {
+                  minimumFractionDigits: 2,
+                })}
+              </span>
+            </div>
+
             <label className="block">
               <span className="block text-xs font-medium text-zinc-600 mb-1">
-                Purchase Order
+                Invoice / Allocation Mode
               </span>
               <select
                 required
@@ -733,18 +794,25 @@ export default function SuppliersPage() {
                 onChange={(e) => {
                   const id = e.target.value;
                   setPayPurchaseId(id);
-                  const found = payPurchases.find((p) => p.id === id);
-                  if (found) {
-                    const rem = Number(
-                      found.dueAmount ??
-                        Number(found.totalAmount) -
-                          Number(found.paidAmount || 0)
-                    );
-                    setPayAmount(String(rem));
+                  if (id === "__ALL_FIFO__") {
+                    setPayAmount(String(combinedPayDue));
+                  } else {
+                    const found = payPurchases.find((p) => p.id === id);
+                    if (found) {
+                      const rem = Number(
+                        found.dueAmount ??
+                          Number(found.totalAmount) -
+                            Number(found.paidAmount || 0)
+                      );
+                      setPayAmount(String(rem));
+                    }
                   }
                 }}
                 className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
               >
+                <option value="__ALL_FIFO__">
+                  All Unpaid Bills (Total Due — Auto FIFO)
+                </option>
                 {payPurchases.map((p) => {
                   const rem = Number(
                     p.dueAmount ??
@@ -800,6 +868,21 @@ export default function SuppliersPage() {
                 </select>
               </label>
             </div>
+
+            {maxPayDue !== undefined && Number(payAmount) > 0 && (
+              <div className="rounded-xl bg-[#F4FBF7] border border-emerald-200/70 px-3 py-2 text-xs text-[#0D7A47] font-medium tabular-nums">
+                Paying ৳
+                {Number(payAmount).toLocaleString("en-US", {
+                  minimumFractionDigits: 2,
+                })}{" "}
+                → {isBulkPayFifo ? "Remaining Total Due" : "Remaining Order Due"}:
+                ৳
+                {Math.max(0, maxPayDue - Number(payAmount)).toLocaleString(
+                  "en-US",
+                  { minimumFractionDigits: 2 }
+                )}
+              </div>
+            )}
 
             <label className="block">
               <span className="block text-xs font-medium text-zinc-600 mb-1">
@@ -1185,6 +1268,31 @@ export default function SuppliersPage() {
                     <span>History</span>
                   </button>
                   <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const billCount =
+                          sup._count?.purchases ??
+                          purchases.filter((p) => p.supplierId === sup.id)
+                            .length;
+                        openWhatsAppShare(
+                          sup.phone,
+                          buildSupplierSummaryWhatsAppText({
+                            name: sup.name,
+                            phone: sup.phone,
+                            totalBills: billCount,
+                            totalPurchased: summary.totalPurchased,
+                            totalPaid: summary.totalPaid,
+                            totalDue: summary.totalDue,
+                          })
+                        );
+                      }}
+                      title="Share Total Summary on WhatsApp"
+                      aria-label={`Share ${sup.name} summary on WhatsApp`}
+                      className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-emerald-200 bg-emerald-50 text-emerald-600 hover:bg-emerald-100 hover:text-emerald-700 transition-colors cursor-pointer"
+                    >
+                      <MessageCircle className="h-3.5 w-3.5" />
+                    </button>
                     {summary.totalDue > 0 && (
                       <button
                         type="button"

@@ -12,6 +12,7 @@ import {
   Loader2,
   Mail,
   MapPin,
+  MessageCircle,
   Pencil,
   Phone,
   Plus,
@@ -33,6 +34,10 @@ import {
 import { CardGridSkeleton } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/ToastProvider";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
+import {
+  buildCustomerSummaryWhatsAppText,
+  openWhatsAppShare,
+} from "@/lib/whatsapp";
 import {
   ApiError,
   buildQueryCacheKey,
@@ -980,14 +985,37 @@ export default function CustomersPage() {
                   <span className="text-zinc-400">
                     Added {new Date(c.createdAt).toLocaleDateString()}
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => void handleInspect(c.id)}
-                    className="inline-flex items-center gap-1 font-semibold text-[#0D7A47] hover:underline cursor-pointer"
-                  >
-                    <Eye className="h-3.5 w-3.5" />
-                    <span>Invoices</span>
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        openWhatsAppShare(
+                          c.phone,
+                          buildCustomerSummaryWhatsAppText({
+                            name: c.name,
+                            phone: c.phone,
+                            totalBills: c._count?.sales ?? 0,
+                            totalPurchased,
+                            totalPaid: Math.max(0, totalPurchased - totalDue),
+                            totalDue,
+                          })
+                        )
+                      }
+                      title="Share Total Summary on WhatsApp"
+                      aria-label={`Share ${c.name} summary on WhatsApp`}
+                      className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-emerald-200 bg-emerald-50 text-emerald-600 hover:bg-emerald-100 hover:text-emerald-700 transition-colors cursor-pointer"
+                    >
+                      <MessageCircle className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleInspect(c.id)}
+                      className="inline-flex items-center gap-1 font-semibold text-[#0D7A47] hover:underline cursor-pointer"
+                    >
+                      <Eye className="h-3.5 w-3.5" />
+                      <span>Invoices</span>
+                    </button>
+                  </div>
                 </div>
               </div>
             );

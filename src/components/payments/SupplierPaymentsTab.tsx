@@ -238,11 +238,19 @@ export function SupplierPaymentsTab({
         setPurchaseId(preselectPurchase.id);
         setAmount(String(getPurchaseDue(preselectPurchase)));
       } else {
-        setModalSupplierId(supplierFilter || "");
-        const candidates = supplierFilter
-          ? duePurchases.filter((p) => p.supplierId === supplierFilter)
+        const targetSup = supplierFilter || "";
+        setModalSupplierId(targetSup);
+        const candidates = targetSup
+          ? duePurchases.filter((p) => p.supplierId === targetSup)
           : duePurchases;
-        if (candidates.length === 1) {
+        if (targetSup && candidates.length > 0) {
+          const total = candidates.reduce(
+            (sum, p) => sum + getPurchaseDue(p),
+            0
+          );
+          setPurchaseId("__ALL_FIFO__");
+          setAmount(String(total));
+        } else if (candidates.length === 1) {
           setPurchaseId(candidates[0].id);
           setAmount(String(getPurchaseDue(candidates[0])));
         } else {
@@ -331,21 +339,30 @@ export function SupplierPaymentsTab({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openSignal]);
 
+  const ALL_UNPAID_FIFO = "__ALL_FIFO__";
   const modalDuePurchases = useMemo(() => {
     if (!modalSupplierId) return duePurchases;
     return duePurchases.filter((p) => p.supplierId === modalSupplierId);
   }, [duePurchases, modalSupplierId]);
 
+  const isBulkFifo = Boolean(modalSupplierId) && purchaseId === ALL_UNPAID_FIFO;
+  const combinedSupplierDue = useMemo(
+    () => modalDuePurchases.reduce((sum, p) => sum + getPurchaseDue(p), 0),
+    [modalDuePurchases]
+  );
+
   const selectedPurchase = duePurchases.find((p) => p.id === purchaseId);
-  const maxDue = selectedPurchase
-    ? getPurchaseDue(selectedPurchase)
-    : undefined;
+  const maxDue = isBulkFifo
+    ? combinedSupplierDue
+    : selectedPurchase
+      ? getPurchaseDue(selectedPurchase)
+      : undefined;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (submitLockRef.current || submitting) return;
     if (!purchaseId) {
-      toast.error("Please select an unpaid or partial purchase order.");
+      toast.error("Please select a purchase order or All Unpaid Bills mode.");
       return;
     }
     const amt = Number(amount);
@@ -363,15 +380,27 @@ export function SupplierPaymentsTab({
     submitLockRef.current = true;
     setSubmitting(true);
     try {
-      await supplierPaymentService.create({
-        purchaseId,
-        amount: amt,
-        paymentMethod,
-        paymentDate: paymentDate
-          ? new Date(`${paymentDate}T12:00:00.000Z`).toISOString()
-          : undefined,
-        notes: notes.trim() || undefined,
-      });
+      if (isBulkFifo && modalSupplierId) {
+        await supplierPaymentService.createBulk({
+          supplierId: modalSupplierId,
+          amount: amt,
+          paymentMethod,
+          paymentDate: paymentDate
+            ? new Date(`${paymentDate}T12:00:00.000Z`).toISOString()
+            : undefined,
+          notes: notes.trim() || undefined,
+        });
+      } else {
+        await supplierPaymentService.create({
+          purchaseId,
+          amount: amt,
+          paymentMethod,
+          paymentDate: paymentDate
+            ? new Date(`${paymentDate}T12:00:00.000Z`).toISOString()
+            : undefined,
+          notes: notes.trim() || undefined,
+        });
+      }
       toast.success(
         `Recorded supplier payment of ৳${amt.toLocaleString("en-US", { minimumFractionDigits: 2 })}.`
       );
@@ -381,6 +410,9 @@ export function SupplierPaymentsTab({
       setMethodFilter("ALL");
       setDateRange({ startDate: "", endDate: "" });
       invalidateQueryCache("supplier-payments:");
+      invalidateQueryCache("purchases:");
+      invalidateQueryCache("suppliers:");
+      invalidateQueryCache("dashboard:");
       setShowForm(false);
       void fetchAll(true);
     } catch (err) {
@@ -543,7 +575,14 @@ export function SupplierPaymentsTab({
                 const matches = nextSup
                   ? duePurchases.filter((p) => p.supplierId === nextSup)
                   : duePurchases;
-                if (matches.length === 1) {
+                if (nextSup && matches.length > 0) {
+                  const total = matches.reduce(
+                    (sum, p) => sum + getPurchaseDue(p),
+                    0
+                  );
+                  setPurchaseId(ALL_UNPAID_FIFO);
+                  setAmount(String(total));
+                } else if (matches.length === 1) {
                   setPurchaseId(matches[0].id);
                   setAmount(String(getPurchaseDue(matches[0])));
                 } else {
@@ -561,11 +600,25 @@ export function SupplierPaymentsTab({
               searchPlaceholder="Search supplier name or phone..."
               ariaLabel="Supplier"
             />
+            {modalSupplierId && (
+              <div className="mt-2 rounded-xl bg-amber-50/80 border border-amber-200/80 px-3 py-2 text-xs flex items-center justify-between">
+                <span className="text-amber-800 font-medium">
+                  {modalDuePurchases.length} unpaid{" "}
+                  {modalDuePurchases.length === 1 ? "bill" : "bills"}
+                </span>
+                <span className="font-bold text-amber-700 tabular-nums">
+                  Total Due: ৳
+                  {combinedSupplierDue.toLocaleString("en-US", {
+                    minimumFractionDigits: 2,
+                  })}
+                </span>
+              </div>
+            )}
           </div>
 
           <div>
             <label className="block text-xs font-medium text-zinc-600 mb-1">
-              Step 2 · Unpaid / Partial Purchase Order
+              Step 2 · Invoice / Allocation Mode
             </label>
             <select
               required
@@ -573,16 +626,26 @@ export function SupplierPaymentsTab({
               onChange={(e) => {
                 const id = e.target.value;
                 setPurchaseId(id);
-                const found = duePurchases.find((p) => p.id === id);
-                if (found) setAmount(String(getPurchaseDue(found)));
+                if (id === ALL_UNPAID_FIFO) {
+                  setAmount(String(combinedSupplierDue));
+                } else {
+                  const found = duePurchases.find((p) => p.id === id);
+                  if (found) setAmount(String(getPurchaseDue(found)));
+                }
               }}
               className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
             >
-              <option value="">
-                {modalDuePurchases.length === 0
-                  ? "No unpaid purchases for selection"
-                  : "Select due purchase order..."}
-              </option>
+              {modalSupplierId && modalDuePurchases.length > 0 ? (
+                <option value={ALL_UNPAID_FIFO}>
+                  All Unpaid Bills (Total Due — Auto FIFO)
+                </option>
+              ) : (
+                <option value="">
+                  {modalDuePurchases.length === 0
+                    ? "No unpaid purchases for selection"
+                    : "Select due purchase order..."}
+                </option>
+              )}
               {modalDuePurchases.map((p) => (
                 <option key={p.id} value={p.id}>
                   {getPurchaseOrderRef(p)} — Due: ৳
@@ -632,6 +695,19 @@ export function SupplierPaymentsTab({
               </select>
             </div>
           </div>
+
+          {maxDue !== undefined && Number(amount) > 0 && (
+            <div className="rounded-xl bg-[#F4FBF7] border border-emerald-200/70 px-3 py-2 text-xs text-[#0D7A47] font-medium tabular-nums">
+              Paying ৳
+              {Number(amount).toLocaleString("en-US", {
+                minimumFractionDigits: 2,
+              })}{" "}
+              → {isBulkFifo ? "Remaining Total Due" : "Remaining Order Due"}: ৳
+              {Math.max(0, maxDue - Number(amount)).toLocaleString("en-US", {
+                minimumFractionDigits: 2,
+              })}
+            </div>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>

@@ -332,15 +332,35 @@ function PaymentsPageContent() {
     return dueSales.filter((s) => s.customerId === modalCustomerId);
   }, [dueSales, modalCustomerId]);
 
+  const ALL_UNPAID_FIFO = "__ALL_FIFO__";
+  const isBulkFifo = Boolean(modalCustomerId) && saleId === ALL_UNPAID_FIFO;
+  const combinedCustomerDue = useMemo(
+    () =>
+      modalDueSales.reduce((sum, s) => sum + Number(s.dueAmount || 0), 0),
+    [modalDueSales]
+  );
+
   const selectedDueSale = dueSales.find((s) => s.id === saleId);
-  const maxDue = selectedDueSale ? Number(selectedDueSale.dueAmount) : undefined;
+  const maxDue = isBulkFifo
+    ? combinedCustomerDue
+    : selectedDueSale
+      ? Number(selectedDueSale.dueAmount)
+      : undefined;
 
   const openRecordModal = () => {
-    setModalCustomerId(customerFilter || "");
-    const candidateSales = customerFilter
-      ? dueSales.filter((s) => s.customerId === customerFilter)
+    const targetCust = customerFilter || "";
+    setModalCustomerId(targetCust);
+    const candidateSales = targetCust
+      ? dueSales.filter((s) => s.customerId === targetCust)
       : dueSales;
-    if (candidateSales.length === 1) {
+    if (targetCust && candidateSales.length > 0) {
+      const total = candidateSales.reduce(
+        (sum, s) => sum + Number(s.dueAmount || 0),
+        0
+      );
+      setSaleId(ALL_UNPAID_FIFO);
+      setAmount(String(total));
+    } else if (candidateSales.length === 1) {
       setSaleId(candidateSales[0].id);
       setAmount(String(Number(candidateSales[0].dueAmount)));
     } else {
@@ -357,7 +377,14 @@ function PaymentsPageContent() {
     const matches = nextCustId
       ? dueSales.filter((s) => s.customerId === nextCustId)
       : dueSales;
-    if (matches.length === 1) {
+    if (nextCustId && matches.length > 0) {
+      const total = matches.reduce(
+        (sum, s) => sum + Number(s.dueAmount || 0),
+        0
+      );
+      setSaleId(ALL_UNPAID_FIFO);
+      setAmount(String(total));
+    } else if (matches.length === 1) {
       setSaleId(matches[0].id);
       setAmount(String(Number(matches[0].dueAmount)));
     } else {
@@ -370,7 +397,7 @@ function PaymentsPageContent() {
     e.preventDefault();
     if (submitLockRef.current || submitting) return;
     if (!saleId) {
-      toast.error("Please select an invoice to pay.");
+      toast.error("Please select an invoice or All Unpaid Bills mode.");
       return;
     }
     const numericAmount = Number(amount);
@@ -386,31 +413,48 @@ function PaymentsPageContent() {
     submitLockRef.current = true;
     setSubmitting(true);
     try {
-      const res = await paymentService.create({
-        saleId,
-        amount: numericAmount,
-        paymentMethod,
-        notes: notes.trim() || undefined,
-      });
-      const updatedInv = res.data?.updatedInvoice;
-      const targetSale = dueSales.find((s) => s.id === saleId);
-      const matchedCustomer = customers.find(
-        (c) => c.id === (targetSale?.customerId || updatedInv?.customerId)
-      );
-      if (res.data?.payment) {
-        const enrichedPayment: PaymentRecord = {
-          ...res.data.payment,
-          sale: res.data.payment.sale ?? updatedInv ?? targetSale,
-          customer: res.data.payment.customer ?? matchedCustomer,
-        };
-        setPayments((prev) => [enrichedPayment, ...prev]);
-        setMeta((prev) => ({ ...prev, total: prev.total + 1 }));
-      }
-      if (updatedInv) {
-        setDueSales((prev) =>
-          Number(updatedInv.dueAmount || 0) <= 0
-            ? prev.filter((s) => s.id !== updatedInv.id)
-            : prev.map((s) => (s.id === updatedInv.id ? updatedInv : s))
+      if (isBulkFifo && modalCustomerId) {
+        await paymentService.createBulk({
+          customerId: modalCustomerId,
+          amount: numericAmount,
+          paymentMethod,
+          notes: notes.trim() || undefined,
+        });
+        toast.success(
+          `Recorded ৳${numericAmount.toLocaleString("en-US", {
+            minimumFractionDigits: 2,
+          })} across unpaid bills (FIFO).`
+        );
+      } else {
+        const res = await paymentService.create({
+          saleId,
+          amount: numericAmount,
+          paymentMethod,
+          notes: notes.trim() || undefined,
+        });
+        const updatedInv = res.data?.updatedInvoice;
+        const targetSale = dueSales.find((s) => s.id === saleId);
+        const matchedCustomer = customers.find(
+          (c) => c.id === (targetSale?.customerId || updatedInv?.customerId)
+        );
+        if (res.data?.payment) {
+          const enrichedPayment: PaymentRecord = {
+            ...res.data.payment,
+            sale: res.data.payment.sale ?? updatedInv ?? targetSale,
+            customer: res.data.payment.customer ?? matchedCustomer,
+          };
+          setPayments((prev) => [enrichedPayment, ...prev]);
+          setMeta((prev) => ({ ...prev, total: prev.total + 1 }));
+        }
+        if (updatedInv) {
+          setDueSales((prev) =>
+            Number(updatedInv.dueAmount || 0) <= 0
+              ? prev.filter((s) => s.id !== updatedInv.id)
+              : prev.map((s) => (s.id === updatedInv.id ? updatedInv : s))
+          );
+        }
+        toast.success(
+          `Payment recorded for ${updatedInv?.invoiceNumber || "invoice"}.`
         );
       }
       setPage(1);
@@ -419,12 +463,10 @@ function PaymentsPageContent() {
       setMethodFilter("ALL");
       setDateRange({ startDate: "", endDate: "" });
       invalidateQueryCache("payments:");
+      invalidateQueryCache("sales:");
+      invalidateQueryCache("customers:");
+      invalidateQueryCache("dashboard:");
       setShowForm(false);
-      toast.success(
-        `Payment recorded for ${
-          updatedInv?.invoiceNumber || "invoice"
-        }.`
-      );
       void fetchAll(true);
     } catch (err) {
       toast.error(getActionErrorMessage(err, "Failed to record payment."));
@@ -671,12 +713,26 @@ function PaymentsPageContent() {
               searchPlaceholder="Search customer name or phone..."
               ariaLabel="Customer"
             />
+            {modalCustomerId && (
+              <div className="mt-2 rounded-xl bg-amber-50/80 border border-amber-200/80 px-3 py-2 text-xs flex items-center justify-between">
+                <span className="text-amber-800 font-medium">
+                  {modalDueSales.length} unpaid{" "}
+                  {modalDueSales.length === 1 ? "bill" : "bills"}
+                </span>
+                <span className="font-bold text-amber-700 tabular-nums">
+                  Total Due: ৳
+                  {combinedCustomerDue.toLocaleString("en-US", {
+                    minimumFractionDigits: 2,
+                  })}
+                </span>
+              </div>
+            )}
           </div>
 
-          {/* Step 2: Select Unpaid / Partial Invoice */}
+          {/* Step 2: Invoice / Allocation Mode */}
           <div>
             <label className="block text-xs font-medium text-zinc-600 mb-1">
-              Step 2 · Unpaid / Partial Invoice
+              Step 2 · Invoice / Allocation Mode
             </label>
             <select
               required
@@ -684,16 +740,26 @@ function PaymentsPageContent() {
               onChange={(e) => {
                 const id = e.target.value;
                 setSaleId(id);
-                const found = dueSales.find((s) => s.id === id);
-                if (found) setAmount(String(Number(found.dueAmount)));
+                if (id === ALL_UNPAID_FIFO) {
+                  setAmount(String(combinedCustomerDue));
+                } else {
+                  const found = dueSales.find((s) => s.id === id);
+                  if (found) setAmount(String(Number(found.dueAmount)));
+                }
               }}
               className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
             >
-              <option value="">
-                {modalDueSales.length === 0
-                  ? "No pending due invoices for selection"
-                  : "Select due invoice..."}
-              </option>
+              {modalCustomerId && modalDueSales.length > 0 ? (
+                <option value={ALL_UNPAID_FIFO}>
+                  All Unpaid Bills (Total Due — Auto FIFO)
+                </option>
+              ) : (
+                <option value="">
+                  {modalDueSales.length === 0
+                    ? "No pending due invoices for selection"
+                    : "Select due invoice..."}
+                </option>
+              )}
               {modalDueSales.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.invoiceNumber} — Due: ৳
@@ -716,13 +782,13 @@ function PaymentsPageContent() {
               <input
                 type="number"
                 required
-                min={1}
+                min={0.01}
                 max={maxDue}
                 step="0.01"
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
                 placeholder="0.00"
-                className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm outline-none focus:border-[#0D7A47] focus:bg-white"
+                className="w-full rounded-xl border border-zinc-200 bg-[#FAFBFB] px-3.5 py-2.5 text-sm font-semibold tabular-nums outline-none focus:border-[#0D7A47] focus:bg-white"
               />
             </div>
             <div>
@@ -744,6 +810,19 @@ function PaymentsPageContent() {
               </select>
             </div>
           </div>
+
+          {maxDue !== undefined && Number(amount) > 0 && (
+            <div className="rounded-xl bg-[#F4FBF7] border border-emerald-200/70 px-3 py-2 text-xs text-[#0D7A47] font-medium tabular-nums">
+              Paying ৳
+              {Number(amount).toLocaleString("en-US", {
+                minimumFractionDigits: 2,
+              })}{" "}
+              → {isBulkFifo ? "Remaining Total Due" : "Remaining Invoice Due"}: ৳
+              {Math.max(0, maxDue - Number(amount)).toLocaleString("en-US", {
+                minimumFractionDigits: 2,
+              })}
+            </div>
+          )}
 
           <div>
             <label className="block text-xs font-medium text-zinc-600 mb-1">

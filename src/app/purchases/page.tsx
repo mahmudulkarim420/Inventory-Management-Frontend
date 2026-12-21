@@ -8,21 +8,25 @@ import {
   useRef,
   useState,
 } from "react";
-import { useSearchParams } from "next/navigation";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowDownLeft,
   Building2,
   Calendar,
+  CheckCircle2,
   Copy,
   Eye,
   Loader2,
   MessageCircle,
   Package,
   Plus,
+  Printer,
   RefreshCw,
   Sparkles,
   UserCheck,
   Wallet,
+  X,
 } from "lucide-react";
 import {
   DraftPurchaseItem,
@@ -106,9 +110,13 @@ function getOrderNumbers(p: PurchaseOrder) {
 }
 
 function PurchasesPageContent() {
+  const router = useRouter();
   const toast = useToast();
   const searchParams = useSearchParams();
   const initialSupplierId = searchParams.get("supplierId") ?? "";
+  const createdPurchaseId = searchParams.get("created") ?? "";
+  const [fetchedCreatedPurchase, setFetchedCreatedPurchase] =
+    useState<PurchaseOrder | null>(null);
 
   // Live backend filter state
   const [supplierFilter, setSupplierFilter] = useState(initialSupplierId);
@@ -178,6 +186,30 @@ function PurchasesPageContent() {
   const [inspectedPurchase, setInspectedPurchase] =
     useState<PurchaseOrder | null>(null);
   const [inspectLoading, setInspectLoading] = useState(false);
+
+  useEffect(() => {
+    if (!createdPurchaseId) return;
+    let active = true;
+    purchaseService
+      .getById(createdPurchaseId)
+      .then((res) => {
+        if (active && res.data) setFetchedCreatedPurchase(res.data);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [createdPurchaseId]);
+
+  const createdBannerPurchase = useMemo(() => {
+    if (!createdPurchaseId) return null;
+    return (
+      purchases.find((p) => p.id === createdPurchaseId) ??
+      (fetchedCreatedPurchase?.id === createdPurchaseId
+        ? fetchedCreatedPurchase
+        : null)
+    );
+  }, [createdPurchaseId, purchases, fetchedCreatedPurchase]);
 
   const dateBounds = useMemo(
     () => toDateRangeBounds(dateRange.startDate, dateRange.endDate),
@@ -594,17 +626,61 @@ function PurchasesPageContent() {
               className={`h-3.5 w-3.5 sm:h-4 sm:w-4 ${refreshing ? "animate-spin text-[#0D7A47]" : ""}`}
             />
           </button>
-          <button
-            type="button"
-            onClick={openCreateModal}
+          <Link
+            href="/purchases/new"
             className="inline-flex shrink-0 items-center gap-1 sm:gap-1.5 rounded-full bg-[#0D7A47] px-3 py-1.5 sm:px-4 sm:py-2 text-[11.5px] sm:text-[13px] font-semibold text-white hover:bg-[#096138] cursor-pointer whitespace-nowrap"
           >
             <Plus className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
             <span>New Purchase</span>
-          </button>
+          </Link>
         </div>
       }
     >
+      {createdBannerPurchase && (
+        <div className="rounded-[20px] border border-emerald-200 bg-emerald-50/90 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 text-xs">
+            <CheckCircle2 className="h-4 w-4 text-[#0D7A47] shrink-0" />
+            <div>
+              <span className="font-semibold text-zinc-900">
+                Purchase Memo Saved
+              </span>
+              <span className="ml-1.5 text-zinc-600">
+                {createdBannerPurchase.invoiceNumber || "Memo"} ·{" "}
+                {createdBannerPurchase.supplier?.name || "Supplier"}
+              </span>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void handleInspect(createdBannerPurchase.id)}
+              className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 bg-white px-3 py-1.5 text-xs font-semibold text-zinc-800 hover:bg-zinc-50 cursor-pointer"
+            >
+              <Printer className="h-3.5 w-3.5" />
+              <span>Print Memo</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleShareWhatsApp(createdBannerPurchase)}
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#16A34A] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#15803D] cursor-pointer"
+            >
+              <MessageCircle className="h-3.5 w-3.5" />
+              <span>Share on WhatsApp</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setFetchedCreatedPurchase(null);
+                router.replace("/purchases");
+              }}
+              aria-label="Dismiss"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-full text-zinc-500 hover:bg-emerald-100 cursor-pointer"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
       {error && (
         <BackendNotice
           message={error.msg}
@@ -1107,6 +1183,14 @@ function PurchasesPageContent() {
 
             {/* Modal Action Footer */}
             <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-zinc-100">
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 bg-white px-3.5 py-2 text-xs font-semibold text-zinc-700 hover:bg-zinc-50 cursor-pointer"
+              >
+                <Printer className="h-3.5 w-3.5" />
+                <span>Print Memo</span>
+              </button>
               <button
                 type="button"
                 onClick={() => void handleCopySummary(inspectedPurchase)}

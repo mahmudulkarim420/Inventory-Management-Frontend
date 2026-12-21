@@ -1,10 +1,12 @@
 "use client";
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowUpRight,
   Calendar,
+  CheckCircle2,
   Clock,
   Copy,
   CreditCard,
@@ -101,9 +103,13 @@ interface SalesCacheEntry {
 }
 
 function SalesPageContent() {
+  const router = useRouter();
   const toast = useToast();
   const searchParams = useSearchParams();
   const initialCustomerId = searchParams.get("customerId") ?? "";
+  const createdSaleId = searchParams.get("created") ?? "";
+  const [fetchedCreatedSale, setFetchedCreatedSale] =
+    useState<SaleInvoice | null>(null);
 
   // Live backend + search filter state
   const [searchQuery, setSearchQuery] = useState("");
@@ -128,6 +134,28 @@ function SalesPageContent() {
   const [sales, setSales] = useState<SaleInvoice[]>(
     () => initialCache?.sales ?? []
   );
+
+  useEffect(() => {
+    if (!createdSaleId) return;
+    let active = true;
+    saleService
+      .getById(createdSaleId)
+      .then((res) => {
+        if (active && res.data) setFetchedCreatedSale(res.data);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [createdSaleId]);
+
+  const createdBannerSale = useMemo(() => {
+    if (!createdSaleId) return null;
+    return (
+      sales.find((s) => s.id === createdSaleId) ??
+      (fetchedCreatedSale?.id === createdSaleId ? fetchedCreatedSale : null)
+    );
+  }, [createdSaleId, sales, fetchedCreatedSale]);
   const [meta, setMeta] = useState<NormalizedPaginationMeta>(
     () => initialCache?.meta ?? { page: 1, limit: 10, total: 0, totalPages: 1 }
   );
@@ -687,17 +715,61 @@ function SalesPageContent() {
               className={`h-3.5 w-3.5 sm:h-4 sm:w-4 ${refreshing ? "animate-spin text-[#0D7A47]" : ""}`}
             />
           </button>
-          <button
-            type="button"
-            onClick={openNewSaleModal}
+          <Link
+            href="/sales/new"
             className="inline-flex shrink-0 items-center gap-1 sm:gap-1.5 rounded-full bg-[#0D7A47] px-3 py-1.5 sm:px-4 sm:py-2 text-[11.5px] sm:text-[13px] font-semibold text-white hover:bg-[#096138] cursor-pointer whitespace-nowrap"
           >
             <Plus className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
             <span>New Sale Invoice</span>
-          </button>
+          </Link>
         </div>
       }
     >
+      {createdBannerSale && (
+        <div className="rounded-[20px] border border-emerald-200 bg-emerald-50/90 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 text-xs">
+            <CheckCircle2 className="h-4 w-4 text-[#0D7A47] shrink-0" />
+            <div>
+              <span className="font-semibold text-zinc-900">
+                Sale Memo Saved
+              </span>
+              <span className="ml-1.5 text-zinc-600">
+                {createdBannerSale.invoiceNumber} ·{" "}
+                {createdBannerSale.customer?.name || "Customer"}
+              </span>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void handleInspect(createdBannerSale.id)}
+              className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 bg-white px-3 py-1.5 text-xs font-semibold text-zinc-800 hover:bg-zinc-50 cursor-pointer"
+            >
+              <Printer className="h-3.5 w-3.5" />
+              <span>Print Memo</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleShareWhatsApp(createdBannerSale)}
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#16A34A] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#15803D] cursor-pointer"
+            >
+              <MessageCircle className="h-3.5 w-3.5" />
+              <span>Share on WhatsApp</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setFetchedCreatedSale(null);
+                router.replace("/sales");
+              }}
+              aria-label="Dismiss"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-full text-zinc-500 hover:bg-emerald-100 cursor-pointer"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
       {error && (
         <BackendNotice
           message={error.msg}

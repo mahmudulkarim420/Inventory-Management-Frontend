@@ -7,7 +7,9 @@ import {
   CheckCircle2,
   Loader2,
   ReceiptText,
+  Search,
   Sparkles,
+  X,
 } from "lucide-react";
 import { PaymentMethod, Product } from "@/services/backend";
 
@@ -79,6 +81,30 @@ function normalizeDigits(value: string): string {
   return value.replace(/\D/g, "");
 }
 
+function getProductFamilyPrefix(name: string): string {
+  const trimmed = name.trim();
+  const alphaMatch = trimmed.match(/^([A-Za-z]+)/);
+  if (alphaMatch) return alphaMatch[1].toUpperCase();
+  const numMatch = trimmed.match(/^(\d+)/);
+  if (numMatch) return numMatch[1];
+  return trimmed.toUpperCase();
+}
+
+function compareProductsNaturally(a: Product, b: Product): number {
+  const familyA = getProductFamilyPrefix(a.name);
+  const familyB = getProductFamilyPrefix(b.name);
+  const familyCmp = familyA.localeCompare(familyB, undefined, {
+    numeric: true,
+    sensitivity: "base",
+  });
+  if (familyCmp !== 0) return familyCmp;
+
+  return a.name.localeCompare(b.name, undefined, {
+    numeric: true,
+    sensitivity: "base",
+  });
+}
+
 export function CashMemoSheet({
   mode,
   backHref,
@@ -108,6 +134,7 @@ export function CashMemoSheet({
   const [showSuggestions, setShowSuggestions] = useState(false);
 
   const [rows, setRows] = useState<Record<string, MemoRowDraft>>({});
+  const [productSearch, setProductSearch] = useState("");
   const [paidAmount, setPaidAmount] = useState("0");
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("CASH");
   const [validationError, setValidationError] = useState<string | null>(null);
@@ -195,14 +222,29 @@ export function CashMemoSheet({
   const numericPaid = Math.max(0, Number(paidAmount) || 0);
   const dueAmount = Math.max(0, totalAmount - numericPaid);
 
-  const midIndex = Math.ceil(products.length / 2);
+  const sortedProducts = useMemo(
+    () => [...products].sort(compareProductsNaturally),
+    [products]
+  );
+
+  const filteredProducts = useMemo(() => {
+    const q = productSearch.trim().toLowerCase();
+    if (!q) return sortedProducts;
+    return sortedProducts.filter(
+      (p) =>
+        p.name.toLowerCase().includes(q) ||
+        (p.category && p.category.toLowerCase().includes(q))
+    );
+  }, [sortedProducts, productSearch]);
+
+  const midIndex = Math.ceil(filteredProducts.length / 2);
   const leftProducts = useMemo(
-    () => products.slice(0, midIndex),
-    [products, midIndex]
+    () => filteredProducts.slice(0, midIndex),
+    [filteredProducts, midIndex]
   );
   const rightProducts = useMemo(
-    () => products.slice(midIndex),
-    [products, midIndex]
+    () => filteredProducts.slice(midIndex),
+    [filteredProducts, midIndex]
   );
 
   const handleFormSubmit = async (e: React.FormEvent) => {
@@ -278,36 +320,11 @@ export function CashMemoSheet({
         <table className="w-full text-left border-collapse">
           <thead>
             <tr className="bg-[#F7F8FA] border-b border-zinc-200/80 text-[10.5px] font-semibold uppercase tracking-wider text-zinc-500">
-              <th className="py-2.5 pl-3 pr-1.5 w-10 text-center">
-                SL
-                <span className="block text-[9.5px] font-normal normal-case text-zinc-400">
-                  ক্রঃ নং
-                </span>
-              </th>
-              <th className="py-2.5 px-2">
-                Product Name
-                <span className="block text-[9.5px] font-normal normal-case text-zinc-400">
-                  বিবরণ
-                </span>
-              </th>
-              <th className="py-2.5 px-1.5 w-20 text-right">
-                Qty
-                <span className="block text-[9.5px] font-normal normal-case text-zinc-400">
-                  পরিমাণ
-                </span>
-              </th>
-              <th className="py-2.5 px-1.5 w-24 text-right">
-                Rate
-                <span className="block text-[9.5px] font-normal normal-case text-zinc-400">
-                  দর (৳)
-                </span>
-              </th>
-              <th className="py-2.5 pl-1.5 pr-3 w-24 text-right">
-                Total
-                <span className="block text-[9.5px] font-normal normal-case text-zinc-400">
-                  মোট টাকা
-                </span>
-              </th>
+              <th className="py-2.5 pl-3 pr-1.5 w-10 text-center">SL</th>
+              <th className="py-2.5 px-2">PRODUCT</th>
+              <th className="py-2.5 px-1.5 w-20 text-right">QTY</th>
+              <th className="py-2.5 px-1.5 w-24 text-right">RATE</th>
+              <th className="py-2.5 pl-1.5 pr-3 w-24 text-right">TOTAL</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-zinc-100 text-xs">
@@ -320,7 +337,6 @@ export function CashMemoSheet({
               const hasQty = Number.isFinite(qtyNum) && qtyNum > 0;
               const hasRate = Number.isFinite(rateNum) && rateNum > 0;
               const lineTotal = hasQty && hasRate ? qtyNum * rateNum : 0;
-              const isSelected = lineTotal > 0;
 
               const availStock = stockByProductId?.[product.id] ?? 0;
               const avgCost = avgCostByProductId?.[product.id] ?? 0;
@@ -330,11 +346,11 @@ export function CashMemoSheet({
                 <tr
                   key={product.id}
                   className={`transition-colors ${
-                    isSelected
-                      ? "bg-emerald-50/75"
+                    hasQty
+                      ? "bg-emerald-50/70"
                       : isOutOfStock
                         ? "bg-zinc-50/60 opacity-65"
-                        : "hover:bg-zinc-50/80"
+                        : "even:bg-slate-50/40 hover:bg-zinc-50/80"
                   }`}
                 >
                   <td className="py-2 pl-3 pr-1.5 text-center font-medium text-zinc-400 tabular-nums">
@@ -380,7 +396,7 @@ export function CashMemoSheet({
                       }}
                       placeholder="0"
                       aria-label={`${product.name} quantity`}
-                      className="w-full rounded-lg border border-zinc-200 bg-white px-2 py-1 text-right text-xs font-medium text-zinc-900 tabular-nums placeholder:text-zinc-300 focus:border-[#0D7A47] focus:outline-none disabled:bg-zinc-100 disabled:cursor-not-allowed"
+                      className="w-full rounded-lg border border-zinc-200 bg-white px-2 py-1 text-right text-xs font-medium text-zinc-900 tabular-nums placeholder:text-zinc-300 focus:border-[#0D7A47] focus:ring-2 focus:ring-emerald-500/20 focus:outline-none disabled:bg-zinc-100 disabled:cursor-not-allowed"
                     />
                   </td>
                   <td className="py-1.5 px-1.5">
@@ -398,7 +414,7 @@ export function CashMemoSheet({
                       }}
                       placeholder="0.00"
                       aria-label={`${product.name} rate`}
-                      className="w-full rounded-lg border border-zinc-200 bg-white px-2 py-1 text-right text-xs font-medium text-zinc-900 tabular-nums placeholder:text-zinc-300 focus:border-[#0D7A47] focus:outline-none disabled:bg-zinc-100 disabled:cursor-not-allowed"
+                      className="w-full rounded-lg border border-zinc-200 bg-white px-2 py-1 text-right text-xs font-medium text-zinc-900 tabular-nums placeholder:text-zinc-300 focus:border-[#0D7A47] focus:ring-2 focus:ring-emerald-500/20 focus:outline-none disabled:bg-zinc-100 disabled:cursor-not-allowed"
                     />
                   </td>
                   <td className="py-2 pl-1.5 pr-3 text-right tabular-nums">
@@ -448,9 +464,7 @@ export function CashMemoSheet({
                 AKE Enterprise
               </h2>
               <p className="text-xs font-medium text-[#0D7A47]">
-                {isSale
-                  ? "Sales Cash Memo (বিক্রয় ক্যাশ মেমো)"
-                  : "Purchase Cash Memo (ক্রয় ক্যাশ মেমো)"}
+                {isSale ? "Sales Cash Memo" : "Purchase Cash Memo"}
               </p>
             </div>
           </div>
@@ -482,7 +496,7 @@ export function CashMemoSheet({
 
             <div>
               <label className="block text-[10.5px] font-medium text-zinc-500 mb-1">
-                Date (তারিখ)
+                Date
               </label>
               <input
                 type="date"
@@ -499,7 +513,7 @@ export function CashMemoSheet({
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <label className="block">
               <span className="block text-[11px] font-medium text-zinc-600 mb-1">
-                {isSale ? "Customer Name" : "Supplier Name"} (নাম) *
+                {isSale ? "Customer Name" : "Supplier Name"} *
               </span>
               <input
                 type="text"
@@ -520,7 +534,7 @@ export function CashMemoSheet({
 
             <label className="block">
               <span className="block text-[11px] font-medium text-zinc-600 mb-1">
-                Mobile (মোবাইল)
+                Mobile
               </span>
               <input
                 type="tel"
@@ -538,7 +552,7 @@ export function CashMemoSheet({
 
             <label className="block">
               <span className="block text-[11px] font-medium text-zinc-600 mb-1">
-                Address (ঠিকানা)
+                Address
               </span>
               <input
                 type="text"
@@ -598,6 +612,39 @@ export function CashMemoSheet({
         </div>
       )}
 
+      {/* Live Search Bar Above 2-Column Product Grid */}
+      {!loading && products.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="relative flex-1 min-w-[240px] max-w-md">
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-zinc-400" />
+            <input
+              type="text"
+              value={productSearch}
+              onChange={(e) => setProductSearch(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") e.preventDefault();
+              }}
+              placeholder="Search products..."
+              aria-label="Search products"
+              className="w-full rounded-full border border-zinc-200/90 bg-white pl-9 pr-8 py-2 text-xs text-zinc-900 placeholder:text-zinc-400 shadow-[0_2px_8px_rgba(16,24,40,0.03)] focus:border-[#0D7A47] focus:ring-2 focus:ring-emerald-500/15 focus:outline-none"
+            />
+            {productSearch && (
+              <button
+                type="button"
+                onClick={() => setProductSearch("")}
+                aria-label="Clear product search"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 cursor-pointer"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            )}
+          </div>
+          <span className="text-[11.5px] text-zinc-500 tabular-nums">
+            Showing {filteredProducts.length} of {products.length} products
+          </span>
+        </div>
+      )}
+
       {/* 2-Column Pre-Populated Product Chart */}
       {loading ? (
         <div className="rounded-[20px] bg-white border border-zinc-200/80 p-10 text-center text-xs text-zinc-500">
@@ -607,6 +654,10 @@ export function CashMemoSheet({
       ) : products.length === 0 ? (
         <div className="rounded-[20px] bg-white border border-zinc-200/80 p-10 text-center text-xs text-zinc-500">
           No products found in catalog. Add products first on the Products page.
+        </div>
+      ) : filteredProducts.length === 0 ? (
+        <div className="rounded-[20px] bg-white border border-zinc-200/80 p-10 text-center text-xs text-zinc-500">
+          No products match &ldquo;{productSearch}&rdquo;.
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
@@ -633,7 +684,7 @@ export function CashMemoSheet({
 
             <div>
               <span className="block text-[10.5px] font-medium text-zinc-500">
-                Total Amount (মোট টাকা)
+                Total Amount
               </span>
               <span className="text-base sm:text-lg font-bold text-zinc-900 tabular-nums">
                 ৳{formatBdt(totalAmount)}
@@ -642,7 +693,7 @@ export function CashMemoSheet({
 
             <div>
               <span className="block text-[10.5px] font-medium text-zinc-500">
-                Due Amount (বাকী)
+                Due Amount
               </span>
               <span
                 className={`text-base sm:text-lg font-bold tabular-nums ${
@@ -658,7 +709,7 @@ export function CashMemoSheet({
           <div className="flex flex-wrap items-end gap-2.5">
             <label className="block">
               <span className="block text-[10.5px] font-medium text-zinc-500 mb-1">
-                Paid / Advance (অগ্রীম)
+                Paid / Advance
               </span>
               <input
                 type="number"

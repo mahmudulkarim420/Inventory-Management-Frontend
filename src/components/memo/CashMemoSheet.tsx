@@ -6,7 +6,7 @@ import {
   ArrowLeft,
   CheckCircle2,
   Loader2,
-  ReceiptText,
+  Phone,
   Search,
   Sparkles,
   X,
@@ -315,19 +315,31 @@ export function CashMemoSheet({
   };
 
   const renderColumnTable = (columnProducts: Product[], startSl: number) => (
-    <div className="rounded-[18px] bg-white border border-zinc-200/80 shadow-[0_2px_10px_rgba(16,24,40,0.03)] overflow-hidden">
+    <div className="rounded-[18px] bg-white border border-slate-200 shadow-[0_3px_14px_rgba(16,24,40,0.05)] overflow-hidden">
       <div className="overflow-x-auto">
         <table className="w-full text-left border-collapse">
           <thead>
-            <tr className="bg-[#F7F8FA] border-b border-zinc-200/80 text-[10.5px] font-semibold uppercase tracking-wider text-zinc-500">
-              <th className="py-2.5 pl-3 pr-1.5 w-10 text-center">SL</th>
-              <th className="py-2.5 px-2">PRODUCT</th>
-              <th className="py-2.5 px-1.5 w-20 text-right">QTY</th>
-              <th className="py-2.5 px-1.5 w-24 text-right">RATE</th>
+            <tr
+              className={`text-[10.5px] font-bold uppercase tracking-wider text-white ${
+                isSale ? "bg-indigo-700" : "bg-emerald-700"
+              }`}
+            >
+              <th className="py-2.5 pl-3 pr-1.5 w-10 text-center border-r border-white/15">
+                SL
+              </th>
+              <th className="py-2.5 px-2.5 border-r border-white/15">
+                PRODUCT
+              </th>
+              <th className="py-2.5 px-1.5 w-20 text-right border-r border-white/15">
+                QTY
+              </th>
+              <th className="py-2.5 px-1.5 w-24 text-right border-r border-white/15">
+                RATE
+              </th>
               <th className="py-2.5 pl-1.5 pr-3 w-24 text-right">TOTAL</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-zinc-100 text-xs">
+          <tbody className="divide-y divide-slate-200 text-xs">
             {columnProducts.map((product, idx) => {
               const sl = startSl + idx;
               const unit = product.unit || "PCS";
@@ -347,21 +359,35 @@ export function CashMemoSheet({
                   key={product.id}
                   className={`transition-colors ${
                     hasQty
-                      ? "bg-emerald-50/70"
+                      ? "bg-emerald-100/70"
                       : isOutOfStock
-                        ? "bg-zinc-50/60 opacity-65"
-                        : "even:bg-slate-50/40 hover:bg-zinc-50/80"
+                        ? "bg-slate-50/70 opacity-60"
+                        : isSale
+                          ? "even:bg-indigo-50/30 hover:bg-indigo-50/60"
+                          : "even:bg-emerald-50/35 hover:bg-emerald-50/70"
                   }`}
                 >
-                  <td className="py-2 pl-3 pr-1.5 text-center font-medium text-zinc-400 tabular-nums">
+                  <td className="py-2 pl-3 pr-1.5 text-center font-semibold text-slate-400 tabular-nums border-r border-slate-200/80">
                     {sl}
                   </td>
-                  <td className="py-2 px-2">
+                  <td className="py-2 px-2.5 border-r border-slate-200/80">
                     <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="font-medium text-zinc-900 leading-tight">
+                      <span
+                        className={`leading-tight ${
+                          hasQty
+                            ? "font-semibold text-zinc-950"
+                            : "font-medium text-zinc-900"
+                        }`}
+                      >
                         {product.name}
                       </span>
-                      <span className="inline-flex items-center rounded-md bg-zinc-100 px-1.5 py-0.5 text-[9.5px] font-semibold text-zinc-600">
+                      <span
+                        className={`inline-flex items-center rounded-md border px-1.5 py-0.5 text-[9.5px] font-bold ${
+                          unit === "KG"
+                            ? "bg-amber-50 text-amber-700 border-amber-200"
+                            : "bg-blue-50 text-blue-700 border-blue-200"
+                        }`}
+                      >
                         {unit}
                       </span>
                     </div>
@@ -371,7 +397,7 @@ export function CashMemoSheet({
                         <span
                           className={
                             availStock > 0
-                              ? "text-[#0D7A47] font-medium"
+                              ? "text-emerald-700 font-medium"
                               : "text-rose-500 font-medium"
                           }
                         >
@@ -380,7 +406,7 @@ export function CashMemoSheet({
                       </p>
                     )}
                   </td>
-                  <td className="py-1.5 px-1.5">
+                  <td className="py-1.5 px-1.5 border-r border-slate-200/80">
                     <input
                       type="number"
                       step={unit === "KG" ? "0.001" : "1"}
@@ -396,10 +422,14 @@ export function CashMemoSheet({
                       }}
                       placeholder="0"
                       aria-label={`${product.name} quantity`}
-                      className="w-full rounded-lg border border-zinc-200 bg-white px-2 py-1 text-right text-xs font-medium text-zinc-900 tabular-nums placeholder:text-zinc-300 focus:border-[#0D7A47] focus:ring-2 focus:ring-emerald-500/20 focus:outline-none disabled:bg-zinc-100 disabled:cursor-not-allowed"
+                      className={`w-full rounded-lg border border-slate-300/90 bg-white px-2 py-1 text-right text-xs font-semibold text-zinc-900 tabular-nums placeholder:text-zinc-300 focus:outline-none disabled:bg-zinc-100 disabled:cursor-not-allowed ${
+                        isSale
+                          ? "focus:border-indigo-600 focus:ring-2 focus:ring-indigo-500/25"
+                          : "focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/25"
+                      }`}
                     />
                   </td>
-                  <td className="py-1.5 px-1.5">
+                  <td className="py-1.5 px-1.5 border-r border-slate-200/80">
                     <input
                       type="number"
                       step="0.01"
@@ -414,16 +444,20 @@ export function CashMemoSheet({
                       }}
                       placeholder="0.00"
                       aria-label={`${product.name} rate`}
-                      className="w-full rounded-lg border border-zinc-200 bg-white px-2 py-1 text-right text-xs font-medium text-zinc-900 tabular-nums placeholder:text-zinc-300 focus:border-[#0D7A47] focus:ring-2 focus:ring-emerald-500/20 focus:outline-none disabled:bg-zinc-100 disabled:cursor-not-allowed"
+                      className={`w-full rounded-lg border border-slate-300/90 bg-white px-2 py-1 text-right text-xs font-semibold text-zinc-900 tabular-nums placeholder:text-zinc-300 focus:outline-none disabled:bg-zinc-100 disabled:cursor-not-allowed ${
+                        isSale
+                          ? "focus:border-indigo-600 focus:ring-2 focus:ring-indigo-500/25"
+                          : "focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/25"
+                      }`}
                     />
                   </td>
                   <td className="py-2 pl-1.5 pr-3 text-right tabular-nums">
                     {lineTotal > 0 ? (
-                      <span className="font-bold text-[#0D7A47]">
+                      <span className="font-bold text-emerald-700">
                         ৳{formatBdt(lineTotal)}
                       </span>
                     ) : (
-                      <span className="text-zinc-300">—</span>
+                      <span className="text-slate-300">—</span>
                     )}
                   </td>
                 </tr>
@@ -452,67 +486,134 @@ export function CashMemoSheet({
         </span>
       </div>
 
-      {/* Cash Memo Header Card */}
-      <section className="rounded-[22px] bg-white border border-zinc-200/80 p-4 sm:p-5 shadow-[0_4px_16px_rgba(16,24,40,0.04)] space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-4 pb-3 border-b border-zinc-100">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#E8F5EE] text-[#0D7A47]">
-              <ReceiptText className="h-5 w-5" />
-            </div>
-            <div>
-              <h2 className="text-base sm:text-lg font-bold tracking-tight text-zinc-900">
-                AKE Enterprise
+      {/* Branded Cash Memo Letterhead + Party Strip */}
+      <section
+        className={`rounded-[22px] border overflow-hidden shadow-[0_6px_22px_rgba(16,24,40,0.06)] ${
+          isSale ? "border-indigo-200/90" : "border-emerald-200/90"
+        } bg-white`}
+      >
+        {/* Top Branded Letterhead Banner */}
+        <div
+          className={`px-4 py-4 sm:px-6 sm:py-5 border-b ${
+            isSale
+              ? "bg-gradient-to-r from-indigo-50 via-blue-50/80 to-indigo-50 border-indigo-200/70"
+              : "bg-gradient-to-r from-emerald-50 via-teal-50/80 to-emerald-50 border-emerald-200/70"
+          }`}
+        >
+          <div className="grid grid-cols-1 lg:grid-cols-[1fr_auto_1fr] items-center gap-3">
+            <div className="hidden lg:block" aria-hidden="true" />
+
+            {/* Centered Brand Identity */}
+            <div className="text-center space-y-1.5">
+              <h2 className="text-lg sm:text-2xl font-extrabold tracking-tight text-zinc-900">
+                AKE | AL-KARIM ENTERPRISE
               </h2>
-              <p className="text-xs font-medium text-[#0D7A47]">
-                {isSale ? "Sales Cash Memo" : "Purchase Cash Memo"}
+              <div>
+                <span
+                  className={`inline-flex items-center rounded-full px-3.5 py-0.5 text-[10.5px] font-bold uppercase tracking-widest text-white shadow-sm ${
+                    isSale ? "bg-indigo-700" : "bg-emerald-700"
+                  }`}
+                >
+                  {isSale ? "SALES CASH MEMO" : "PURCHASE CASH MEMO"}
+                </span>
+              </div>
+              <p className="text-[11px] sm:text-xs font-medium text-zinc-600 max-w-xl mx-auto">
+                74/5, Uttar Rayerbag, Dotala Masjid Road (Gazi Humayun Kabir
+                House), Jatrabari, Dhaka-1362
+              </p>
+              <p
+                className={`text-[11px] font-semibold ${
+                  isSale ? "text-indigo-700" : "text-emerald-700"
+                }`}
+              >
+                Buy &amp; Sell of Old/Used Mobile, Circuit, Motherboard &amp;
+                Parts
               </p>
             </div>
-          </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div>
-              <label className="block text-[10.5px] font-medium text-zinc-500 mb-1">
-                Invoice #
-              </label>
-              <div className="flex items-center gap-1.5">
-                <input
-                  type="text"
-                  value={invoiceNumber}
-                  onChange={(e) => setInvoiceNumber(e.target.value)}
-                  placeholder={`${prefix}-20261221-XXXX`}
-                  className="w-40 sm:w-44 rounded-xl border border-zinc-200 bg-[#F7F8FA] px-3 py-1.5 text-xs font-semibold text-zinc-800 focus:border-[#0D7A47] focus:bg-white focus:outline-none"
-                />
-                <button
-                  type="button"
-                  onClick={() => setInvoiceNumber(generateInvoiceRef(prefix))}
-                  className="inline-flex items-center gap-1 rounded-xl border border-zinc-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-zinc-700 hover:bg-zinc-50 cursor-pointer"
-                  title="Auto-generate Invoice #"
-                >
-                  <Sparkles className="h-3 w-3 text-[#0D7A47]" />
-                  <span>Auto</span>
-                </button>
+            {/* Right Proprietor Contact Card */}
+            <div className="lg:justify-self-end mx-auto lg:mx-0 rounded-2xl bg-white/85 backdrop-blur-sm border border-white/90 px-3.5 py-2.5 shadow-sm text-[11px] text-zinc-700 space-y-1">
+              <div className="flex items-center justify-between gap-3">
+                <span className="font-semibold text-zinc-800">
+                  Prop: Gazi Humayun Kabir
+                </span>
+                <span className="inline-flex items-center gap-1 font-bold text-zinc-900 tabular-nums">
+                  <Phone
+                    className={`h-3 w-3 ${
+                      isSale ? "text-indigo-600" : "text-emerald-600"
+                    }`}
+                  />
+                  01825-738118
+                </span>
               </div>
-            </div>
-
-            <div>
-              <label className="block text-[10.5px] font-medium text-zinc-500 mb-1">
-                Date
-              </label>
-              <input
-                type="date"
-                value={date}
-                onChange={(e) => setDate(e.target.value)}
-                className="rounded-xl border border-zinc-200 bg-[#F7F8FA] px-3 py-1.5 text-xs font-medium text-zinc-800 focus:border-[#0D7A47] focus:bg-white focus:outline-none"
-              />
+              <div className="flex items-center justify-between gap-3">
+                <span className="font-semibold text-zinc-800">
+                  Prop: Habibur Rahman
+                </span>
+                <span className="inline-flex items-center gap-1 font-bold text-zinc-900 tabular-nums">
+                  <Phone
+                    className={`h-3 w-3 ${
+                      isSale ? "text-indigo-600" : "text-emerald-600"
+                    }`}
+                  />
+                  01755-979432
+                </span>
+              </div>
             </div>
           </div>
         </div>
+
+        {/* Tinted Invoice # + Date + Party Inputs Strip */}
+        <div className="p-4 sm:p-5 bg-slate-50/70 space-y-3.5">
+          <div className="flex flex-wrap items-end justify-between gap-3 pb-3 border-b border-slate-200/80">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div>
+                <label className="block text-[10.5px] font-semibold uppercase tracking-wider text-zinc-500 mb-1">
+                  Invoice #
+                </label>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    value={invoiceNumber}
+                    onChange={(e) => setInvoiceNumber(e.target.value)}
+                    placeholder={`${prefix}-20261221-XXXX`}
+                    className="w-40 sm:w-48 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-zinc-800 focus:border-[#0D7A47] focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setInvoiceNumber(generateInvoiceRef(prefix))}
+                    className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-zinc-700 hover:bg-slate-50 cursor-pointer"
+                    title="Auto-generate Invoice #"
+                  >
+                    <Sparkles
+                      className={`h-3 w-3 ${
+                        isSale ? "text-indigo-600" : "text-emerald-600"
+                      }`}
+                    />
+                    <span>Auto</span>
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[10.5px] font-semibold uppercase tracking-wider text-zinc-500 mb-1">
+                  Date
+                </label>
+                <input
+                  type="date"
+                  value={date}
+                  onChange={(e) => setDate(e.target.value)}
+                  className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-zinc-800 focus:border-[#0D7A47] focus:outline-none"
+                />
+              </div>
+            </div>
+          </div>
 
         {/* Direct Party Inputs (Name, Mobile, Address) */}
         <div ref={suggestionBoxRef} className="relative">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <label className="block">
-              <span className="block text-[11px] font-medium text-zinc-600 mb-1">
+              <span className="block text-[11px] font-semibold text-zinc-600 mb-1">
                 {isSale ? "Customer Name" : "Supplier Name"} *
               </span>
               <input
@@ -528,12 +629,12 @@ export function CashMemoSheet({
                 placeholder={
                   isSale ? "Type customer name..." : "Type supplier name..."
                 }
-                className="w-full rounded-xl border border-zinc-200 bg-[#F7F8FA] px-3 py-2 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-[#0D7A47] focus:bg-white focus:outline-none"
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-[#0D7A47] focus:outline-none"
               />
             </label>
 
             <label className="block">
-              <span className="block text-[11px] font-medium text-zinc-600 mb-1">
+              <span className="block text-[11px] font-semibold text-zinc-600 mb-1">
                 Mobile
               </span>
               <input
@@ -546,12 +647,12 @@ export function CashMemoSheet({
                   setShowSuggestions(true);
                 }}
                 placeholder="01XXXXXXXXX"
-                className="w-full rounded-xl border border-zinc-200 bg-[#F7F8FA] px-3 py-2 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-[#0D7A47] focus:bg-white focus:outline-none"
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-[#0D7A47] focus:outline-none"
               />
             </label>
 
             <label className="block">
-              <span className="block text-[11px] font-medium text-zinc-600 mb-1">
+              <span className="block text-[11px] font-semibold text-zinc-600 mb-1">
                 Address
               </span>
               <input
@@ -559,7 +660,7 @@ export function CashMemoSheet({
                 value={partyAddress}
                 onChange={(e) => setPartyAddress(e.target.value)}
                 placeholder="Optional address..."
-                className="w-full rounded-xl border border-zinc-200 bg-[#F7F8FA] px-3 py-2 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-[#0D7A47] focus:bg-white focus:outline-none"
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-[#0D7A47] focus:outline-none"
               />
             </label>
           </div>
@@ -603,6 +704,7 @@ export function CashMemoSheet({
               ))}
             </div>
           )}
+        </div>
         </div>
       </section>
 
@@ -668,38 +770,49 @@ export function CashMemoSheet({
       )}
 
       {/* Sticky Bottom Summary & Payment Footer */}
-      <div className="sticky bottom-3 z-20 rounded-[22px] border border-zinc-200/90 bg-white/95 backdrop-blur-md px-4 py-3.5 shadow-[0_12px_32px_rgba(16,24,40,0.12)]">
+      <div className="sticky bottom-3 z-20 rounded-[22px] border border-slate-200 bg-white/95 backdrop-blur-md px-4 py-3.5 shadow-[0_14px_36px_rgba(16,24,40,0.14)]">
         <div className="flex flex-wrap items-center justify-between gap-3">
           {/* Totals */}
-          <div className="flex flex-wrap items-center gap-4 sm:gap-6">
-            <div>
-              <span className="block text-[10.5px] font-medium text-zinc-500">
-                Selected Items
-              </span>
-              <span className="text-sm font-bold text-zinc-900 tabular-nums">
-                {filledItems.length}{" "}
-                {filledItems.length === 1 ? "item" : "items"}
-              </span>
+          <div className="flex flex-wrap items-center gap-2.5 sm:gap-3.5">
+            <div
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold tabular-nums ${
+                filledItems.length > 0
+                  ? isSale
+                    ? "bg-indigo-100 text-indigo-800"
+                    : "bg-emerald-100 text-emerald-800"
+                  : "bg-slate-100 text-slate-600"
+              }`}
+            >
+              <span>Selected Items:</span>
+              <span>{filledItems.length}</span>
             </div>
 
-            <div>
-              <span className="block text-[10.5px] font-medium text-zinc-500">
+            <div
+              className={`rounded-2xl border px-3.5 py-1.5 ${
+                isSale
+                  ? "bg-indigo-50 border-indigo-200 text-indigo-950"
+                  : "bg-emerald-50 border-emerald-200 text-emerald-950"
+              }`}
+            >
+              <span className="block text-[10px] font-semibold uppercase tracking-wider opacity-75">
                 Total Amount
               </span>
-              <span className="text-base sm:text-lg font-bold text-zinc-900 tabular-nums">
+              <span className="text-base sm:text-lg font-extrabold tabular-nums">
                 ৳{formatBdt(totalAmount)}
               </span>
             </div>
 
-            <div>
-              <span className="block text-[10.5px] font-medium text-zinc-500">
+            <div
+              className={`rounded-2xl border px-3.5 py-1.5 ${
+                dueAmount > 0
+                  ? "bg-amber-50 border-amber-200 text-amber-800"
+                  : "bg-emerald-50 border-emerald-200 text-emerald-700"
+              }`}
+            >
+              <span className="block text-[10px] font-semibold uppercase tracking-wider opacity-75">
                 Due Amount
               </span>
-              <span
-                className={`text-base sm:text-lg font-bold tabular-nums ${
-                  dueAmount > 0 ? "text-amber-600" : "text-[#0D7A47]"
-                }`}
-              >
+              <span className="text-base sm:text-lg font-extrabold tabular-nums">
                 ৳{formatBdt(dueAmount)}
               </span>
             </div>
@@ -708,7 +821,7 @@ export function CashMemoSheet({
           {/* Payment Inputs + Submit */}
           <div className="flex flex-wrap items-end gap-2.5">
             <label className="block">
-              <span className="block text-[10.5px] font-medium text-zinc-500 mb-1">
+              <span className="block text-[10.5px] font-semibold text-zinc-500 mb-1">
                 Paid / Advance
               </span>
               <input
@@ -718,12 +831,12 @@ export function CashMemoSheet({
                 max={totalAmount > 0 ? totalAmount : undefined}
                 value={paidAmount}
                 onChange={(e) => setPaidAmount(e.target.value)}
-                className="w-28 sm:w-32 rounded-xl border border-zinc-200 bg-[#F7F8FA] px-3 py-1.5 text-xs font-semibold text-zinc-900 tabular-nums focus:border-[#0D7A47] focus:bg-white focus:outline-none"
+                className="w-28 sm:w-32 rounded-xl border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-bold text-zinc-900 tabular-nums focus:border-[#0D7A47] focus:bg-white focus:outline-none"
               />
             </label>
 
             <label className="block">
-              <span className="block text-[10.5px] font-medium text-zinc-500 mb-1">
+              <span className="block text-[10.5px] font-semibold text-zinc-500 mb-1">
                 Method
               </span>
               <select
@@ -731,7 +844,7 @@ export function CashMemoSheet({
                 onChange={(e) =>
                   setPaymentMethod(e.target.value as PaymentMethod)
                 }
-                className="rounded-xl border border-zinc-200 bg-[#F7F8FA] px-2.5 py-1.5 text-xs font-semibold text-zinc-800 focus:border-[#0D7A47] focus:bg-white focus:outline-none"
+                className="rounded-xl border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs font-bold text-zinc-800 focus:border-[#0D7A47] focus:bg-white focus:outline-none"
               >
                 <option value="CASH">CASH</option>
                 <option value="BKASH">BKASH</option>
@@ -743,7 +856,11 @@ export function CashMemoSheet({
             <button
               type="submit"
               disabled={submitting || filledItems.length === 0}
-              className="inline-flex items-center gap-2 rounded-full bg-[#0D7A47] px-5 py-2 text-xs font-semibold text-white shadow-[0_6px_16px_rgba(13,122,71,0.25)] hover:bg-[#096138] disabled:opacity-50 cursor-pointer"
+              className={`inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-xs font-bold text-white disabled:opacity-50 cursor-pointer shadow-md transition-colors ${
+                isSale
+                  ? "bg-indigo-700 hover:bg-indigo-800 shadow-indigo-700/25"
+                  : "bg-emerald-700 hover:bg-emerald-800 shadow-emerald-700/25"
+              }`}
             >
               {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               <span>

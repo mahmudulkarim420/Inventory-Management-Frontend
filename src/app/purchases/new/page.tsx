@@ -92,8 +92,8 @@ export default function NewPurchasePage() {
     return created.data.id;
   };
 
-  const handleSubmit = async (payload: MemoSubmitPayload) => {
-    if (submitLockRef.current || submitting) return;
+  const handleSubmit = async (payload: MemoSubmitPayload): Promise<boolean> => {
+    if (submitLockRef.current || submitting) return false;
     submitLockRef.current = true;
     setSubmitting(true);
 
@@ -125,8 +125,10 @@ export default function NewPurchasePage() {
         }.`
       );
       router.push(`/purchases?created=${encodeURIComponent(res.data.id)}`);
+      return true;
     } catch (err) {
       toast.error(getActionErrorMessage(err, "Failed to save purchase memo."));
+      return false;
     } finally {
       submitLockRef.current = false;
       setSubmitting(false);

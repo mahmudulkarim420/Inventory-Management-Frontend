@@ -138,8 +138,8 @@ export default function NewSalePage() {
     return created.data.id;
   };
 
-  const handleSubmit = async (payload: MemoSubmitPayload) => {
-    if (submitLockRef.current || submitting) return;
+  const handleSubmit = async (payload: MemoSubmitPayload): Promise<boolean> => {
+    if (submitLockRef.current || submitting) return false;
 
     const saleItems: Array<{
       inventoryItemId: string;
@@ -169,7 +169,7 @@ export default function NewSalePage() {
         toast.error(
           `Insufficient available stock for "${item.product.name}".`
         );
-        return;
+        return false;
       }
     }
 
@@ -197,14 +197,28 @@ export default function NewSalePage() {
       invalidateQueryCache("customers:");
       invalidateQueryCache("dashboard:");
 
+      try {
+        const freshInv = await inventoryService.getAll({
+          status: "AVAILABLE",
+          limit: 200,
+        });
+        if (Array.isArray(freshInv.data)) {
+          setAvailableUnits(freshInv.data);
+        }
+      } catch {
+        // Non-blocking stock refresh
+      }
+
       toast.success(
         `Saved sale memo ${res.data.invoiceNumber} with ${payload.items.length} ${
           payload.items.length === 1 ? "item" : "items"
         }.`
       );
       router.push(`/sales?created=${encodeURIComponent(res.data.id)}`);
+      return true;
     } catch (err) {
       toast.error(getActionErrorMessage(err, "Failed to save sale memo."));
+      return false;
     } finally {
       submitLockRef.current = false;
       setSubmitting(false);

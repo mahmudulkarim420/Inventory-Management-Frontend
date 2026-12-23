@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -58,7 +58,7 @@ interface CashMemoSheetProps {
   avgCostByProductId?: Record<string, number>;
   loading?: boolean;
   submitting?: boolean;
-  onSubmit: (payload: MemoSubmitPayload) => Promise<void> | void;
+  onSubmit: (payload: MemoSubmitPayload) => Promise<boolean | void> | boolean | void;
 }
 
 function generateInvoiceRef(prefix: "PUR" | "INV"): string {
@@ -115,6 +115,21 @@ export function CashMemoSheet({
   const [paidAmount, setPaidAmount] = useState("0");
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("CASH");
   const [validationError, setValidationError] = useState<string | null>(null);
+
+  const resetMemoForm = useCallback(() => {
+    setPartyName("");
+    setPartyPhone("");
+    setPartyAddress("");
+    setMatchedPartyId(undefined);
+    setShowSuggestions(false);
+    setInvoiceNumber(generateInvoiceRef(prefix));
+    setDate(new Date().toISOString().slice(0, 10));
+    setProductSearch("");
+    setRows({});
+    setPaidAmount("0");
+    setPaymentMethod("CASH");
+    setValidationError(null);
+  }, [prefix]);
 
   const suggestionBoxRef = useRef<HTMLDivElement>(null);
 
@@ -231,7 +246,7 @@ export function CashMemoSheet({
 
     if (!partyName.trim()) {
       setValidationError(
-        `Please enter the ${isSale ? "Customer" : "Supplier"} Name (নাম).`
+        `Please enter the ${isSale ? "Customer" : "Supplier"} Name.`
       );
       return;
     }
@@ -275,7 +290,7 @@ export function CashMemoSheet({
       return;
     }
 
-    await onSubmit({
+    const result = await onSubmit({
       invoiceNumber: invoiceNumber.trim() || generateInvoiceRef(prefix),
       date,
       party: {
@@ -289,6 +304,9 @@ export function CashMemoSheet({
       paidAmount: numericPaid,
       paymentMethod,
     });
+    if (result !== false) {
+      resetMemoForm();
+    }
   };
 
   const renderColumnTable = (columnProducts: Product[], startSl: number) => (

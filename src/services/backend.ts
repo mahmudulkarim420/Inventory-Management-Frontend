@@ -30,6 +30,7 @@ export interface Product {
   category: string;
   unit?: UnitType;
   description?: string | null;
+  availableQuantity?: number | string | null;
   avgCost?: number | string | null;
   averageCost?: number | string | null;
   createdAt: string;

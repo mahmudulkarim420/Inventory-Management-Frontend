@@ -77,12 +77,6 @@ export default function NewSalePage() {
     const costMap: Record<string, number> = {};
 
     for (const unit of availableUnits) {
-      const qty = Math.max(0, Number(unit.quantity ?? 0));
-      if (qty > 0) {
-        stockMap[unit.productId] = Number(
-          ((stockMap[unit.productId] ?? 0) + qty).toFixed(3)
-        );
-      }
       if (costMap[unit.productId] === undefined) {
         const unitCost = Number(
           unit.avgCost ?? unit.averageCost ?? unit.purchasePrice ?? 0
@@ -92,6 +86,11 @@ export default function NewSalePage() {
     }
 
     for (const product of products) {
+      stockMap[product.id] = Math.max(
+        0,
+        Number(product.availableQuantity ?? product.stock?.totalAvailable ?? 0)
+      );
+
       const prodCost = Number(
         product.avgCost ??
           product.averageCost ??
@@ -101,12 +100,6 @@ export default function NewSalePage() {
       );
       if (prodCost > 0) {
         costMap[product.id] = prodCost;
-      }
-      if (
-        stockMap[product.id] === undefined &&
-        product.stock?.totalAvailable !== undefined
-      ) {
-        stockMap[product.id] = Math.max(0, Number(product.stock.totalAvailable));
       }
     }
 
@@ -149,9 +142,29 @@ export default function NewSalePage() {
 
     for (const item of payload.items) {
       let remaining = item.quantity;
-      const matchingUnits = availableUnits.filter(
+      let matchingUnits = availableUnits.filter(
         (u) => u.productId === item.product.id && Number(u.quantity ?? 0) > 0
       );
+      const cachedTotal = matchingUnits.reduce(
+        (sum, u) => sum + Number(u.quantity ?? 0),
+        0
+      );
+      if (cachedTotal + 0.0001 < remaining) {
+        try {
+          const prodInvRes = await inventoryService.getAll({
+            productId: item.product.id,
+            status: "AVAILABLE",
+            limit: 200,
+          });
+          if (Array.isArray(prodInvRes.data)) {
+            matchingUnits = prodInvRes.data.filter(
+              (u) => Number(u.quantity ?? 0) > 0
+            );
+          }
+        } catch {
+          // Fall back to cached units if per-product fetch fails
+        }
+      }
       for (const u of matchingUnits) {
         if (remaining <= 0) break;
         const avail = Number(u.quantity ?? 0);
@@ -198,10 +211,13 @@ export default function NewSalePage() {
       invalidateQueryCache("dashboard:");
 
       try {
-        const freshInv = await inventoryService.getAll({
-          status: "AVAILABLE",
-          limit: 200,
-        });
+        const [freshProd, freshInv] = await Promise.all([
+          productService.getAll({ limit: 200 }),
+          inventoryService.getAll({ status: "AVAILABLE", limit: 200 }),
+        ]);
+        if (Array.isArray(freshProd.data)) {
+          setProducts(freshProd.data);
+        }
         if (Array.isArray(freshInv.data)) {
           setAvailableUnits(freshInv.data);
         }

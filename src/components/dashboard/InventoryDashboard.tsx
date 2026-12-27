@@ -505,15 +505,14 @@ export function InventoryDashboard() {
 
   const ownerProfitSecondary = useMemo(() => {
     if (profitLossReport) {
-      const np = profitLossReport.summary.netProfit;
+      const np =
+        profitLossReport.summary.netSales -
+        profitLossReport.summary.costOfGoodsSold;
       const npText = np < 0 ? `-৳${formatBdt(Math.abs(np))}` : `৳${formatBdt(np)}`;
-      return `Net ${np < 0 ? "Loss" : "Profit"} ${npText} · Expenses ৳${formatBdt(profitLossReport.summary.totalExpenses)}`;
-    }
-    if (liveReport) {
-      return `Operating Expenses ৳${formatBdt(liveReport.expenses.totalExpenses)}`;
+      return `Net ${np < 0 ? "Loss" : "Profit"} ${npText}`;
     }
     return undefined;
-  }, [profitLossReport, liveReport]);
+  }, [profitLossReport]);
 
   const showDashboardSkeleton =
     dataLoading && !liveReport && !profitLossReport && inventoryUnits.length === 0 && recentHistoryItems.length === 0;

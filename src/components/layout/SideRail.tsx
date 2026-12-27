@@ -15,7 +15,6 @@ import {
   CreditCard,
   Building2,
   Users,
-  Wallet,
   Settings,
   LogIn,
 } from "lucide-react";
@@ -46,7 +45,6 @@ const GROUP_TWO: RailItem[] = [
   { id: "payments", label: "Payments", href: "/payments", icon: CreditCard },
   { id: "suppliers", label: "Suppliers", href: "/suppliers", icon: Building2 },
   { id: "customers", label: "Customers", href: "/customers", icon: Users },
-  { id: "expenses", label: "Expenses Ledger", href: "/expenses", icon: Wallet },
 ];
 
 const GROUP_THREE: RailItem[] = [
@@ -63,7 +61,6 @@ function resolveActiveFromPath(pathname: string, fallback?: SideSectionId): Side
   if (pathname.startsWith("/payments")) return "payments";
   if (pathname.startsWith("/suppliers")) return "suppliers";
   if (pathname.startsWith("/customers")) return "customers";
-  if (pathname.startsWith("/expenses")) return "expenses";
   if (pathname.startsWith("/settings")) return "settings";
   if (pathname.startsWith("/login")) return "login";
   if (pathname === "/" || pathname.startsWith("/dashboard")) return fallback ?? "overview";

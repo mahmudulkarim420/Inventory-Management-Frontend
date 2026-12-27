@@ -8,7 +8,6 @@ export type NavTabId =
   | "orders"
   | "suppliers"
   | "customers"
-  | "expenses"
   | "reports"
   | "settings";
 
@@ -22,7 +21,6 @@ export type SideSectionId =
   | "payments"
   | "suppliers"
   | "customers"
-  | "expenses"
   | "settings"
   | "login";
 

@@ -77,9 +77,6 @@ export function resolveRouteMeta(href: string): {
   if (path.startsWith("/customers")) {
     return { tab: "customers", section: "customers" };
   }
-  if (path.startsWith("/expenses")) {
-    return { tab: "expenses", section: "expenses" };
-  }
   if (path.startsWith("/reports")) {
     return { tab: "reports", section: "reports" };
   }

@@ -1,11 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import Link from "next/link";
 import {
-  ArrowRight,
   Download,
-  FileBarChart2,
   Layers,
   Printer,
   RefreshCw,
@@ -20,13 +17,11 @@ import {
   DateRangeValue,
   toDateRangeBounds,
 } from "@/components/ui/DateRangeFilter";
-import { ListRowsSkeleton, Skeleton } from "@/components/ui/Skeleton";
+import { ListRowsSkeleton } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/ToastProvider";
 import { ApiError } from "@/lib/api";
 import {
   DashboardReportSummary,
-  ExpenseRecord,
-  expenseService,
   ProfitLossReport,
   reportService,
 } from "@/services/backend";
@@ -49,14 +44,13 @@ interface ReportsDashboardProps {
 export function ReportsDashboard({
   title = "Financial",
   titleMuted = "Reports",
-  subtitle = "Profit & Loss statement, stock valuation, cashflow, and cost breakdown",
+  subtitle = "Profit & Loss statement, stock valuation, and cashflow breakdown",
 }: ReportsDashboardProps) {
   const toast = useToast();
   const { loading: authLoading } = useAuth();
 
   const [summary, setSummary] = useState<DashboardReportSummary | null>(null);
   const [pnl, setPnl] = useState<ProfitLossReport | null>(null);
-  const [expenses, setExpenses] = useState<ExpenseRecord[]>([]);
 
   const [dateRange, setDateRange] = useState<DateRangeValue>({
     startDate: "",
@@ -79,15 +73,13 @@ export function ReportsDashboard({
     async (silent = false) => {
       if (!silent) setRefreshing(true);
       try {
-        const [dashRes, pnlRes, expRes] = await Promise.all([
+        const [dashRes, pnlRes] = await Promise.all([
           reportService.getDashboard(),
           reportService.getProfitLoss(startIso, endIso),
-          expenseService.getAll({ startDate: startIso, endDate: endIso }),
         ]);
         setError(null);
         setSummary(dashRes.data);
         setPnl(pnlRes.data);
-        setExpenses(Array.isArray(expRes.data) ? expRes.data : []);
       } catch (err) {
         const isAuth =
           err instanceof ApiError && (err.status === 401 || err.status === 403);
@@ -112,14 +104,12 @@ export function ReportsDashboard({
     Promise.all([
       reportService.getDashboard(),
       reportService.getProfitLoss(startIso, endIso),
-      expenseService.getAll({ startDate: startIso, endDate: endIso }),
     ])
-      .then(([dashRes, pnlRes, expRes]) => {
+      .then(([dashRes, pnlRes]) => {
         if (!active) return;
         setError(null);
         setSummary(dashRes.data);
         setPnl(pnlRes.data);
-        setExpenses(Array.isArray(expRes.data) ? expRes.data : []);
       })
       .catch((err) => {
         if (!active) return;
@@ -148,10 +138,8 @@ export function ReportsDashboard({
       ["Invoices in Period", pnl?.summary.invoiceCount ?? 0],
       ["Gross Sales (BDT)", pnl?.summary.totalGrossSales ?? 0],
       ["Net Sales (BDT)", pnl?.summary.netSales ?? 0],
-      ["Cost of Goods Sold (COGS) (BDT)", pnl?.summary.costOfGoodsSold ?? 0],
-      ["Gross Profit (BDT)", pnl?.summary.grossProfit ?? 0],
-      ["Operating Expenses (BDT)", pnl?.summary.totalExpenses ?? 0],
-      ["Net Profit (BDT)", pnl?.summary.netProfit ?? 0],
+      ["Cost of Goods Sold (COGS) (BDT)", cogs],
+      ["Net Profit (BDT)", netProfit],
       ["---", "---"],
       ["All-Time Total Revenue (BDT)", summary?.sales.totalRevenue ?? 0],
       ["All-Time Total Collected (BDT)", summary?.sales.totalCollected ?? 0],
@@ -186,8 +174,9 @@ export function ReportsDashboard({
   };
 
   const netSales = pnl?.summary.netSales ?? 0;
-  const grossProfit = pnl?.summary.grossProfit ?? 0;
-  const netProfit = pnl?.summary.netProfit ?? 0;
+  const cogs = pnl?.summary.costOfGoodsSold ?? 0;
+  const grossProfit = pnl?.summary.grossProfit ?? netSales - cogs;
+  const netProfit = netSales - cogs;
   const grossMargin = netSales > 0 ? (grossProfit / netSales) * 100 : 0;
   const netMargin = netSales > 0 ? (netProfit / netSales) * 100 : 0;
 
@@ -199,27 +188,6 @@ export function ReportsDashboard({
       : 0;
 
   const totalStockVal = summary?.stock.totalStockValuation ?? 0;
-
-  const expenseByCategory = useMemo(() => {
-    const map = new Map<string, number>();
-    let total = 0;
-    for (const exp of expenses) {
-      const cat = exp.category.toUpperCase();
-      const amt = Number(exp.amount);
-      map.set(cat, (map.get(cat) ?? 0) + amt);
-      total += amt;
-    }
-    return {
-      total,
-      entries: Array.from(map.entries())
-        .map(([category, amount]) => ({
-          category,
-          amount,
-          share: total > 0 ? (amount / total) * 100 : 0,
-        }))
-        .sort((a, b) => b.amount - a.amount),
-    };
-  }, [expenses]);
 
   return (
     <AppShell
@@ -286,8 +254,8 @@ export function ReportsDashboard({
             </p>
           </div>
 
-          {/* KPI Row */}
-          <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-5 print:grid-cols-2 print:gap-3">
+          {/* KPI Row (3 Balanced Cards) */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-5 print:grid-cols-3 print:gap-3">
             <div
               className={`gsap-bento-card rounded-[20px] sm:rounded-[24px] p-3.5 sm:p-5 text-white print:shadow-none print:border print:border-zinc-300 print:text-zinc-900 ${
                 netProfit < 0
@@ -359,29 +327,6 @@ export function ReportsDashboard({
               </div>
               <p className="mt-1.5 sm:mt-2 text-[10.5px] sm:text-[11.5px] text-zinc-400">
                 {summary?.stock.totalAvailableUnits ?? 0} total units in stock
-              </p>
-            </div>
-
-            <div className="gsap-bento-card bento-card p-3.5 sm:p-5 print:shadow-none">
-              <p className="text-[11px] sm:text-xs font-medium text-zinc-400">
-                Period Operating Expenses
-              </p>
-              <div className="mt-1.5 sm:mt-2 text-[19px] sm:text-[28px] font-bold text-zinc-900">
-                <AnimatedNumber
-                  value={
-                    pnl?.summary.totalExpenses ??
-                    summary?.expenses.totalExpenses ??
-                    0
-                  }
-                  decimals={2}
-                  prefix="৳"
-                  mutedDecimals
-                />
-              </div>
-              <p className="mt-1.5 sm:mt-2 text-[10.5px] sm:text-[11.5px] leading-snug text-zinc-400">
-                {expenses.length} {expenses.length === 1 ? "entry" : "entries"}{" "}
-                · All-time due{" "}
-                {formatCurrency(summary?.sales.totalCustomerDue ?? 0)}
               </p>
             </div>
           </div>
@@ -466,18 +411,8 @@ export function ReportsDashboard({
                   <>
                 {[
                   ["Gross Sales", pnl?.summary.totalGrossSales ?? 0, false],
-                  ["Net Sales", pnl?.summary.netSales ?? 0, true],
-                  [
-                    "Less: Cost of Goods Sold (COGS)",
-                    -(pnl?.summary.costOfGoodsSold ?? 0),
-                    false,
-                  ],
-                  ["Gross Profit", pnl?.summary.grossProfit ?? 0, true],
-                  [
-                    "Less: Operating Expenses",
-                    -(pnl?.summary.totalExpenses ?? 0),
-                    false,
-                  ],
+                  ["Net Sales", netSales, true],
+                  ["Less: Cost of Goods Sold (COGS)", -cogs, false],
                 ].map(([label, val, emphasize]) => (
                   <div
                     key={String(label)}
@@ -505,16 +440,24 @@ export function ReportsDashboard({
                     </dd>
                   </div>
                 ))}
-                <div className="flex items-center justify-between gap-3 rounded-xl bg-[#F4FBF7] px-3 py-2 sm:px-3.5 sm:py-2.5">
-                  <dt className="font-semibold text-[#0D7A47]">Net Profit</dt>
-                  <dd
-                    className={`shrink-0 whitespace-nowrap text-sm sm:text-base font-bold tabular-nums ${
-                      netProfit >= 0 ? "text-[#0D7A47]" : "text-red-600"
+                <div
+                  className={`flex items-center justify-between gap-3 rounded-xl px-3 py-2 sm:px-3.5 sm:py-2.5 ${
+                    netProfit < 0 ? "bg-rose-50" : "bg-[#F4FBF7]"
+                  }`}
+                >
+                  <dt
+                    className={`font-semibold ${
+                      netProfit < 0 ? "text-rose-700" : "text-[#0D7A47]"
                     }`}
                   >
-                    {netProfit < 0
-                      ? `-${formatCurrency(Math.abs(netProfit))}`
-                      : formatCurrency(netProfit)}
+                    {netProfit < 0 ? "Net Loss" : "Net Profit"}
+                  </dt>
+                  <dd
+                    className={`shrink-0 whitespace-nowrap text-sm sm:text-base font-bold tabular-nums ${
+                      netProfit >= 0 ? "text-[#0D7A47]" : "text-rose-700"
+                    }`}
+                  >
+                    {formatCurrency(netProfit)}
                   </dd>
                 </div>
                   </>
@@ -606,82 +549,6 @@ export function ReportsDashboard({
                 </div>
               </div>
             </div>
-          </div>
-
-          {/* Expenses by Category Breakdown */}
-          <div className="gsap-bento-card bento-card p-4 sm:p-6 print:shadow-none">
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-3.5 sm:pb-4 border-b border-zinc-100">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <span className="flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-xl bg-[#E7F4ED] text-[#0D7A47]">
-                  <FileBarChart2 className="h-4 w-4" />
-                </span>
-                <div className="min-w-0">
-                  <h2 className="text-[13.5px] sm:text-[15.5px] font-semibold text-zinc-900 leading-tight truncate">
-                    Expenses by Category
-                  </h2>
-                  <p className="text-[11px] sm:text-xs text-zinc-400 truncate">
-                    Period cost split ({expenses.length}{" "}
-                    {expenses.length === 1 ? "entry" : "entries"})
-                  </p>
-                </div>
-              </div>
-              <Link
-                href="/expenses"
-                className="inline-flex shrink-0 items-center gap-1 text-[11.5px] sm:text-xs font-semibold text-[#0D7A47] hover:underline print:hidden"
-              >
-                <span>Manage Ledger</span>
-                <ArrowRight className="h-3.5 w-3.5" />
-              </Link>
-            </div>
-
-            {loading && expenseByCategory.entries.length === 0 ? (
-              <div className="mt-4 grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
-                {[0, 1, 2].map((i) => (
-                  <div
-                    key={i}
-                    className="rounded-2xl bg-[#F8F9FA] p-3 sm:p-4 space-y-2.5"
-                  >
-                    <div className="flex items-center justify-between">
-                      <Skeleton className="h-3.5 w-16" />
-                      <Skeleton className="h-3.5 w-10" />
-                    </div>
-                    <Skeleton className="h-4 w-24" />
-                    <Skeleton className="h-2 w-full rounded-full" />
-                  </div>
-                ))}
-              </div>
-            ) : expenseByCategory.entries.length === 0 ? (
-              <p className="py-8 text-center text-sm text-zinc-400">
-                No expenses recorded in this period.
-              </p>
-            ) : (
-              <div className="mt-4 grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
-                {expenseByCategory.entries.map((item) => (
-                  <div
-                    key={item.category}
-                    className="rounded-2xl bg-[#F8F9FA] p-3 sm:p-4 space-y-1.5 sm:space-y-2"
-                  >
-                    <div className="flex items-center justify-between gap-1 text-[11px] sm:text-xs">
-                      <span className="font-semibold text-zinc-900 truncate">
-                        {item.category}
-                      </span>
-                      <span className="shrink-0 font-semibold text-[#0D7A47] tabular-nums">
-                        {item.share.toFixed(1)}%
-                      </span>
-                    </div>
-                    <p className="text-[13px] sm:text-sm font-bold text-zinc-900 tabular-nums truncate">
-                      {formatCurrency(item.amount)}
-                    </p>
-                    <div className="h-1.5 sm:h-2 w-full overflow-hidden rounded-full bg-zinc-200/80">
-                      <div
-                        className="h-full rounded-full bg-[#0D7A47]"
-                        style={{ width: `${Math.min(100, item.share)}%` }}
-                      />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
           </div>
     </AppShell>
   );

@@ -13,7 +13,6 @@ import {
   CreditCard,
   Building2,
   Users,
-  Wallet,
   FileBarChart2,
   Settings,
 } from "lucide-react";
@@ -27,7 +26,6 @@ const MOBILE_NAV_ROUTES = [
   { label: "Payments", href: "/payments", icon: CreditCard },
   { label: "Suppliers", href: "/suppliers", icon: Building2 },
   { label: "Customers", href: "/customers", icon: Users },
-  { label: "Expenses", href: "/expenses", icon: Wallet },
   { label: "Reports", href: "/reports", icon: FileBarChart2 },
   { label: "Settings", href: "/settings", icon: Settings },
 ];

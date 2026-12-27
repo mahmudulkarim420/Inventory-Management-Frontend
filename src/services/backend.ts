@@ -191,20 +191,6 @@ export interface SupplierPayment {
 
 export type SupplierPaymentRecord = SupplierPayment;
 
-export interface ExpenseRecord {
-  id: string;
-  title: string;
-  category: string;
-  amount: number | string;
-  expenseDate: string;
-  notes?: string | null;
-  createdBy?: {
-    id: string;
-    name: string;
-    role?: string;
-  };
-}
-
 export interface DashboardReportSummary {
   sales: {
     totalInvoices: number;
@@ -743,41 +729,6 @@ export const supplierPaymentService = {
       method: "POST",
       body: JSON.stringify(payload),
     });
-  },
-};
-
-export const expenseService = {
-  getAll(filters?: {
-    category?: string;
-    startDate?: string;
-    endDate?: string;
-    search?: string;
-    page?: number;
-    limit?: number;
-  }) {
-    const params = new URLSearchParams();
-    if (filters?.category) params.set("category", filters.category);
-    if (filters?.startDate) params.set("startDate", filters.startDate);
-    if (filters?.endDate) params.set("endDate", filters.endDate);
-    if (filters?.search) params.set("search", filters.search);
-    appendPagination(params, filters);
-    const qs = params.toString() ? `?${params.toString()}` : "";
-    return apiFetch<ExpenseRecord[]>(`/expenses${qs}`);
-  },
-  create(payload: {
-    title: string;
-    category: string;
-    amount: number;
-    expenseDate?: string;
-    notes?: string;
-  }) {
-    return apiFetch<ExpenseRecord>("/expenses", {
-      method: "POST",
-      body: JSON.stringify(payload),
-    });
-  },
-  remove(id: string) {
-    return apiFetch<null>(`/expenses/${id}`, { method: "DELETE" });
   },
 };
 

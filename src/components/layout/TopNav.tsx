@@ -24,7 +24,6 @@ import {
   CreditCard,
   Building2,
   Users,
-  Wallet,
   FileBarChart2,
   CheckCircle2,
   RefreshCw,
@@ -64,7 +63,6 @@ const NAV_ITEMS: {
   { id: "payments", label: "Payments", href: "/payments", icon: CreditCard },
   { id: "suppliers", label: "Suppliers", href: "/suppliers", icon: Building2 },
   { id: "customers", label: "Customers", href: "/customers", icon: Users },
-  { id: "expenses", label: "Expenses", href: "/expenses", icon: Wallet },
   { id: "reports", label: "Reports", href: "/reports", icon: FileBarChart2 },
 ];
 
@@ -77,7 +75,6 @@ function resolveActiveTab(pathname: string, fallback?: NavTabId): NavTabId {
   if (pathname.startsWith("/orders")) return "purchases";
   if (pathname.startsWith("/suppliers")) return "suppliers";
   if (pathname.startsWith("/customers")) return "customers";
-  if (pathname.startsWith("/expenses")) return "expenses";
   if (pathname.startsWith("/reports")) return "reports";
   if (pathname.startsWith("/settings")) return "settings";
   if (pathname === "/" || pathname.startsWith("/dashboard")) return "dashboard";

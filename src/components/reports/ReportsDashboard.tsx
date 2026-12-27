@@ -188,6 +188,15 @@ export function ReportsDashboard({
       : 0;
 
   const totalStockVal = summary?.stock.totalStockValuation ?? 0;
+  const totalPurchaseCostAll = summary?.purchases.totalPurchaseCost ?? 0;
+  const totalCustomerDueAll = summary?.sales.totalCustomerDue ?? 0;
+  const totalSupplierDueAll = summary?.purchases.totalSupplierDue ?? 0;
+  const supplierPaidAll =
+    summary?.purchases.totalPaidToSuppliers ??
+    Math.max(0, totalPurchaseCostAll - totalSupplierDueAll);
+  const simpleNetCashFlow = totalCollectedAll - supplierPaidAll;
+  const netBusinessPosition =
+    netSales + totalCustomerDueAll - totalPurchaseCostAll - totalSupplierDueAll;
 
   return (
     <AppShell
@@ -549,6 +558,113 @@ export function ReportsDashboard({
                 </div>
               </div>
             </div>
+          </div>
+
+          {/* Owner's Simple Business Summary (Plus / Minus) */}
+          <div className="gsap-bento-card bento-card p-4 sm:p-6 print:shadow-none">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3.5 sm:pb-4 border-b border-zinc-100">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-xl bg-[#E7F4ED] text-[#0D7A47]">
+                  <TrendingUp className="h-4 w-4" />
+                </span>
+                <div className="min-w-0">
+                  <h2 className="text-[13.5px] sm:text-[15.5px] font-semibold text-zinc-900 leading-tight truncate">
+                    Owner&apos;s Simple Business Summary (Plus / Minus)
+                  </h2>
+                  <p className="text-[11px] sm:text-xs text-zinc-400 truncate">
+                    At-a-glance purchases, sales, stock, dues &amp; cash flow breakdown
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <dl className="mt-4 space-y-2.5 text-[12.5px] sm:text-sm">
+              <div className="flex items-center justify-between gap-3 border-b border-zinc-100/80 pb-2">
+                <dt className="text-zinc-600">Total Purchases (Bought)</dt>
+                <dd className="shrink-0 font-semibold text-zinc-900 tabular-nums">
+                  {formatCurrency(totalPurchaseCostAll)}
+                </dd>
+              </div>
+
+              <div className="flex items-center justify-between gap-3 border-b border-zinc-100/80 pb-2">
+                <dt className="text-zinc-600">Total Sales (Sold)</dt>
+                <dd className="shrink-0 font-semibold text-zinc-900 tabular-nums">
+                  {formatCurrency(netSales)}
+                </dd>
+              </div>
+
+              <div className="flex items-center justify-between gap-3 border-b border-zinc-100/80 pb-2">
+                <dt className="text-zinc-600">Available Stock Value (+)</dt>
+                <dd className="shrink-0 font-semibold text-[#0D7A47] tabular-nums">
+                  +{formatCurrency(totalStockVal)}
+                </dd>
+              </div>
+
+              <div className="flex items-center justify-between gap-3 border-b border-zinc-100/80 pb-2">
+                <dt className="text-zinc-600">Customer Due / Receivable (+)</dt>
+                <dd className="shrink-0 font-semibold text-[#0D7A47] tabular-nums">
+                  +{formatCurrency(totalCustomerDueAll)}
+                </dd>
+              </div>
+
+              <div className="flex items-center justify-between gap-3 border-b border-zinc-100/80 pb-2">
+                <dt className="text-zinc-600">Supplier Due / Payable (−)</dt>
+                <dd className="shrink-0 font-semibold text-rose-600 tabular-nums">
+                  -{formatCurrency(totalSupplierDueAll)}
+                </dd>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-100/80 pb-2">
+                <dt className="text-zinc-700 font-medium">
+                  Simple Net Cash Flow{" "}
+                  <span className="text-[11px] font-normal text-zinc-400">
+                    (Collected {formatCurrency(totalCollectedAll)} − Paid to Suppliers{" "}
+                    {formatCurrency(supplierPaidAll)})
+                  </span>
+                </dt>
+                <dd
+                  className={`shrink-0 font-bold tabular-nums ${
+                    simpleNetCashFlow >= 0 ? "text-[#0D7A47]" : "text-rose-600"
+                  }`}
+                >
+                  {formatCurrency(simpleNetCashFlow)}
+                </dd>
+              </div>
+
+              <div
+                className={`flex flex-wrap items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 ${
+                  netBusinessPosition >= 0 ? "bg-[#F4FBF7]" : "bg-rose-50"
+                }`}
+              >
+                <dt
+                  className={`font-semibold ${
+                    netBusinessPosition >= 0 ? "text-[#0D7A47]" : "text-rose-700"
+                  }`}
+                >
+                  Net Position (Sales + Customer Due − Purchases − Supplier Due)
+                </dt>
+                <dd
+                  className={`shrink-0 text-sm sm:text-base font-bold tabular-nums ${
+                    netBusinessPosition >= 0 ? "text-[#0D7A47]" : "text-rose-700"
+                  }`}
+                >
+                  {formatCurrency(netBusinessPosition)}
+                </dd>
+              </div>
+            </dl>
+
+            <p className="mt-3 rounded-xl bg-[#F8F9FA] px-3.5 py-2.5 text-[11.5px] sm:text-xs text-zinc-600">
+              Note: Unsold stock ({formatCurrency(totalStockVal)}) is still in
+              inventory, so true sales profit is{" "}
+              <strong
+                className={
+                  netProfit >= 0 ? "text-[#0D7A47]" : "text-rose-700"
+                }
+              >
+                Net Sales − COGS = {formatCurrency(netProfit)}
+              </strong>
+              .
+            </p>
           </div>
     </AppShell>
   );

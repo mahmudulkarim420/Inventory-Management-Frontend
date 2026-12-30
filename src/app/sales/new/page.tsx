@@ -84,8 +84,15 @@ function NewSaleContent() {
     const map: Record<string, number> = {};
     if (!editId || !existingSale?.items) return map;
     for (const item of existingSale.items) {
+      const shape = item as unknown as {
+        productId?: string;
+        product?: { id?: string };
+      };
       const pid =
-        item.inventoryItem?.productId || item.inventoryItem?.product?.id;
+        shape.productId ??
+        shape.product?.id ??
+        item.inventoryItem?.productId ??
+        item.inventoryItem?.product?.id;
       if (!pid) continue;
       map[pid] = Number(((map[pid] ?? 0) + Number(item.quantity ?? 0)).toFixed(3));
     }
@@ -93,25 +100,41 @@ function NewSaleContent() {
   }, [editId, existingSale]);
 
   const initialValues = useMemo<MemoInitialValues | null>(() => {
-    if (!editId || !existingSale) return null;
+    if (loading || !editId || !existingSale) return null;
     const rows: Record<string, MemoRowDraft> = {};
     for (const item of existingSale.items || []) {
+      const shape = item as unknown as {
+        productId?: string;
+        product?: { id?: string };
+        salePrice?: number | string;
+        unitPrice?: number | string;
+        price?: number | string;
+        quantity?: number | string;
+      };
       const pid =
-        item.inventoryItem?.productId || item.inventoryItem?.product?.id;
+        shape.productId ??
+        shape.product?.id ??
+        item.inventoryItem?.productId ??
+        item.inventoryItem?.product?.id;
       if (!pid) continue;
       const prevQty = Number(rows[pid]?.qty || 0);
-      const nextQty = Number((prevQty + Number(item.quantity ?? 0)).toFixed(3));
+      const nextQty = Number((prevQty + Number(shape.quantity ?? 0)).toFixed(3));
+      const rateNum = Number(
+        shape.salePrice ?? shape.unitPrice ?? shape.price ?? 0
+      );
       rows[pid] = {
         qty: String(nextQty),
-        rate: String(Number(item.salePrice || 0)),
+        rate: String(rateNum),
       };
     }
 
+    const rawDate =
+      existingSale.saleDate ??
+      (existingSale as unknown as { createdAt?: string }).createdAt;
+
     return {
       invoiceNumber: existingSale.invoiceNumber || "",
-      date: existingSale.saleDate
-        ? existingSale.saleDate.slice(0, 10)
-        : new Date().toISOString().slice(0, 10),
+      date: rawDate ? rawDate.slice(0, 10) : new Date().toISOString().slice(0, 10),
       party: {
         matchedId: existingSale.customerId,
         name: existingSale.customer?.name || "",
@@ -119,10 +142,10 @@ function NewSaleContent() {
         address: existingSale.customer?.address || "",
       },
       rows,
-      paidAmount: String(Number(existingSale.paidAmount || 0)),
+      paidAmount: String(Number(existingSale.paidAmount ?? 0)),
       paymentMethod: existingSale.payments?.[0]?.paymentMethod || "CASH",
     };
-  }, [editId, existingSale]);
+  }, [loading, editId, existingSale]);
 
   const { stockByProductId, avgCostByProductId } = useMemo(() => {
     const stockMap: Record<string, number> = {};

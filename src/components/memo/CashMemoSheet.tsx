@@ -336,7 +336,7 @@ export function CashMemoSheet({
       paidAmount: numericPaid,
       paymentMethod,
     });
-    if (result !== false) {
+    if (result !== false && !isEditMode) {
       resetMemoForm();
     }
   };

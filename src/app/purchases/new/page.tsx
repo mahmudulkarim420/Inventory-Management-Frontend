@@ -77,24 +77,38 @@ function NewPurchaseContent() {
   }, [editId]);
 
   const initialValues = useMemo<MemoInitialValues | null>(() => {
-    if (!editId || !existingPurchase) return null;
+    if (loading || !editId || !existingPurchase) return null;
     const rows: Record<string, MemoRowDraft> = {};
     for (const item of existingPurchase.items || []) {
-      const pid = item.productId || item.product?.id;
+      const shape = item as unknown as {
+        productId?: string;
+        product?: { id?: string };
+        purchasePrice?: number | string;
+        unitPrice?: number | string;
+        unitCost?: number | string;
+        cost?: number | string;
+        quantity?: number | string;
+      };
+      const pid = shape.productId ?? shape.product?.id;
       if (!pid) continue;
       const prevQty = Number(rows[pid]?.qty || 0);
-      const nextQty = prevQty + Number(item.quantity ?? 0);
+      const nextQty = Number((prevQty + Number(shape.quantity ?? 0)).toFixed(3));
+      const rateNum = Number(
+        shape.purchasePrice ?? shape.unitPrice ?? shape.unitCost ?? shape.cost ?? 0
+      );
       rows[pid] = {
         qty: String(nextQty),
-        rate: String(Number(item.purchasePrice || 0)),
+        rate: String(rateNum),
       };
     }
 
+    const rawDate =
+      existingPurchase.purchaseDate ??
+      (existingPurchase as unknown as { createdAt?: string }).createdAt;
+
     return {
       invoiceNumber: existingPurchase.invoiceNumber || "",
-      date: existingPurchase.purchaseDate
-        ? existingPurchase.purchaseDate.slice(0, 10)
-        : new Date().toISOString().slice(0, 10),
+      date: rawDate ? rawDate.slice(0, 10) : new Date().toISOString().slice(0, 10),
       party: {
         matchedId: existingPurchase.supplierId,
         name: existingPurchase.supplier?.name || "",
@@ -102,11 +116,11 @@ function NewPurchaseContent() {
         address: existingPurchase.supplier?.address || "",
       },
       rows,
-      paidAmount: String(Number(existingPurchase.paidAmount || 0)),
+      paidAmount: String(Number(existingPurchase.paidAmount ?? 0)),
       paymentMethod:
         existingPurchase.payments?.[0]?.paymentMethod || "CASH",
     };
-  }, [editId, existingPurchase]);
+  }, [loading, editId, existingPurchase]);
 
   const resolveSupplierId = async (
     party: MemoSubmitPayload["party"]

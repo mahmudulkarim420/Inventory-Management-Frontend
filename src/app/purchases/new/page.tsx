@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { AppShell } from "@/components/layout/AppShell";
 import {
   CashMemoSheet,
+  MemoInitialValues,
+  MemoRowDraft,
   MemoSubmitPayload,
 } from "@/components/memo/CashMemoSheet";
 import { BackendNotice } from "@/components/ui/BackendNotice";
@@ -13,6 +15,7 @@ import { ApiError, getActionErrorMessage, invalidateQueryCache } from "@/lib/api
 import {
   Product,
   productService,
+  PurchaseOrder,
   purchaseService,
   Supplier,
   supplierService,
@@ -22,12 +25,16 @@ function normalizeDigits(value: string): string {
   return value.replace(/\D/g, "");
 }
 
-export default function NewPurchasePage() {
+function NewPurchaseContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const editId = searchParams.get("editId") ?? "";
   const toast = useToast();
 
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
+  const [existingPurchase, setExistingPurchase] =
+    useState<PurchaseOrder | null>(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const submitLockRef = useRef(false);
@@ -40,11 +47,13 @@ export default function NewPurchasePage() {
     Promise.all([
       supplierService.getAll({ limit: 200 }),
       productService.getAll({ limit: 200 }),
+      editId ? purchaseService.getById(editId) : Promise.resolve(null),
     ])
-      .then(([supRes, prodRes]) => {
+      .then(([supRes, prodRes, editRes]) => {
         if (!active) return;
         setSuppliers(Array.isArray(supRes.data) ? supRes.data : []);
         setProducts(Array.isArray(prodRes.data) ? prodRes.data : []);
+        setExistingPurchase(editRes?.data ?? null);
         setError(null);
       })
       .catch((err) => {
@@ -65,7 +74,39 @@ export default function NewPurchasePage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [editId]);
+
+  const initialValues = useMemo<MemoInitialValues | null>(() => {
+    if (!editId || !existingPurchase) return null;
+    const rows: Record<string, MemoRowDraft> = {};
+    for (const item of existingPurchase.items || []) {
+      const pid = item.productId || item.product?.id;
+      if (!pid) continue;
+      const prevQty = Number(rows[pid]?.qty || 0);
+      const nextQty = prevQty + Number(item.quantity ?? 0);
+      rows[pid] = {
+        qty: String(nextQty),
+        rate: String(Number(item.purchasePrice || 0)),
+      };
+    }
+
+    return {
+      invoiceNumber: existingPurchase.invoiceNumber || "",
+      date: existingPurchase.purchaseDate
+        ? existingPurchase.purchaseDate.slice(0, 10)
+        : new Date().toISOString().slice(0, 10),
+      party: {
+        matchedId: existingPurchase.supplierId,
+        name: existingPurchase.supplier?.name || "",
+        phone: existingPurchase.supplier?.phone || "",
+        address: existingPurchase.supplier?.address || "",
+      },
+      rows,
+      paidAmount: String(Number(existingPurchase.paidAmount || 0)),
+      paymentMethod:
+        existingPurchase.payments?.[0]?.paymentMethod || "CASH",
+    };
+  }, [editId, existingPurchase]);
 
   const resolveSupplierId = async (
     party: MemoSubmitPayload["party"]
@@ -99,20 +140,32 @@ export default function NewPurchasePage() {
 
     try {
       const supplierId = await resolveSupplierId(payload.party);
-      const res = await purchaseService.create({
-        supplierId,
-        invoiceNumber: payload.invoiceNumber || undefined,
-        purchaseDate: payload.date
-          ? new Date(`${payload.date}T12:00:00.000Z`).toISOString()
-          : undefined,
-        paidAmount: payload.paidAmount,
-        paymentMethod: payload.paymentMethod,
-        items: payload.items.map((item) => ({
-          productId: item.product.id,
-          purchasePrice: item.rate,
-          quantity: item.quantity,
-        })),
-      });
+      const items = payload.items.map((item) => ({
+        productId: item.product.id,
+        purchasePrice: item.rate,
+        quantity: item.quantity,
+      }));
+      const purchaseDate = payload.date
+        ? new Date(`${payload.date}T12:00:00.000Z`).toISOString()
+        : undefined;
+
+      const res = editId
+        ? await purchaseService.update(editId, {
+            supplierId,
+            invoiceNumber: payload.invoiceNumber || undefined,
+            purchaseDate,
+            paidAmount: payload.paidAmount,
+            paymentMethod: payload.paymentMethod,
+            items,
+          })
+        : await purchaseService.create({
+            supplierId,
+            invoiceNumber: payload.invoiceNumber || undefined,
+            purchaseDate,
+            paidAmount: payload.paidAmount,
+            paymentMethod: payload.paymentMethod,
+            items,
+          });
 
       invalidateQueryCache("purchases:");
       invalidateQueryCache("inventory:");
@@ -120,14 +173,25 @@ export default function NewPurchasePage() {
       invalidateQueryCache("dashboard:");
 
       toast.success(
-        `Saved purchase memo with ${payload.items.length} ${
-          payload.items.length === 1 ? "item" : "items"
-        }.`
+        editId
+          ? `Updated purchase memo with ${payload.items.length} ${
+              payload.items.length === 1 ? "item" : "items"
+            }.`
+          : `Saved purchase memo with ${payload.items.length} ${
+              payload.items.length === 1 ? "item" : "items"
+            }.`
       );
-      router.push(`/purchases?created=${encodeURIComponent(res.data.id)}`);
+      router.push(
+        `/purchases?created=${encodeURIComponent(res.data?.id || editId)}`
+      );
       return true;
     } catch (err) {
-      toast.error(getActionErrorMessage(err, "Failed to save purchase memo."));
+      toast.error(
+        getActionErrorMessage(
+          err,
+          editId ? "Failed to update purchase memo." : "Failed to save purchase memo."
+        )
+      );
       return false;
     } finally {
       submitLockRef.current = false;
@@ -137,12 +201,13 @@ export default function NewPurchasePage() {
 
   return (
     <AppShell
-      title="New Purchase Memo"
+      title={editId ? "Edit Purchase Memo" : "New Purchase Memo"}
       subtitle="AKE Enterprise · 2-Column Cash Memo Ledger"
     >
       {error && <BackendNotice message={error.msg} isAuthError={error.auth} />}
 
       <CashMemoSheet
+        key={editId ? `edit-${editId}-${Boolean(initialValues)}` : "new-purchase"}
         mode="purchase"
         backHref="/purchases"
         backLabel="Back to Purchases"
@@ -150,8 +215,18 @@ export default function NewPurchasePage() {
         parties={suppliers}
         loading={loading}
         submitting={submitting}
+        isEditMode={Boolean(editId)}
+        initialValues={initialValues}
         onSubmit={handleSubmit}
       />
     </AppShell>
+  );
+}
+
+export default function NewPurchasePage() {
+  return (
+    <Suspense fallback={null}>
+      <NewPurchaseContent />
+    </Suspense>
   );
 }

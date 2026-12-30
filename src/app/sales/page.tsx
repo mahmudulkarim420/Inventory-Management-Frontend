@@ -13,6 +13,7 @@ import {
   Eye,
   Loader2,
   MessageCircle,
+  Pencil,
   Plus,
   Printer,
   RefreshCw,
@@ -1874,6 +1875,15 @@ function SalesPageContent() {
                               <span>Collect Due</span>
                             </button>
                           )}
+                          <Link
+                            href={`/sales/new?editId=${encodeURIComponent(s.id)}`}
+                            onClick={(e) => e.stopPropagation()}
+                            aria-label={`Edit ${s.invoiceNumber}`}
+                            title="Edit sale"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-full text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 transition-colors cursor-pointer"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </Link>
                           <button
                             type="button"
                             onClick={() => void handleShareWhatsApp(s)}

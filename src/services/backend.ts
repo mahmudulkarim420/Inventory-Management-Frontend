@@ -577,6 +577,30 @@ export const purchaseService = {
       body: JSON.stringify(payload),
     });
   },
+  update(
+    id: string,
+    payload: {
+      supplierId?: string;
+      supplierName?: string;
+      supplierPhone?: string;
+      supplierAddress?: string;
+      invoiceNumber?: string;
+      purchaseDate?: string;
+      notes?: string;
+      paidAmount?: number;
+      paymentMethod?: PaymentMethod;
+      items: Array<{
+        productId: string;
+        purchasePrice: number;
+        quantity: number;
+      }>;
+    }
+  ) {
+    return apiFetch<PurchaseOrder>(`/purchases/${id}`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    });
+  },
 };
 
 export const saleService = {
@@ -617,6 +641,29 @@ export const saleService = {
   }) {
     return apiFetch<SaleInvoice>("/sales", {
       method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+  update(
+    id: string,
+    payload: {
+      customerId?: string;
+      customerName?: string;
+      customerPhone?: string;
+      customerAddress?: string;
+      paidAmount?: number;
+      paymentMethod?: PaymentMethod;
+      saleDate?: string;
+      notes?: string;
+      items: Array<{
+        inventoryItemId: string;
+        salePrice: number;
+        quantity: number;
+      }>;
+    }
+  ) {
+    return apiFetch<SaleInvoice>(`/sales/${id}`, {
+      method: "PUT",
       body: JSON.stringify(payload),
     });
   },

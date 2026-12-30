@@ -20,6 +20,7 @@ import {
   Loader2,
   MessageCircle,
   Package,
+  Pencil,
   Plus,
   Printer,
   RefreshCw,
@@ -1409,6 +1410,15 @@ function PurchasesPageContent() {
                               <span>Pay Due</span>
                             </button>
                           )}
+                          <Link
+                            href={`/purchases/new?editId=${encodeURIComponent(p.id)}`}
+                            onClick={(e) => e.stopPropagation()}
+                            aria-label={`Edit purchase ${p.invoiceNumber || p.id}`}
+                            title="Edit purchase"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-full text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 transition-colors cursor-pointer"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </Link>
                           <button
                             type="button"
                             onClick={() => void handleShareWhatsApp(p)}

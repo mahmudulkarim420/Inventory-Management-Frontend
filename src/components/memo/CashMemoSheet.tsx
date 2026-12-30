@@ -48,6 +48,20 @@ export interface MemoSubmitPayload {
   paymentMethod: PaymentMethod;
 }
 
+export interface MemoInitialValues {
+  invoiceNumber?: string;
+  date?: string;
+  party?: {
+    matchedId?: string;
+    name: string;
+    phone: string;
+    address?: string;
+  };
+  rows?: Record<string, MemoRowDraft>;
+  paidAmount?: string;
+  paymentMethod?: PaymentMethod;
+}
+
 interface CashMemoSheetProps {
   mode: "purchase" | "sale";
   backHref: string;
@@ -58,6 +72,8 @@ interface CashMemoSheetProps {
   avgCostByProductId?: Record<string, number>;
   loading?: boolean;
   submitting?: boolean;
+  isEditMode?: boolean;
+  initialValues?: MemoInitialValues | null;
   onSubmit: (payload: MemoSubmitPayload) => Promise<boolean | void> | boolean | void;
 }
 
@@ -92,28 +108,44 @@ export function CashMemoSheet({
   avgCostByProductId,
   loading = false,
   submitting = false,
+  isEditMode = false,
+  initialValues = null,
   onSubmit,
 }: CashMemoSheetProps) {
   const isSale = mode === "sale";
   const prefix = isSale ? "INV" : "PUR";
 
-  const [invoiceNumber, setInvoiceNumber] = useState(() =>
-    generateInvoiceRef(prefix)
+  const [invoiceNumber, setInvoiceNumber] = useState(
+    () => initialValues?.invoiceNumber || generateInvoiceRef(prefix)
   );
-  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(
+    () => initialValues?.date || new Date().toISOString().slice(0, 10)
+  );
 
-  const [partyName, setPartyName] = useState("");
-  const [partyPhone, setPartyPhone] = useState("");
-  const [partyAddress, setPartyAddress] = useState("");
+  const [partyName, setPartyName] = useState(
+    () => initialValues?.party?.name || ""
+  );
+  const [partyPhone, setPartyPhone] = useState(
+    () => initialValues?.party?.phone || ""
+  );
+  const [partyAddress, setPartyAddress] = useState(
+    () => initialValues?.party?.address || ""
+  );
   const [matchedPartyId, setMatchedPartyId] = useState<string | undefined>(
-    undefined
+    () => initialValues?.party?.matchedId
   );
   const [showSuggestions, setShowSuggestions] = useState(false);
 
-  const [rows, setRows] = useState<Record<string, MemoRowDraft>>({});
+  const [rows, setRows] = useState<Record<string, MemoRowDraft>>(
+    () => initialValues?.rows || {}
+  );
   const [productSearch, setProductSearch] = useState("");
-  const [paidAmount, setPaidAmount] = useState("0");
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("CASH");
+  const [paidAmount, setPaidAmount] = useState(
+    () => initialValues?.paidAmount ?? "0"
+  );
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(
+    () => initialValues?.paymentMethod || "CASH"
+  );
   const [validationError, setValidationError] = useState<string | null>(null);
 
   const resetMemoForm = useCallback(() => {
@@ -860,10 +892,16 @@ export function CashMemoSheet({
               {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               <span>
                 {submitting
-                  ? "Saving..."
-                  : isSale
-                    ? "Save Sale Memo"
-                    : "Save Purchase Memo"}
+                  ? isEditMode
+                    ? "Updating..."
+                    : "Saving..."
+                  : isEditMode
+                    ? isSale
+                      ? "Update Sale Memo"
+                      : "Update Purchase Memo"
+                    : isSale
+                      ? "Save Sale Memo"
+                      : "Save Purchase Memo"}
               </span>
             </button>
           </div>

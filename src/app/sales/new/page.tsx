@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { AppShell } from "@/components/layout/AppShell";
 import {
   CashMemoSheet,
+  MemoInitialValues,
+  MemoRowDraft,
   MemoSubmitPayload,
 } from "@/components/memo/CashMemoSheet";
 import { BackendNotice } from "@/components/ui/BackendNotice";
@@ -17,6 +19,7 @@ import {
   InventoryUnit,
   Product,
   productService,
+  SaleInvoice,
   saleService,
 } from "@/services/backend";
 
@@ -24,13 +27,16 @@ function normalizeDigits(value: string): string {
   return value.replace(/\D/g, "");
 }
 
-export default function NewSalePage() {
+function NewSaleContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const editId = searchParams.get("editId") ?? "";
   const toast = useToast();
 
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [availableUnits, setAvailableUnits] = useState<InventoryUnit[]>([]);
+  const [existingSale, setExistingSale] = useState<SaleInvoice | null>(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const submitLockRef = useRef(false);
@@ -44,12 +50,14 @@ export default function NewSalePage() {
       customerService.getAll({ limit: 200 }),
       productService.getAll({ limit: 200 }),
       inventoryService.getAll({ status: "AVAILABLE", limit: 200 }),
+      editId ? saleService.getById(editId) : Promise.resolve(null),
     ])
-      .then(([custRes, prodRes, invRes]) => {
+      .then(([custRes, prodRes, invRes, editRes]) => {
         if (!active) return;
         setCustomers(Array.isArray(custRes.data) ? custRes.data : []);
         setProducts(Array.isArray(prodRes.data) ? prodRes.data : []);
         setAvailableUnits(Array.isArray(invRes.data) ? invRes.data : []);
+        setExistingSale(editRes?.data ?? null);
         setError(null);
       })
       .catch((err) => {
@@ -70,7 +78,51 @@ export default function NewSalePage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [editId]);
+
+  const oldSoldByProductId = useMemo(() => {
+    const map: Record<string, number> = {};
+    if (!editId || !existingSale?.items) return map;
+    for (const item of existingSale.items) {
+      const pid =
+        item.inventoryItem?.productId || item.inventoryItem?.product?.id;
+      if (!pid) continue;
+      map[pid] = Number(((map[pid] ?? 0) + Number(item.quantity ?? 0)).toFixed(3));
+    }
+    return map;
+  }, [editId, existingSale]);
+
+  const initialValues = useMemo<MemoInitialValues | null>(() => {
+    if (!editId || !existingSale) return null;
+    const rows: Record<string, MemoRowDraft> = {};
+    for (const item of existingSale.items || []) {
+      const pid =
+        item.inventoryItem?.productId || item.inventoryItem?.product?.id;
+      if (!pid) continue;
+      const prevQty = Number(rows[pid]?.qty || 0);
+      const nextQty = Number((prevQty + Number(item.quantity ?? 0)).toFixed(3));
+      rows[pid] = {
+        qty: String(nextQty),
+        rate: String(Number(item.salePrice || 0)),
+      };
+    }
+
+    return {
+      invoiceNumber: existingSale.invoiceNumber || "",
+      date: existingSale.saleDate
+        ? existingSale.saleDate.slice(0, 10)
+        : new Date().toISOString().slice(0, 10),
+      party: {
+        matchedId: existingSale.customerId,
+        name: existingSale.customer?.name || "",
+        phone: existingSale.customer?.phone || "",
+        address: existingSale.customer?.address || "",
+      },
+      rows,
+      paidAmount: String(Number(existingSale.paidAmount || 0)),
+      paymentMethod: existingSale.payments?.[0]?.paymentMethod || "CASH",
+    };
+  }, [editId, existingSale]);
 
   const { stockByProductId, avgCostByProductId } = useMemo(() => {
     const stockMap: Record<string, number> = {};
@@ -86,10 +138,12 @@ export default function NewSalePage() {
     }
 
     for (const product of products) {
-      stockMap[product.id] = Math.max(
+      const baseStock = Math.max(
         0,
         Number(product.availableQuantity ?? product.stock?.totalAvailable ?? 0)
       );
+      const restored = oldSoldByProductId[product.id] ?? 0;
+      stockMap[product.id] = Number((baseStock + restored).toFixed(3));
 
       const prodCost = Number(
         product.avgCost ??
@@ -104,7 +158,7 @@ export default function NewSalePage() {
     }
 
     return { stockByProductId: stockMap, avgCostByProductId: costMap };
-  }, [availableUnits, products]);
+  }, [availableUnits, products, oldSoldByProductId]);
 
   const resolveCustomerId = async (
     party: MemoSubmitPayload["party"]
@@ -134,6 +188,24 @@ export default function NewSalePage() {
   const handleSubmit = async (payload: MemoSubmitPayload): Promise<boolean> => {
     if (submitLockRef.current || submitting) return false;
 
+    // Build old sold quantities by inventoryItemId when editing so they can be re-allocated
+    const oldSoldByUnitId = new Map<
+      string,
+      { productId: string; quantity: number }
+    >();
+    if (editId && existingSale?.items) {
+      for (const oldItem of existingSale.items) {
+        const pid =
+          oldItem.inventoryItem?.productId || oldItem.inventoryItem?.product?.id;
+        if (!pid) continue;
+        const prev = oldSoldByUnitId.get(oldItem.inventoryItemId);
+        oldSoldByUnitId.set(oldItem.inventoryItemId, {
+          productId: pid,
+          quantity: (prev?.quantity ?? 0) + Number(oldItem.quantity ?? 0),
+        });
+      }
+    }
+
     const saleItems: Array<{
       inventoryItemId: string;
       salePrice: number;
@@ -142,14 +214,21 @@ export default function NewSalePage() {
 
     for (const item of payload.items) {
       let remaining = item.quantity;
-      let matchingUnits = availableUnits.filter(
-        (u) => u.productId === item.product.id && Number(u.quantity ?? 0) > 0
-      );
-      const cachedTotal = matchingUnits.reduce(
-        (sum, u) => sum + Number(u.quantity ?? 0),
-        0
-      );
-      if (cachedTotal + 0.0001 < remaining) {
+      const poolMap = new Map<string, number>();
+
+      for (const u of availableUnits) {
+        if (u.productId === item.product.id && Number(u.quantity ?? 0) > 0) {
+          poolMap.set(u.id, (poolMap.get(u.id) ?? 0) + Number(u.quantity ?? 0));
+        }
+      }
+      for (const [unitId, oldInfo] of oldSoldByUnitId.entries()) {
+        if (oldInfo.productId === item.product.id && oldInfo.quantity > 0) {
+          poolMap.set(unitId, (poolMap.get(unitId) ?? 0) + oldInfo.quantity);
+        }
+      }
+
+      const poolTotal = Array.from(poolMap.values()).reduce((s, q) => s + q, 0);
+      if (poolTotal + 0.0001 < remaining) {
         try {
           const prodInvRes = await inventoryService.getAll({
             productId: item.product.id,
@@ -157,21 +236,29 @@ export default function NewSalePage() {
             limit: 200,
           });
           if (Array.isArray(prodInvRes.data)) {
-            matchingUnits = prodInvRes.data.filter(
-              (u) => Number(u.quantity ?? 0) > 0
-            );
+            poolMap.clear();
+            for (const u of prodInvRes.data) {
+              if (Number(u.quantity ?? 0) > 0) {
+                poolMap.set(u.id, Number(u.quantity ?? 0));
+              }
+            }
+            for (const [unitId, oldInfo] of oldSoldByUnitId.entries()) {
+              if (oldInfo.productId === item.product.id && oldInfo.quantity > 0) {
+                poolMap.set(unitId, (poolMap.get(unitId) ?? 0) + oldInfo.quantity);
+              }
+            }
           }
         } catch {
-          // Fall back to cached units if per-product fetch fails
+          // Fall back to cached pool
         }
       }
-      for (const u of matchingUnits) {
+
+      for (const [unitId, avail] of poolMap.entries()) {
         if (remaining <= 0) break;
-        const avail = Number(u.quantity ?? 0);
         const take = Math.min(remaining, avail);
         if (take > 0) {
           saleItems.push({
-            inventoryItemId: u.id,
+            inventoryItemId: unitId,
             salePrice: item.rate,
             quantity: Number(take.toFixed(3)),
           });
@@ -191,19 +278,31 @@ export default function NewSalePage() {
 
     try {
       const customerId = await resolveCustomerId(payload.party);
-      const res = await saleService.create({
-        customerId,
-        discount: 0,
-        paidAmount: payload.paidAmount,
-        paymentMethod: payload.paymentMethod,
-        saleDate: payload.date
-          ? new Date(`${payload.date}T12:00:00.000Z`).toISOString()
-          : undefined,
-        notes: payload.invoiceNumber
-          ? `Memo Ref: ${payload.invoiceNumber}`
-          : undefined,
-        items: saleItems,
-      });
+      const saleDate = payload.date
+        ? new Date(`${payload.date}T12:00:00.000Z`).toISOString()
+        : undefined;
+      const notes = payload.invoiceNumber
+        ? `Memo Ref: ${payload.invoiceNumber}`
+        : undefined;
+
+      const res = editId
+        ? await saleService.update(editId, {
+            customerId,
+            paidAmount: payload.paidAmount,
+            paymentMethod: payload.paymentMethod,
+            saleDate,
+            notes,
+            items: saleItems,
+          })
+        : await saleService.create({
+            customerId,
+            discount: 0,
+            paidAmount: payload.paidAmount,
+            paymentMethod: payload.paymentMethod,
+            saleDate,
+            notes,
+            items: saleItems,
+          });
 
       invalidateQueryCache("sales:");
       invalidateQueryCache("inventory:");
@@ -226,14 +325,25 @@ export default function NewSalePage() {
       }
 
       toast.success(
-        `Saved sale memo ${res.data.invoiceNumber} with ${payload.items.length} ${
-          payload.items.length === 1 ? "item" : "items"
-        }.`
+        editId
+          ? `Updated sale memo ${res.data?.invoiceNumber || ""} with ${payload.items.length} ${
+              payload.items.length === 1 ? "item" : "items"
+            }.`
+          : `Saved sale memo ${res.data.invoiceNumber} with ${payload.items.length} ${
+              payload.items.length === 1 ? "item" : "items"
+            }.`
       );
-      router.push(`/sales?created=${encodeURIComponent(res.data.id)}`);
+      router.push(
+        `/sales?created=${encodeURIComponent(res.data?.id || editId)}`
+      );
       return true;
     } catch (err) {
-      toast.error(getActionErrorMessage(err, "Failed to save sale memo."));
+      toast.error(
+        getActionErrorMessage(
+          err,
+          editId ? "Failed to update sale memo." : "Failed to save sale memo."
+        )
+      );
       return false;
     } finally {
       submitLockRef.current = false;
@@ -243,12 +353,13 @@ export default function NewSalePage() {
 
   return (
     <AppShell
-      title="New Sale Memo"
+      title={editId ? "Edit Sale Memo" : "New Sale Memo"}
       subtitle="AKE Enterprise · 2-Column Cash Memo Ledger"
     >
       {error && <BackendNotice message={error.msg} isAuthError={error.auth} />}
 
       <CashMemoSheet
+        key={editId ? `edit-${editId}-${Boolean(initialValues)}` : "new-sale"}
         mode="sale"
         backHref="/sales"
         backLabel="Back to Sales"
@@ -258,8 +369,18 @@ export default function NewSalePage() {
         avgCostByProductId={avgCostByProductId}
         loading={loading}
         submitting={submitting}
+        isEditMode={Boolean(editId)}
+        initialValues={initialValues}
         onSubmit={handleSubmit}
       />
     </AppShell>
+  );
+}
+
+export default function NewSalePage() {
+  return (
+    <Suspense fallback={null}>
+      <NewSaleContent />
+    </Suspense>
   );
 }

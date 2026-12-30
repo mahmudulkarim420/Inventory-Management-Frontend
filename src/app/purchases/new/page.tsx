@@ -168,8 +168,11 @@ function NewPurchaseContent() {
           });
 
       invalidateQueryCache("purchases:");
+      invalidateQueryCache("products:");
       invalidateQueryCache("inventory:");
       invalidateQueryCache("suppliers:");
+      invalidateQueryCache("supplier-payments:");
+      invalidateQueryCache("reports:");
       invalidateQueryCache("dashboard:");
 
       toast.success(
@@ -181,6 +184,7 @@ function NewPurchaseContent() {
               payload.items.length === 1 ? "item" : "items"
             }.`
       );
+      router.refresh();
       router.push(
         `/purchases?created=${encodeURIComponent(res.data?.id || editId)}`
       );

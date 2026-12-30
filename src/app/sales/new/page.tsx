@@ -305,8 +305,11 @@ function NewSaleContent() {
           });
 
       invalidateQueryCache("sales:");
+      invalidateQueryCache("products:");
       invalidateQueryCache("inventory:");
       invalidateQueryCache("customers:");
+      invalidateQueryCache("payments:");
+      invalidateQueryCache("reports:");
       invalidateQueryCache("dashboard:");
 
       try {
@@ -333,6 +336,7 @@ function NewSaleContent() {
               payload.items.length === 1 ? "item" : "items"
             }.`
       );
+      router.refresh();
       router.push(
         `/sales?created=${encodeURIComponent(res.data?.id || editId)}`
       );

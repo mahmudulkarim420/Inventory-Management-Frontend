@@ -261,6 +261,7 @@ async function performRequest<T>(
   }
 
   const res = await fetch(`${API_BASE_URL}${path}`, {
+    cache: "no-store",
     ...options,
     headers,
     credentials: "include",

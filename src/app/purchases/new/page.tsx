@@ -79,6 +79,9 @@ function NewPurchaseContent() {
   const initialValues = useMemo<MemoInitialValues | null>(() => {
     if (loading || !editId || !existingPurchase) return null;
     const rows: Record<string, MemoRowDraft> = {};
+    let loadedSubtotal = 0;
+    const zeroQtyItems: Array<{ pid: string; rateNum: number }> = [];
+
     for (const item of existingPurchase.items || []) {
       const shape = item as unknown as {
         productId?: string;
@@ -86,20 +89,56 @@ function NewPurchaseContent() {
         purchasePrice?: number | string;
         unitPrice?: number | string;
         unitCost?: number | string;
+        rate?: number | string;
         cost?: number | string;
         quantity?: number | string;
+        qty?: number | string;
+        purchasedQuantity?: number | string;
+        initialQuantity?: number | string;
       };
       const pid = shape.productId ?? shape.product?.id;
       if (!pid) continue;
-      const prevQty = Number(rows[pid]?.qty || 0);
-      const nextQty = Number((prevQty + Number(shape.quantity ?? 0)).toFixed(3));
-      const rateNum = Number(
-        shape.purchasePrice ?? shape.unitPrice ?? shape.unitCost ?? shape.cost ?? 0
+      const itemQty = Number(
+        shape.quantity ??
+          shape.qty ??
+          shape.purchasedQuantity ??
+          shape.initialQuantity ??
+          0
       );
+      const rateNum = Number(
+        shape.purchasePrice ??
+          shape.unitPrice ??
+          shape.unitCost ??
+          shape.rate ??
+          shape.cost ??
+          0
+      );
+      const prevQty = Number(rows[pid]?.qty || 0);
+      const nextQty = Number((prevQty + itemQty).toFixed(3));
+      if (itemQty === 0 && rateNum > 0) {
+        zeroQtyItems.push({ pid, rateNum });
+      }
+      loadedSubtotal += itemQty * rateNum;
       rows[pid] = {
-        qty: String(nextQty),
-        rate: String(rateNum),
+        qty: nextQty > 0 ? String(nextQty) : "",
+        rate: rateNum > 0 ? String(rateNum) : "",
       };
+    }
+
+    // If a single purchased batch was already sold out (InventoryItem.quantity === 0),
+    // recover its purchased qty from the server totalAmount when unambiguous.
+    const serverTotal = Number(existingPurchase.totalAmount ?? 0);
+    const missingAmount = serverTotal - loadedSubtotal;
+    if (zeroQtyItems.length === 1 && missingAmount > 0.01) {
+      const { pid, rateNum } = zeroQtyItems[0];
+      const derivedQty = Number((missingAmount / rateNum).toFixed(3));
+      if (derivedQty > 0) {
+        const prevQty = Number(rows[pid]?.qty || 0);
+        rows[pid] = {
+          qty: String(Number((prevQty + derivedQty).toFixed(3))),
+          rate: String(rateNum),
+        };
+      }
     }
 
     const rawDate =

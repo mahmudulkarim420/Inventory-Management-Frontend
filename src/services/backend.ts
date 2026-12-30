@@ -146,6 +146,7 @@ export interface SaleInvoice {
   };
   createdBy?: { id: string; name?: string; role?: UserRole } | null;
   _count?: { items?: number };
+  totalUnits?: number;
   items?: SaleInvoiceItem[];
   payments?: PaymentRecord[];
   subTotal: number | string;

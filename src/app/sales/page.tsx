@@ -1708,7 +1708,16 @@ function SalesPageContent() {
             </p>
           ) : (
             visibleSales.map((s) => {
-              const unitCount = s._count?.items ?? s.items?.length ?? 0;
+              const totalUnitsRaw =
+                s.totalUnits !== undefined
+                  ? Number(s.totalUnits)
+                  : s.items && s.items.length > 0
+                    ? s.items.reduce(
+                        (sum, item) => sum + Number(item.quantity ?? 0),
+                        0
+                      )
+                    : (s._count?.items ?? 0);
+              const unitCount = Number(totalUnitsRaw.toFixed(3));
               const status = getInvoiceStatus(s);
               const due = Number(s.dueAmount || 0);
               return (
@@ -1803,7 +1812,16 @@ function SalesPageContent() {
                 </tr>
               ) : (
                 visibleSales.map((s) => {
-                  const unitCount = s._count?.items ?? s.items?.length ?? 0;
+                  const totalUnitsRaw =
+                    s.totalUnits !== undefined
+                      ? Number(s.totalUnits)
+                      : s.items && s.items.length > 0
+                        ? s.items.reduce(
+                            (sum, item) => sum + Number(item.quantity ?? 0),
+                            0
+                          )
+                        : (s._count?.items ?? 0);
+                  const unitCount = Number(totalUnitsRaw.toFixed(3));
                   const status = getInvoiceStatus(s);
                   const due = Number(s.dueAmount || 0);
                   return (

@@ -46,6 +46,7 @@ function resolvePurchaseStatus(
 }
 
 type WhatsAppItemShape = {
+  productId?: string | null;
   productName?: string | null;
   name?: string | null;
   unit?: string | null;
@@ -60,12 +61,13 @@ type WhatsAppItemShape = {
   lineTotal?: number | string | null;
   total?: number | string | null;
   subtotal?: number | string | null;
-  product?: { name?: string | null; unit?: string | null } | null;
+  product?: { id?: string | null; name?: string | null; unit?: string | null } | null;
   inventoryItem?: {
+    productId?: string | null;
     unit?: string | null;
     purchasePrice?: number | string | null;
     unitCost?: number | string | null;
-    product?: { name?: string | null; unit?: string | null } | null;
+    product?: { id?: string | null; name?: string | null; unit?: string | null } | null;
   } | null;
 };
 
@@ -89,6 +91,46 @@ function resolveItemUnit(item: WhatsAppItemShape): string {
   );
 }
 
+interface GroupedWhatsAppLine {
+  productName: string;
+  unit: string;
+  quantity: number;
+  unitPrice: number;
+  lineTotal: number;
+}
+
+function appendGroupedLine(
+  groups: Map<string, GroupedWhatsAppLine>,
+  shape: WhatsAppItemShape,
+  quantity: number,
+  unitPrice: number,
+  lineTotal: number
+): void {
+  const productName = resolveItemProductName(shape);
+  const productKey =
+    shape.productId ||
+    shape.product?.id ||
+    shape.inventoryItem?.productId ||
+    shape.inventoryItem?.product?.id ||
+    productName;
+  const unit = resolveItemUnit(shape);
+  const key = `${productKey}::${unit}::${unitPrice.toFixed(4)}`;
+
+  const existing = groups.get(key);
+  if (existing) {
+    existing.quantity = Number((existing.quantity + quantity).toFixed(3));
+    existing.lineTotal = Number((existing.lineTotal + lineTotal).toFixed(2));
+  } else {
+    groups.set(key, {
+      productName,
+      unit,
+      quantity: Number(quantity.toFixed(3)),
+      unitPrice,
+      lineTotal: Number(lineTotal.toFixed(2)),
+    });
+  }
+}
+
 export function buildSaleInvoiceWhatsAppText(sale: SaleInvoice): string {
   const total = Number(sale.totalAmount || 0);
   const paid = Number(sale.paidAmount || 0);
@@ -105,11 +147,10 @@ export function buildSaleInvoiceWhatsAppText(sale: SaleInvoice): string {
 
   if (sale.items && sale.items.length > 0) {
     lines.push("", "*Items:*");
+    const groups = new Map<string, GroupedWhatsAppLine>();
     for (const item of sale.items) {
       const shape = item as unknown as WhatsAppItemShape;
-      const productName = resolveItemProductName(shape);
       const qty = Number(shape.quantity ?? shape.qty ?? 1);
-      const unit = resolveItemUnit(shape);
       const rawUnitPrice = Number(
         shape.salePrice ?? shape.unitPrice ?? shape.price ?? 0
       );
@@ -118,8 +159,11 @@ export function buildSaleInvoiceWhatsAppText(sale: SaleInvoice): string {
       );
       const unitPrice =
         rawUnitPrice > 0 || qty <= 0 ? rawUnitPrice : lineTotal / qty;
+      appendGroupedLine(groups, shape, qty, unitPrice, lineTotal);
+    }
+    for (const entry of groups.values()) {
       lines.push(
-        `• ${productName} — ${qty} ${unit} × ৳${formatBdt(unitPrice)} = ৳${formatBdt(lineTotal)}`
+        `• ${entry.productName} — ${entry.quantity} ${entry.unit} × ৳${formatBdt(entry.unitPrice)} = ৳${formatBdt(entry.lineTotal)}`
       );
     }
   }
@@ -162,11 +206,10 @@ export function buildPurchaseInvoiceWhatsAppText(
 
   if (rawItems.length > 0) {
     lines.push("", "*Items:*");
+    const groups = new Map<string, GroupedWhatsAppLine>();
     for (const item of rawItems) {
       const shape = item as unknown as WhatsAppItemShape;
-      const productName = resolveItemProductName(shape);
       const qty = Number(shape.quantity ?? shape.qty ?? 0);
-      const unit = resolveItemUnit(shape);
       const rawUnitPrice = Number(
         shape.purchasePrice ??
           shape.unitPrice ??
@@ -187,8 +230,11 @@ export function buildPurchaseInvoiceWhatsAppText(
         lineTotal = total;
       }
 
+      appendGroupedLine(groups, shape, qty, unitPrice, lineTotal);
+    }
+    for (const entry of groups.values()) {
       lines.push(
-        `• ${productName} — ${qty} ${unit} × ৳${formatBdt(unitPrice)} = ৳${formatBdt(lineTotal)}`
+        `• ${entry.productName} — ${entry.quantity} ${entry.unit} × ৳${formatBdt(entry.unitPrice)} = ৳${formatBdt(entry.lineTotal)}`
       );
     }
   }

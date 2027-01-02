@@ -16,6 +16,7 @@ import { AppShell } from "@/components/layout/AppShell";
 import { BackendNotice } from "@/components/ui/BackendNotice";
 import { FormCardSkeleton } from "@/components/ui/Skeleton";
 import { ApiError } from "@/lib/api";
+import { groupSaleItems } from "@/lib/invoiceGrouping";
 import { SaleInvoice, saleService } from "@/services/backend";
 
 function SaleDetailContent() {
@@ -159,61 +160,55 @@ function SaleDetailContent() {
             </div>
 
             {/* Sold Items */}
+            {(() => {
+              const groupedItems = groupSaleItems(sale.items || []);
+              return (
             <div className="space-y-3">
               <div className="flex items-center gap-2">
                 <Package className="h-4 w-4 text-[#0D7A47]" />
                 <h2 className="text-sm font-semibold text-zinc-900">
-                  Sold Items ({sale.items?.length ?? 0})
+                  Sold Items ({groupedItems.length})
                 </h2>
               </div>
 
               <div className="space-y-2">
-                {(sale.items || []).map((item) => {
-                  const unit = item.inventoryItem;
-                  const qty = Number(item.quantity ?? 1);
-                  const unitLabel =
-                    item.unit || unit?.unit || unit?.product?.unit || "PCS";
-                  const unitPrice = Number(item.salePrice || 0);
-                  const unitCost = Number(
-                    item.unitCost ?? unit?.purchasePrice ?? 0
-                  );
-                  const lineTotal = unitPrice * qty;
-                  const estMargin = (unitPrice - unitCost) * qty;
+                {groupedItems.map((item) => {
                   return (
                     <div
-                      key={item.id}
+                      key={item.key}
                       className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-2xl bg-[#F8F9FA] p-3.5 text-xs"
                     >
                       <div>
                         <p className="font-semibold text-zinc-900 text-[13px]">
-                          {unit?.product?.name || "Inventory Item"}
+                          {item.productName}
                         </p>
                         <p className="text-[11px] text-zinc-500 mt-0.5 tabular-nums">
-                          Unit Cost ৳{unitCost.toFixed(2)}
+                          Unit Cost ৳{item.unitCost.toFixed(2)}
                         </p>
                       </div>
                       <div className="flex flex-wrap items-center gap-3">
                         <span
                           className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold tabular-nums ${
-                            estMargin >= 0
+                            item.estMargin >= 0
                               ? "bg-[#E7F4ED] text-[#0D7A47]"
                               : "bg-red-50 text-red-700"
                           }`}
                         >
-                          Est. Margin: {estMargin >= 0 ? "+" : ""}৳
-                          {estMargin.toFixed(2)}
+                          Est. Margin: {item.estMargin >= 0 ? "+" : ""}৳
+                          {item.estMargin.toFixed(2)}
                         </span>
                         <div className="text-right tabular-nums">
                           <span className="font-semibold text-zinc-900 text-[13px] block">
                             ৳
-                            {lineTotal.toLocaleString("en-US", {
+                            {item.lineTotal.toLocaleString("en-US", {
                               minimumFractionDigits: 2,
                               maximumFractionDigits: 2,
                             })}
                           </span>
                           <span className="text-[10.5px] text-zinc-500 block">
-                            {qty} {unitLabel} × ৳{unitPrice.toFixed(2)} = ৳
-                            {lineTotal.toLocaleString("en-US", {
+                            {item.quantity} {item.unitLabel} × ৳
+                            {item.unitPrice.toFixed(2)} = ৳
+                            {item.lineTotal.toLocaleString("en-US", {
                               minimumFractionDigits: 2,
                               maximumFractionDigits: 2,
                             })}
@@ -225,6 +220,8 @@ function SaleDetailContent() {
                 })}
               </div>
             </div>
+              );
+            })()}
 
             {/* Payments History */}
             {sale.payments && sale.payments.length > 0 && (

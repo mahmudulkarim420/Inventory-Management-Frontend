@@ -62,6 +62,7 @@ import {
   buildPurchaseInvoiceWhatsAppText,
   openWhatsAppShare,
 } from "@/lib/whatsapp";
+import { groupPurchaseItems } from "@/lib/invoiceGrouping";
 import {
   ApiError,
   buildQueryCacheKey,
@@ -1109,37 +1110,38 @@ function PurchasesPageContent() {
               </p>
             )}
 
+            {(() => {
+              const groupedItems = groupPurchaseItems(
+                inspectedPurchase.items || []
+              );
+              return (
             <div className="space-y-2">
               <p className="font-semibold text-zinc-700 flex items-center gap-1.5">
                 <Package className="h-3.5 w-3.5 text-[#0D7A47]" />
-                <span>
-                  Items Received ({inspectedPurchase.items?.length ?? 0})
-                </span>
+                <span>Items Received ({groupedItems.length})</span>
               </p>
               <div className="space-y-2 max-h-56 overflow-y-auto thin-scrollbar pr-1">
-                {(inspectedPurchase.items || []).map((unit) => {
-                  const unitQty = Number(unit.quantity ?? 0);
-                  const unitLabel = unit.unit || unit.product?.unit || "PCS";
-                  const unitCost = Number(unit.purchasePrice || 0);
+                {groupedItems.map((unit) => {
                   return (
                     <div
-                      key={unit.id}
+                      key={unit.key}
                       className="flex items-center justify-between gap-2 rounded-xl bg-[#F8F9FA] px-3.5 py-2.5"
                     >
                       <div className="min-w-0">
                         <p className="font-semibold text-zinc-900 truncate">
-                          {unit.product?.name || "Inventory Item"}
+                          {unit.productName}
                         </p>
                         <div className="mt-1 flex flex-wrap items-center gap-1.5">
                           <span className="text-[11px] text-zinc-500 tabular-nums">
-                            {unitQty} {unitLabel} × ৳{unitCost.toFixed(2)}
+                            {unit.quantity} {unit.unitLabel} × ৳
+                            {unit.unitCost.toFixed(2)}
                           </span>
                         </div>
                       </div>
                       <div className="text-right tabular-nums shrink-0">
                         <span className="font-semibold text-zinc-900">
                           ৳
-                          {(unitCost * unitQty).toLocaleString("en-US", {
+                          {unit.lineTotal.toLocaleString("en-US", {
                             minimumFractionDigits: 2,
                           })}
                         </span>
@@ -1149,6 +1151,8 @@ function PurchasesPageContent() {
                 })}
               </div>
             </div>
+              );
+            })()}
 
             {inspectedPurchase.payments &&
               inspectedPurchase.payments.length > 0 && (

@@ -48,6 +48,7 @@ import {
   buildSaleInvoiceWhatsAppText,
   openWhatsAppShare,
 } from "@/lib/whatsapp";
+import { groupSaleItems } from "@/lib/invoiceGrouping";
 import {
   ApiError,
   buildQueryCacheKey,
@@ -1414,60 +1415,53 @@ function SalesPageContent() {
             </div>
 
             {/* Itemized List */}
+            {(() => {
+              const groupedItems = groupSaleItems(inspectedSale.items || []);
+              return (
             <div className="space-y-2">
               <p className="font-semibold text-zinc-700 flex items-center gap-1.5">
                 <ShieldCheck className="h-3.5 w-3.5 text-[#0D7A47]" />
-                <span>Sold Items ({inspectedSale.items?.length ?? 0})</span>
+                <span>Sold Items ({groupedItems.length})</span>
               </p>
               <div className="max-h-52 overflow-y-auto space-y-2 thin-scrollbar">
-                {(inspectedSale.items || []).map((item) => {
-                  const unit = item.inventoryItem;
-                  const qty = Number(item.quantity ?? 1);
-                  const unitLabel =
-                    item.unit || unit?.unit || unit?.product?.unit || "PCS";
-                  const unitPrice = Number(item.salePrice || 0);
-                  const lineTotal = unitPrice * qty;
-                  const unitCost = Number(
-                    item.unitCost ?? unit?.purchasePrice ?? 0
-                  );
-                  const lineCost = unitCost * qty;
-                  const estMargin = lineTotal - lineCost;
+                {groupedItems.map((item) => {
                   return (
                     <div
-                      key={item.id}
+                      key={item.key}
                       className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#F8F9FA] px-3.5 py-2.5"
                     >
                       <div className="min-w-0">
                         <p className="font-semibold text-zinc-900">
-                          {unit?.product?.name || "Inventory Item"}
+                          {item.productName}
                         </p>
                         <div className="mt-1 flex flex-wrap items-center gap-1.5">
                           <span className="text-[11px] text-zinc-500 tabular-nums">
-                            Unit Cost ৳{unitCost.toFixed(2)}
+                            Unit Cost ৳{item.unitCost.toFixed(2)}
                           </span>
                         </div>
                       </div>
                       <div className="text-right tabular-nums shrink-0">
                         <p className="font-semibold text-zinc-900">
                           ৳
-                          {lineTotal.toLocaleString("en-US", {
+                          {item.lineTotal.toLocaleString("en-US", {
                             minimumFractionDigits: 2,
                             maximumFractionDigits: 2,
                           })}
                         </p>
                         <p className="text-[10.5px] text-zinc-500">
-                          {qty} {unitLabel} × ৳{unitPrice.toFixed(2)} = ৳
-                          {lineTotal.toLocaleString("en-US", {
+                          {item.quantity} {item.unitLabel} × ৳
+                          {item.unitPrice.toFixed(2)} = ৳
+                          {item.lineTotal.toLocaleString("en-US", {
                             minimumFractionDigits: 2,
                             maximumFractionDigits: 2,
                           })}
                         </p>
                         <p
                           className={`text-[10.5px] font-medium ${
-                            estMargin >= 0 ? "text-[#0D7A47]" : "text-red-600"
+                            item.estMargin >= 0 ? "text-[#0D7A47]" : "text-red-600"
                           }`}
                         >
-                          Est. Margin ৳{estMargin.toFixed(2)}
+                          Est. Margin ৳{item.estMargin.toFixed(2)}
                         </p>
                       </div>
                     </div>
@@ -1475,6 +1469,8 @@ function SalesPageContent() {
                 })}
               </div>
             </div>
+              );
+            })()}
 
             {/* Totals Breakdown */}
             <div className="rounded-2xl border border-zinc-200/80 p-3.5 space-y-1.5 tabular-nums">
